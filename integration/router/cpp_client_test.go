@@ -331,10 +331,10 @@ func TestRouterOOMGuard(t *testing.T) {
 	}
 	defer conn.Close()
 
-	// Declare a 10 MiB payload (> 4 MiB MaxFrameSize). Only the 6-byte TCP
+	// Declare a payload one byte over MaxFrameSize. Only the 6-byte TCP
 	// header is sent; the router must refuse on the declared length alone.
 	buf := make([]byte, 6)
-	binary.LittleEndian.PutUint32(buf[2:6], uint32(ads.HeaderSize+10*1024*1024))
+	binary.LittleEndian.PutUint32(buf[2:6], uint32(ads.HeaderSize+ads.MaxFrameSize+1))
 	if _, err := conn.Write(buf); err != nil {
 		t.Fatalf("write giant length: %v", err)
 	}

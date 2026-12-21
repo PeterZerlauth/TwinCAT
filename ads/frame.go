@@ -10,10 +10,10 @@ import (
 // MaxFrameSize is the largest payload (bytes after the 32-byte AoE header)
 // DecodeFrame accepts in a single frame. Frames declaring more are rejected
 // with ErrFrameTooLarge instead of being allocated, so a malformed or
-// malicious length header cannot drive the process out of memory. 4 MiB is
+// malicious length header cannot drive the process out of memory. 10 MiB is
 // far above anything this stack exchanges (symbol reads/writes, state,
 // device info, symbol uploads of small-to-medium projects).
-const MaxFrameSize = 4 << 20 // 4 MiB
+const MaxFrameSize = 10 << 20 // 10 MiB
 
 // ErrFrameTooLarge is returned when a frame's declared length exceeds
 // MaxFrameSize.
