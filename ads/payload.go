@@ -219,19 +219,12 @@ func ParseDeviceInfoResponse(payload []byte) (DeviceInfoResponse, error) {
 	if len(payload) < 24 {
 		return DeviceInfoResponse{}, fmt.Errorf("ads: device info response too short: %d < 24", len(payload))
 	}
-	name := string(payload[8:24])
-	for i := 0; i < len(name); i++ {
-		if name[i] == 0 {
-			name = name[:i]
-			break
-		}
-	}
 	return DeviceInfoResponse{
 		Result:   binary.LittleEndian.Uint32(payload[0:4]),
 		Version:  payload[4],
 		Revision: payload[5],
 		Build:    binary.LittleEndian.Uint16(payload[6:8]),
-		Name:     name,
+		Name:     string(nulTrimmed(payload[8:24])),
 	}, nil
 }
 

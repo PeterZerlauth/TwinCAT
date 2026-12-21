@@ -269,11 +269,13 @@ length boundary cases (0, 1, max).
 
 C++ source: `SymbolAccess.h/.cpp` (`AdsSymbolEntry`, `SymbolEntry::Parse`).
 
-Entry layout (24B header + NUL-terminated strings):
+Entry layout (30B header + NUL-terminated strings; verified against
+`AdsDef.h` — the three string lengths are `uint16_t` and do NOT count the
+NUL, the wire bytes do):
 ```
 u32 entryLength  u32 iGroup  u32 iOffs  u32 size  u32 dataType
-u32 flags        u32 nameLength  u32 typeLength  u32 commentLength
-name (nameLength incl NUL)  type (typeLength incl NUL)  comment (commentLength incl NUL)
+u32 flags        u16 nameLength  u16 typeLength  u16 commentLength
+name (nameLength bytes + NUL)  type (typeLength bytes + NUL)  comment (commentLength bytes + NUL)
 ```
 ```go
 type SymbolEntry struct {
@@ -301,9 +303,35 @@ for each supported type.
 ## Deliverables & order (within `ads/`)
 1. `netid.go` + `addr.go` + `cmd.go` + `errors.go` (constants & types first)
 2. `header.go` + tests
-3. `frame.go` + tests
-4. `symbol.go` + tests
+3. `frame.go` + `payload.go` + tests
+4. `symbol.go` + `nul.go` + tests
 5. `go vet` + `go test ./ads/` green.
 
 Estimated size: ~700–900 lines including tests. No external imports beyond
-`encoding/binary`, `errors`, `fmt`, `io`, `net`, `strconv`, `strings`.
+`bytes`, `encoding/binary`, `errors`, `fmt`, `io`, `math`, `strconv`,
+`strings`.
+
+---
+
+## Known Issues & Improvements (Review 2026-12-21)
+- [x] **Critical**: Add `MaxFrameSize` check in `DecodeFrame` to prevent OOM from malformed/malicious length headers.
+      **Resolved**: `MaxFrameSize = 4 MiB` (`frame.go`). A frame whose TCP
+      framing length exceeds `HeaderSize+MaxFrameSize` is rejected with
+      `ErrFrameTooLarge` *before* any allocation or skip — skipping a
+      multi-gigabyte "frame" on a live stream would stall the connection,
+      and allocating it could OOM. The check also removes a latent 32-bit
+      overflow in the `int(tcpLen)` conversion. Tests: oversize rejection +
+      exact-boundary acceptance.
+- [x] **Improvement**: Extract NUL-termination trimming to a helper function for consistency across `payload.go` and `symbol.go`.
+      **Resolved**: new `nul.go` owns both NUL-string flavours: `nulTrimmed`
+      (scan to first NUL — NUL-padded fixed fields, e.g. the device name in
+      `ParseDeviceInfoResponse`) and `parseNulString` (declared length +
+      consumed NUL — symbol entry name/type/comment). Symbol strings keep
+      embedded NULs inside the declared length, matching the C++ reference
+      (`SymbolEntry::Parse` builds `std::string(ptr, length)`).
+- [x] **Ergonomics**: Consider relaxing type constraints in `EncodeValue`/`DecodeValue` to support standard Go `int` via internal casting.
+      **Resolved**: `EncodeValue` now accepts a plain Go `int` for every
+      integer ADS type, range-checked against the wire width (out-of-range
+      values error instead of silently truncating). `DecodeValue` deliberately
+      keeps returning the native wire types (`int16`, `int32`, `uint8`, …)
+      so encode→decode round trips stay type-stable.

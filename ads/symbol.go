@@ -76,35 +76,31 @@ func parseSymbolEntry(b []byte) (SymbolEntry, int, error) {
 		return e, 0, fmt.Errorf("ads: corrupt symbol entry length %d", e.EntryLength)
 	}
 
-	// Strings live inside the entry, each as length bytes plus a NUL.
+	// Strings live inside the entry, each as length bytes plus a NUL
+	// (parseNulString in nul.go).
 	body := b[symHeaderSize:e.EntryLength]
 	var err error
-	e.Name, body, err = parseSymbolString(body, int(nameLen))
+	e.Name, body, err = parseNulString(body, int(nameLen))
 	if err != nil {
 		return e, 0, err
 	}
-	e.Type, body, err = parseSymbolString(body, int(typeLen))
+	e.Type, body, err = parseNulString(body, int(typeLen))
 	if err != nil {
 		return e, 0, err
 	}
-	e.Comment, body, err = parseSymbolString(body, int(commentLen))
+	e.Comment, body, err = parseNulString(body, int(commentLen))
 	if err != nil {
 		return e, 0, err
 	}
 	return e, int(e.EntryLength), nil
 }
 
-// parseSymbolString reads one NUL-terminated string from the front of b.
-// The declared length must fit together with its NUL byte.
-func parseSymbolString(b []byte, length int) (string, []byte, error) {
-	if length >= len(b) {
-		return "", nil, fmt.Errorf("ads: corrupt symbol string length %d", length)
-	}
-	s := string(b[:length])
-	return s, b[length+1:], nil
-}
-
 // EncodeValue encodes v according to the ADS data type code.
+//
+// Each integer ADS type accepts its native Go type (int16, uint32, …) and a
+// plain Go int, range-checked against the wire width, so callers holding
+// ordinary int values need no manual casts. DecodeValue always returns the
+// native wire type, so encode→decode round trips stay type-stable.
 func EncodeValue(dataType uint32, v any) ([]byte, error) {
 	switch dataType {
 	case DTBool:
@@ -118,16 +114,32 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) {
 		}
 		return out, nil
 	case DTInt:
-		i, ok := v.(int16)
-		if !ok {
+		var i int16
+		switch n := v.(type) {
+		case int16:
+			i = n
+		case int:
+			if n < math.MinInt16 || n > math.MaxInt16 {
+				return nil, fmt.Errorf("ads: encode int: %d out of int16 range", n)
+			}
+			i = int16(n)
+		default:
 			return nil, fmt.Errorf("ads: encode int: got %T", v)
 		}
 		out := make([]byte, 2)
 		binary.LittleEndian.PutUint16(out, uint16(i))
 		return out, nil
 	case DTDInt:
-		i, ok := v.(int32)
-		if !ok {
+		var i int32
+		switch n := v.(type) {
+		case int32:
+			i = n
+		case int:
+			if n < math.MinInt32 || n > math.MaxInt32 {
+				return nil, fmt.Errorf("ads: encode dint: %d out of int32 range", n)
+			}
+			i = int32(n)
+		default:
 			return nil, fmt.Errorf("ads: encode dint: got %T", v)
 		}
 		out := make([]byte, 4)
@@ -150,34 +162,66 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) {
 		binary.LittleEndian.PutUint64(out, math.Float64bits(f))
 		return out, nil
 	case DTByte:
-		i, ok := v.(uint8)
-		if !ok {
+		var b uint8
+		switch n := v.(type) {
+		case uint8:
+			b = n
+		case int:
+			if n < 0 || n > math.MaxUint8 {
+				return nil, fmt.Errorf("ads: encode byte: %d out of uint8 range", n)
+			}
+			b = uint8(n)
+		default:
 			return nil, fmt.Errorf("ads: encode byte: got %T", v)
 		}
-		return []byte{i}, nil
+		return []byte{b}, nil
 	case DTWord:
-		i, ok := v.(uint16)
-		if !ok {
+		var w uint16
+		switch n := v.(type) {
+		case uint16:
+			w = n
+		case int:
+			if n < 0 || n > math.MaxUint16 {
+				return nil, fmt.Errorf("ads: encode word: %d out of uint16 range", n)
+			}
+			w = uint16(n)
+		default:
 			return nil, fmt.Errorf("ads: encode word: got %T", v)
 		}
 		out := make([]byte, 2)
-		binary.LittleEndian.PutUint16(out, i)
+		binary.LittleEndian.PutUint16(out, w)
 		return out, nil
 	case DTDWord:
-		i, ok := v.(uint32)
-		if !ok {
+		var d uint32
+		switch n := v.(type) {
+		case uint32:
+			d = n
+		case int:
+			if n < 0 || uint64(n) > math.MaxUint32 {
+				return nil, fmt.Errorf("ads: encode dword: %d out of uint32 range", n)
+			}
+			d = uint32(n)
+		default:
 			return nil, fmt.Errorf("ads: encode dword: got %T", v)
 		}
 		out := make([]byte, 4)
-		binary.LittleEndian.PutUint32(out, i)
+		binary.LittleEndian.PutUint32(out, d)
 		return out, nil
 	case DTLWord:
-		i, ok := v.(uint64)
-		if !ok {
+		var l uint64
+		switch n := v.(type) {
+		case uint64:
+			l = n
+		case int:
+			if n < 0 {
+				return nil, fmt.Errorf("ads: encode lword: %d is negative", n)
+			}
+			l = uint64(n)
+		default:
 			return nil, fmt.Errorf("ads: encode lword: got %T", v)
 		}
 		out := make([]byte, 8)
-		binary.LittleEndian.PutUint64(out, i)
+		binary.LittleEndian.PutUint64(out, l)
 		return out, nil
 	default:
 		return nil, fmt.Errorf("ads: unsupported data type 0x%X", dataType)

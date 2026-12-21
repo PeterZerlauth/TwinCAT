@@ -2,6 +2,8 @@ package ads
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"testing"
 )
 
@@ -129,5 +131,39 @@ func TestDecodeFrameEmptyReader(t *testing.T) {
 	_, _, err := DecodeFrame(bytes.NewReader(nil))
 	if err == nil {
 		t.Errorf("empty reader: want error")
+	}
+}
+
+// TestDecodeFrameRejectsOversizedFrame feeds a frame whose TCP framing
+// length declares more than MaxFrameSize payload bytes. The decoder must
+// reject it with ErrFrameTooLarge before allocating or skipping anything —
+// the stream here is empty apart from the headers, so any skip would fail.
+func TestDecodeFrameRejectsOversizedFrame(t *testing.T) {
+	b := EncodeTcpHeader(MaxFrameSize + 1)
+	b = append(b, goldenHeader...)
+
+	_, _, err := DecodeFrame(bytes.NewReader(b))
+	if !errors.Is(err, ErrFrameTooLarge) {
+		t.Errorf("DecodeFrame = %v, want ErrFrameTooLarge", err)
+	}
+}
+
+// TestDecodeFrameMaxSizeAccepted checks the boundary: a frame declaring
+// exactly MaxFrameSize payload bytes passes the size gate and reaches the
+// payload read. The stream is truncated, so the decode then fails on the
+// short read — but never with ErrFrameTooLarge.
+func TestDecodeFrameMaxSizeAccepted(t *testing.T) {
+	h := goldenHeaderStruct()
+	h.Length = MaxFrameSize
+	b := EncodeTcpHeader(int(h.Length))
+	b = append(b, h.Encode()...)
+	b = append(b, bytes.Repeat([]byte{0x5A}, 16)...) // partial payload, then EOF
+
+	_, _, err := DecodeFrame(bytes.NewReader(b))
+	if errors.Is(err, ErrFrameTooLarge) {
+		t.Errorf("DecodeFrame = %v, want a short-read error, not ErrFrameTooLarge", err)
+	}
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("DecodeFrame = %v, want io.ErrUnexpectedEOF", err)
 	}
 }

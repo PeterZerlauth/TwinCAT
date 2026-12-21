@@ -2,8 +2,22 @@ package ads
 
 import (
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"io"
 )
+
+// MaxFrameSize is the largest payload (bytes after the 32-byte AoE header)
+// DecodeFrame accepts in a single frame. Frames declaring more are rejected
+// with ErrFrameTooLarge instead of being allocated, so a malformed or
+// malicious length header cannot drive the process out of memory. 4 MiB is
+// far above anything this stack exchanges (symbol reads/writes, state,
+// device info, symbol uploads of small-to-medium projects).
+const MaxFrameSize = 4 << 20 // 4 MiB
+
+// ErrFrameTooLarge is returned when a frame's declared length exceeds
+// MaxFrameSize.
+var ErrFrameTooLarge = errors.New("ads: frame length exceeds MaxFrameSize")
 
 // EncodeFrame builds one complete wire frame:
 //
@@ -23,6 +37,8 @@ func EncodeFrame(h Header, payload []byte) []byte {
 // DecodeFrame reads exactly one frame from r, mirroring the C++
 // AmsSocket::ReadHeader resync behaviour:
 //
+//   - a frame whose declared length exceeds MaxFrameSize is rejected with
+//     ErrFrameTooLarge (no allocation, no skip);
 //   - a frame too short to hold the 32-byte AoE header is skipped entirely;
 //   - a frame whose AoE length disagrees with the TCP framing length is
 //     skipped entirely;
@@ -36,6 +52,13 @@ func DecodeFrame(r io.Reader) (Header, []byte, error) {
 			return Header{}, nil, err
 		}
 		tcpLen := binary.LittleEndian.Uint32(tcpBuf[2:6])
+
+		if tcpLen > HeaderSize+MaxFrameSize {
+			// Refuse before allocating or skipping: a huge declared
+			// length is malformed or hostile, not a frame to resync on.
+			return Header{}, nil, fmt.Errorf("%w: %d bytes (max %d)",
+				ErrFrameTooLarge, tcpLen, HeaderSize+MaxFrameSize)
+		}
 
 		if tcpLen < HeaderSize {
 			// Too short to be an AoE frame: skip and resync.

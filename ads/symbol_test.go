@@ -1,7 +1,9 @@
 package ads
 
 import (
+	"bytes"
 	"encoding/binary"
+	"math"
 	"testing"
 )
 
@@ -206,6 +208,66 @@ func TestEncodeValueTypeMismatch(t *testing.T) {
 	}
 	if _, err := EncodeValue(0x99, uint32(1)); err == nil {
 		t.Errorf("EncodeValue(unsupported): want error")
+	}
+}
+
+// TestEncodeValueIntAcceptance checks the ergonomics relaxation: a plain Go
+// int is accepted for every integer ADS type and encodes identically to the
+// native wire type.
+func TestEncodeValueIntAcceptance(t *testing.T) {
+	tests := []struct {
+		dataType uint32
+		value    any
+		native   any
+		size     int
+	}{
+		{DTInt, int(-1234), int16(-1234), 2},
+		{DTDInt, int(-123456), int32(-123456), 4},
+		{DTByte, int(0xAB), uint8(0xAB), 1},
+		{DTWord, int(0xBEEF), uint16(0xBEEF), 2},
+		{DTDWord, int(0xDEADBEEF), uint32(0xDEADBEEF), 4},
+		{DTLWord, int(0x123456789ABCDEF0), uint64(0x123456789ABCDEF0), 8},
+	}
+	for _, tt := range tests {
+		encInt, err := EncodeValue(tt.dataType, tt.value)
+		if err != nil {
+			t.Fatalf("EncodeValue(0x%X, int): %v", tt.dataType, err)
+		}
+		encNative, err := EncodeValue(tt.dataType, tt.native)
+		if err != nil {
+			t.Fatalf("EncodeValue(0x%X, native): %v", tt.dataType, err)
+		}
+		if !bytes.Equal(encInt, encNative) {
+			t.Errorf("EncodeValue(0x%X): int %x != native %x", tt.dataType, encInt, encNative)
+		}
+		if len(encInt) != tt.size {
+			t.Errorf("EncodeValue(0x%X) = %d bytes, want %d", tt.dataType, len(encInt), tt.size)
+		}
+	}
+}
+
+// TestEncodeValueIntOutOfRange checks that plain ints outside the wire
+// width are rejected instead of silently truncated.
+func TestEncodeValueIntOutOfRange(t *testing.T) {
+	overInt32 := int(math.MaxInt32) + 1 // only meaningful where int > 32 bits
+	tests := []struct {
+		dataType uint32
+		value    any
+	}{
+		{DTInt, int(math.MaxInt16 + 1)},
+		{DTInt, int(math.MinInt16 - 1)},
+		{DTDInt, overInt32},
+		{DTByte, int(-1)},
+		{DTByte, int(math.MaxUint8 + 1)},
+		{DTWord, int(-1)},
+		{DTWord, int(math.MaxUint16 + 1)},
+		{DTDWord, int(-1)},
+		{DTLWord, int(-1)},
+	}
+	for _, tt := range tests {
+		if _, err := EncodeValue(tt.dataType, tt.value); err == nil {
+			t.Errorf("EncodeValue(0x%X, %#v): want error", tt.dataType, tt.value)
+		}
 	}
 }
 

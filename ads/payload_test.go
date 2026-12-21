@@ -199,6 +199,25 @@ func TestParseDeviceInfoResponse(t *testing.T) {
 	}
 }
 
+// TestParseDeviceInfoResponseNameTerminatesAtNUL checks that the fixed-size
+// name field is cut at its first NUL: padding and anything after it is
+// dropped (nulTrimmed).
+func TestParseDeviceInfoResponseNameTerminatesAtNUL(t *testing.T) {
+	name := []byte("AB\x00garbage\x00\x00\x00\x00\x00\x00") // 10 + 6 = 16 bytes
+	payload := []byte{
+		0x00, 0x00, 0x00, 0x00, // result
+		0x01, 0x02, 0x03, 0x04, // version/revision/build
+	}
+	payload = append(payload, name...)
+	r, err := ParseDeviceInfoResponse(payload)
+	if err != nil {
+		t.Fatalf("ParseDeviceInfoResponse: %v", err)
+	}
+	if r.Name != "AB" {
+		t.Errorf("Name = %q, want %q", r.Name, "AB")
+	}
+}
+
 func TestParseDevNotePush(t *testing.T) {
 	payload := []byte{
 		0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // timestamp
@@ -247,5 +266,45 @@ func TestRequestRoundTripThroughFrame(t *testing.T) {
 		binary.LittleEndian.Uint32(payload[8:12]) != 2 ||
 		!bytes.Equal(payload[12:], []byte{7, 8}) {
 		t.Errorf("payload mismatch: %x", payload)
+	}
+}
+
+// TestFrameRoundTripAllRequestTypes runs every request type through
+// EncodeFrame→DecodeFrame and verifies the payload survives byte-for-byte
+// (roadmap A6: "encode→decode round-trip for every request type"),
+// including the empty-payload types.
+func TestFrameRoundTripAllRequestTypes(t *testing.T) {
+	tests := []struct {
+		name    string
+		cmdId   uint16
+		payload []byte
+	}{
+		{"ReadRequest", CmdRead, ReadRequest{IGroup: 0xF002, IOffset: 8, Size: 4}.Encode()},
+		{"WriteRequest", CmdWrite, WriteRequest{IGroup: 0xF002, IOffset: 8, Size: 2, Data: []byte{7, 8}}.Encode()},
+		{"ReadWriteRequest", CmdReadWrite, ReadWriteRequest{IGroup: 0xF002, IOffset: 0, ReadSize: 4, WriteSize: 2, WriteData: []byte{1, 2}}.Encode()},
+		{"ReadStateRequest", CmdReadState, ReadStateRequest{}.Encode()},
+		{"WriteControlRequest", CmdWriteControl, WriteControlRequest{AdsState: 0x0004, DevState: 0x0000, Data: []byte{9}}.Encode()},
+		{"ReadDeviceInfoRequest", CmdReadDeviceInfo, ReadDeviceInfoRequest{}.Encode()},
+		{"AddDevNoteRequest", CmdAddDevNote, AddDevNoteRequest{IGroup: 0xF100, IOffset: 0, CbSample: 1, TransMode: 1, MaxDelay: 100, CycleTime: 1000000}.Encode()},
+		{"DelDevNoteRequest", CmdDelDevNote, DelDevNoteRequest{Handle: 42}.Encode()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := goldenHeaderStruct()
+			h.CmdId = tt.cmdId
+			h.Length = uint32(len(tt.payload))
+
+			frame := EncodeFrame(h, tt.payload)
+			gotHeader, gotPayload, err := DecodeFrame(bytes.NewReader(frame))
+			if err != nil {
+				t.Fatalf("DecodeFrame: %v", err)
+			}
+			if gotHeader.CmdId != tt.cmdId {
+				t.Errorf("cmdId = %#04X, want %#04X", gotHeader.CmdId, tt.cmdId)
+			}
+			if !bytes.Equal(gotPayload, tt.payload) {
+				t.Errorf("payload = %x, want %x", gotPayload, tt.payload)
+			}
+		})
 	}
 }
