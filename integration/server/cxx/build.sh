@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+#
+# build.sh — build the C++ binary used by the server integration tests:
+#
+#   1. AdsLib        (static, from the vendored ADS/ clone, via cmake)
+#   2. server_client (drives the original C++ AdsLib against the Go server)
+#
+# Outputs land in integration/server/build/. The Go test harness
+# (cpp_server_test.go) skips itself when the binary is absent, so running
+# this script is optional but required to actually exercise the C++ client.
+#
+# Usage:  ./cxx/build.sh      (idempotent; skips the cmake step if AdsLib
+#                              is already built)
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # .../integration/server/cxx
+REPO="$(cd "$HERE/../../.." && pwd)"                   # repository root
+ADS_SRC="$REPO/ADS/AdsLib"          # include root for AdsLib headers
+ADS_REPO="$REPO/ADS"                # cmake source dir
+BUILD="$HERE/../build"              # .../integration/server/build
+
+mkdir -p "$BUILD"
+
+CXX="${CXX:-g++}"
+CXXFLAGS="${CXXFLAGS:--std=c++14 -O2}"
+
+# --- 1. AdsLib (static library) ------------------------------------------
+ADS_LIB="$BUILD/AdsLib/libAdsLib.a"
+if [ ! -f "$ADS_LIB" ]; then
+	echo "== building AdsLib (cmake) =="
+	cmake -S "$ADS_REPO" -B "$BUILD" \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DSTANDALONE_ONLY=ON \
+		-DWITH_TLS=OFF \
+		-DWITH_TESTS=OFF \
+		-DWITH_EXAMPLES=OFF >/dev/null
+	cmake --build "$BUILD" --target AdsLib -j"$(nproc)" >/dev/null
+else
+	echo "== AdsLib already built: $ADS_LIB =="
+fi
+
+if [ ! -f "$ADS_LIB" ]; then
+	echo "error: AdsLib build did not produce $ADS_LIB" >&2
+	exit 1
+fi
+
+# --- 2. server_client (original C++ AdsLib) ------------------------------
+echo "== building server_client =="
+$CXX $CXXFLAGS -I "$ADS_SRC" -o "$BUILD/server_client" "$HERE/server_client.cpp" \
+	"$ADS_LIB" -pthread
+
+echo
+echo "built:"
+echo "  $BUILD/server_client"
+echo "run the Go harness with:  go test ./integration/server/ -v"

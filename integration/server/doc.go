@@ -1,0 +1,23 @@
+// Package integration holds end-to-end tests that drive the Go AMS server
+// (server.Register/Serve over an in-memory symbol table) with the original
+// C++ AdsLib client from the vendored ADS/ clone, through the Go router.
+//
+//	client (C++ AdsLib) -> Go router (:ephemeral) -> Go server (port 851)
+//
+// There is no C++ router to use here: AdsLib is client-only (the Windows AMS
+// router is closed-source), and the router control plane (0x8001-0x8003) is
+// private to the Go port. The C++ client therefore adds a client-side route
+// for the router's own NetId and addresses the Go server's registered port
+// directly — the router dispatches it locally.
+//
+// The C++ binary is produced by cxx/build.sh:
+//
+//   - server_client: an AdsLib program that exercises READ_DEVICE_INFO,
+//     READ_STATE, WRITE_CONTROL, symbol access by name and by handle
+//     (0xF003/0xF004/0xF005/0xF006), clamped reads, and error responses.
+//
+// The tests skip themselves when that binary is absent, so the plain Go suite
+// stays runnable without a C++ toolchain. Build it with:
+//
+//	integration/server/cxx/build.sh
+package integration

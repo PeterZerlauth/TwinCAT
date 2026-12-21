@@ -1,0 +1,3 @@
+# C++ integration-test build tree (cmake cache, object files, test binary).
+# Rebuild with integration/server/cxx/build.sh.
+build/
