@@ -323,6 +323,29 @@ MAIN.bBool    BOOL
 So the C++ `example.cpp` flow (read `MAIN.byByte[4]`, notification on index
 0x4020) has a Go counterpart later.
 
+`cmd/adsserver` runtime behaviour (implemented 2026-12-22):
+- Config: `--config <file>` (default `config.json`), the S5 shape plus
+  `Router.Port` (defaults to 48898). Validated like the router config:
+  Name/Port/Address/NetId required, NetId parses strictly, both ports in
+  1–65535. See `config.example.json`.
+- Port guidance: user AMS ports belong in 25000–25999 (CUSTOMER) or
+  26000–26999 (CUSTOMERPRIVATE); everything below 25000 is reserved for
+  Beckhoff's own servers
+  (https://infosys.beckhoff.com/content/1033/tc3_ads.net/9408352011.html).
+  The binary *warns* (not fails) outside those ranges — the Go stack has no
+  reserved ports, but a machine running both stacks would conflict. The
+  example config uses 26000.
+- No-hang lifecycle: the dial is bounded (5 s) and the registration exchange
+  deadline-bounded (10 s); serving itself has no deadline (a peer death
+  surfaces as EOF/reset on the conn). SIGINT/SIGTERM close the conn → Serve
+  returns → clean exit 0. Router gone → clean exit 0 with a note; any other
+  Serve error → exit 1. No reconnect in v1 (S5 decision).
+- Ordering: Register completes before Serve starts (S5 ordering rule).
+- Tests: config validation matrix, reserved-port warning, fast failure with
+  the router down, full lifecycle through an in-process router (device-info
+  round trip proves registration + serving; signal and router-close both end
+  serve cleanly).
+
 ---
 
 ## Concurrency model
