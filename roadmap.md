@@ -144,3 +144,47 @@ github.com/PeterZerlauth/Beckhoff
 │  └─ adsclient/main.go
 └─ ADS/                    (C++ reference clone, not built)
 ```
+## Review follow-ups (2026-12-21, verify later)
+
+Findings from the code review of `a6ad47a..907f411` (ads, router,
+integration). Nothing blocks the current milestones; verify/fix in a later
+pass.
+
+1. **[router] `DelRoute` vs. in-flight dial — conn leak** (`router/route.go`).
+   C++ `AmsRouter::DelRoute` waits for in-flight connection attempts
+   (`AwaitConnectionAttempts`, AmsRouter.cpp:125); Go's `DelRoute` does not:
+   a `DelRoute` during `rt.dialing` leaves the eventually dialed conn
+   orphaned (never closed, `readLoop` keeps running). Library-consumer-only
+   race (cmd/adsrouter never calls DelRoute).
+   → Fix: wait on `rt.dialCh` in `DelRoute`, or check a `closed` flag in
+   `ensureConn` before storing the conn. Verify: concurrent
+   AddRoute/DelRoute test under `-race`.
+
+2. **[router] `AddRoute` silently ignores a different gateway for an existing route**
+   (`router/route.go`). C++ returns `ROUTERERR_PORTALREADYINUSE` when the
+   existing route points elsewhere (AmsRouter.cpp:54-63); Go just does `rt.refs++`
+   and keeps the old gateway. Decide: match C++ (error) or keep lenient reuse
+   and document it. Verify: unit test re-pointing a route.
+
+3. **[router] data frames after `CmdClosePort` dispatch with `src.port = 0`**
+   (`router/register.go`). `closePort` clears `conn.port` but nothing rejects
+   subsequent data frames; two port-0 conns can collide on
+   `pendingKey{port: 0, invokeId}` (cross-delivery of responses). Requires a
+   misbehaving client. → Guard: non-control frame with `src.port == 0` →
+   `sendError(ErrPortNotRegistered)`. Verify: unit test sending a data frame
+   after close.
+
+4. **[router] port-pool exhaustion closes the conn silently**
+   (`router/listener.go`). Client sees a bare TCP close instead of 0x0508;
+   the lazy-alloc 0x0508 path in `openPort` is unreachable for real inbound
+   conns (eager allocation at accept). → Document as a known limitation here
+   + log the rejection. Verify: unit launt test filling the pool.
+
+5. **[trivial]** `router.isClosing` is dead code; `normalizeGateway`
+   (`router/route.go`) misclassifies IPv6 literals (`fe80::1`). One-line
+   fixes when convenient.
+
+6. **[integration, informational]** `cxx/mock_server.cpp`: `readFrame` does
+   not skip leftover bytes of a too-short frame (unreachable from the Go
+   router); `handleRead` `data.resize(want)` can `bad_alloc` on a hostile
+   length; `m_NetIdStr` unused. Test-double only — fix opportunistically.

@@ -22,18 +22,24 @@ type Server struct {
 }
 
 func NewServer(name string) *Server
-func (s *Server) Register(router Router) error  // see S5 — register port with router
 func (s *Server) State() State
+// Registration is handled in S5 via Register(conn net.Conn)
 ```
 
 `State`:
 ```go
 type State struct { AdsState, DevState uint16 }
-// ADSSTATE values (AdsDef.h): CONFIG=1, PREOP=2, BOOT=3, SAFEOP=4, OP=8, ERROR=0x10...
-// DEVSTATE: INVALID=0, RESET=1, BOOT=2, INIT=3, PREOP=4, SAFEOP=8, OP=0x10...
+// ADSSTATE values (AdsDef.h): INVALID=0, IDLE=1, RESET=2, INIT=3, START=4, RUN=5, STOP=6, SAVECFG=7, LOADCFG=8, POWERFAILURE=9, POWERGOOD=10, ERROR=11, SHUTDOWN=12, SUSPEND=13, RESUME=14, CONFIG=15, RECONFIG=16.
+// DEVSTATE: no enum in the vendored reference — the old list (INVALID=0, RESET=1, BOOT=2, INIT=3, PREOP=4, SAFEOP=8, OP=0x10) is marked unverified TwinCAT convention, check the Beckhoff info system before relying on it.
 ```
 State machine: minimal — accept SetState values, echo them on ReadState.
 Full TwinCAT state machine (with transitions/errors) is out of scope.
+
+State-value constraint: both values must be < 20 (`ADSSTATE_MAXSTATES`) — the
+C++ client's `GetState` throws `std::out_of_range` otherwise (AdsDevice.cpp:123).
+The C++ reference types *both* states as `ADSSTATE`
+(`AdsDeviceState{ADSSTATE ads; ADSSTATE device}`, AdsDevice.h:32) — there is
+no separate DEVSTATE enum anywhere in the vendored reference.
 
 ## S2. `symboltable.go` — in-memory symbol store
 
@@ -47,7 +53,7 @@ type Symbol struct {
     DataType uint32   // ads.DTBool, DTInt, ...
     Value    []byte   // little-endian wire bytes
     Writable bool
-    Flags    uint32   // ADS symbol flags (bit0 writable, ...)
+    Flags    uint32   // ADS symbol flags: bit5 = READONLY (ADSSYMBOLFLAG_READONLY, AdsDef.h:450); set/clear per Writable. Other bits: 0=PERSISTENT, 1=BITVALUE, 2=REFERENCETO, 3=TYPEGUID, 4=TCCOMIFACEPTR
     Handle   uint32   // assigned at Add time (1-based index)
 }
 
@@ -68,9 +74,52 @@ func (t *SymbolTable) InfoByName(name string) ([]byte, error)     // SYM_INFOBYN
 ```
 
 `UploadBlob` format (must match `ads.ParseSymbolEntries` — single source of
-truth in `ads/symbol.go`): per symbol, 24B header + NUL-terminated
-name/type/comment strings; `entryLength` = total entry size; `iGroup` =
-`IGrpSymValByHnd` (0xF005), `iOffs` = handle.
+truth in `ads/symbol.go`): per symbol, 30B AdsSymbolEntry header (6×u32 + 3×u16,
+ref standalone/AdsDef.h:462) + NUL-terminated name/type/comment strings;
+`entryLength` = total entry size; `iGroup` = `IGrpSymValByHnd` (0xF005),
+`iOffs` = handle.
+
+Array elements (e.g. `MAIN.byByte[4]`) are treated as individual symbols in the
+table, each with its own entry (ref AdsDevice.cpp:74) — no offset-within-value
+reads are required for v1.
+
+The blob's `iGroup`/`iOffs` values are **our own convention**, not a verified
+TwinCAT fact (the C++ comment on `AdsSymbolEntry.iGroup` says "input, output
+etc."; real-TwinCAT blob values are not in this repo). But the convention must
+be **functionally self-consistent**: `SymbolAccess::Read/Write`
+(SymbolAccess.cpp:174,313) reads and writes values via the blob's
+`(iGroup, iOffs)` — it never falls back to name-based groups after upload.
+So whatever the server announces in the blob (0xF005 + handle) its value
+handler must accept at runtime, not just round-trip through
+`ads.ParseSymbolEntries`. (Beckhoff's own docs recommend handle-based access
+over blob addresses — but AdsLib uses them, so we must support them.)
+
+### Data type codes (official ADSDATATYPEID table)
+
+Source: TwinCAT 2 ADS manual §4.7.1, TwinCAT 3 `Tc2_Utilities` ADSDATATYPEID,
+TwinCAT.Ads `AdsDatatypeId` — all three identical; `SymbolAccess.cpp`'s
+switch agrees. **BOOL is ADST_BIT = 0x21 — there is no data type code 0x01**
+(the port originally had `DTBool = 0x01`, fixed 2026-12-21; guarded by
+`TestDataTypesMatchADSDATATYPEID`).
+
+| Code | Constant | PLC type | | Code | Constant | PLC type |
+|---|---|---|---|---|---|---|
+| 0x00 | `DTVoid` | — | | 0x14 | `DTLInt` | LINT |
+| 0x02 | `DTInt` | INT | | 0x15 | `DTLWord` | LWORD/ULINT |
+| 0x03 | `DTDInt` | DINT | | 0x1E | `DTString` | STRING |
+| 0x04 | `DTReal` | REAL | | 0x1F | `DTWString` | WSTRING |
+| 0x05 | `DTLReal` | LREAL | | 0x21 | `DTBool` | **BOOL (ADST_BIT)** |
+| 0x10 | `DTSInt` | SINT | | 0x41 | `DTBigType` | struct/array/user type |
+| 0x11 | `DTByte` | BYTE | | | | |
+| 0x12 | `DTWord` | WORD | | | | |
+| 0x13 | `DTDWord` | DWORD | | | | |
+
+v1 server symbols use only the integer/real/bool codes; `ads.EncodeValue` /
+`ads.DecodeValue` support SINT and LINT as of the 2026-12-21 fix. STRING /
+WSTRING / BIGTYPE have constants but no encode/decode yet — per the
+`SYMINFOSTRUCT` doc, real TwinCAT reports *all* structs/arrays/user types as
+BIGTYPE (0x41) and distinguishes them only via the type-name string; v1
+exposes array elements as individual symbols, so BIGTYPE never appears.
 
 Handle semantics decision: **stable handles = insertion-order index** (simple,
 no free-list). Real TwinCAT recycles handles; we don't need to for v1.
@@ -89,7 +138,7 @@ func (s *Server) HandleFrame(src ads.Addr, hdr ads.Header, payload []byte) (ads.
 
 | cmdId | behaviour |
 |-------|-----------|
-| `CmdRead` (0x02) | parse `ReadRequest`; switch on IGroup (below); return `{Result, data}` |
+| `CmdRead` (0x02) | parse `ReadRequest`; switch on IGroup (below); return `{Result, ReadLength, data}` |
 | `CmdWrite` (0x03) | parse `WriteRequest`; switch on IGroup; return `{Result}` |
 | `CmdReadWrite` (0x09) | parse `ReadWriteRequest`; do read+write atomically (one lock); return `{Result, ReadSize, data}` |
 | `CmdReadState` (0x04) | return `{Result, AdsState, DevState}` |
@@ -97,7 +146,7 @@ func (s *Server) HandleFrame(src ads.Addr, hdr ads.Header, payload []byte) (ads.
 | `CmdReadDeviceInfo` (0x01) | return `{Result, version, name}` (S4) |
 | `CmdAddDevNote` (0x06) | phase 2: allocate handle, return it |
 | `CmdDelDevNote` (0x07) | phase 2 |
-| unknown | `{Result: ErrUnsupportedCmd}` |
+| unknown | `{Result: ErrServiceNotSupported}` |
 
 Index-group dispatch for READ/WRITE:
 | IGroup | behaviour |
@@ -107,14 +156,42 @@ Index-group dispatch for READ/WRITE:
 | `IGrpSymValByHnd` (0xF005) | offset = handle → value bytes |
 | `IGrpSymReleaseHnd` (0xF006) | offset = handle → ok |
 | `IGrpSymInfoByNameEx` (0xF009) | payload = name → symbol entry blob |
-| `IGrpSymUploadInfo` (0xF00C) | → `{count, size}` |
+| `IGrpSymUploadInfo` (0xF00C) | → `{Result, nSymbols u32, nSymSize u32}` (C++ `AdsSymbolUploadInfo`) |
 | `IGrpSymUpload` (0xF00B) | → blob |
 | `IGrpDeviceData` (0xF100) | offset 0x0 → u16 adsState, 0x2 → u16 devState |
-| other | `{Result: ErrNoIndexMap}` |
+| other | `{Result: ErrInvalidGroup}` |
 
-Error mapping: unknown symbol → `ads.ErrSymbolNotFound` code in `Result`;
-read-only write → appropriate ADS device error; bad payload length →
-`ErrInvalidParam`.
+Write semantics (the table above is read-oriented): `IGrpSymValByHnd`
+(offset = handle) writes new value bytes to the symbol, respecting READONLY
+(error if read-only); `IGrpSymValByName` writes by name; `IGrpSymReleaseHnd`
+releases the handle. Symbol names arrive **without** a NUL terminator — the C++
+client sends `symbolName.size()` bytes of `c_str()` (AdsDevice.cpp:74-76),
+while counsyl-pyads sends them *with* a trailing NUL — real clients differ, so
+the server should tolerate an optional trailing NUL anyway.
+
+Error mapping: unknown symbol → `ads.ErrSymbolNotFound` (0x0710) in `Result`;
+read-only write → `ads.ErrAccessDenied` (0x0723) or `ErrInvalidAccess` (0x0704);
+bad payload length → `ErrDeviceInvalidParam` (0x070B).
+
+Response wire contract (verified against the C++ client's `ReceiveFrame`,
+AmsConnection.cpp:303-352):
+- Every response payload starts with the `Result` u32 (`AoEResponseHeader`);
+  READ/READ_WRITE payloads continue with a u32 ReadLength
+  (`AoEReadResponseHeader`), then data. The router forwards the handler's
+  payload verbatim (dispatch.go `dispatchLocalInProcess`) — `HandleFrame`
+  must include Result/ReadLength itself.
+- The client enforces payload sizes strictly: READ/READ_WRITE ≤ 8 + requested
+  size (else `ADSERR_DEVICE_INVALIDSIZE` "frame too long"), READ_STATE exactly
+  8 B, DEVICE_INFO ≤ 24 B, WRITE/WRITE_CONTROL ≤ 4 B. **The server must clamp
+  symbol values to the requested read size** (the integration mock does the
+  same with `data.resize(want)`).
+- Status resolution is dual-channel: the client checks the response header's
+  `ErrorCode` first (non-zero → status, payload skipped); otherwise it uses the
+  payload's Result. Returning a Go error from `HandleFrame` makes the router
+  set the header `ErrorCode` for you.
+
+Note: `IGrpSymInfoByName` (0xF007) and `IGrpSymVersion` (0xF008) exist but are
+unused by the C++ client — optional for v1.
 
 Tests (table-driven, one per row above): each cmdId + each IGroup, success
 and error paths; READWRITE atomicity (concurrent read+write sees consistent
@@ -150,10 +227,11 @@ Server config (small JSON, `cmd/adsserver --config <file>`):
 ```
 
 Registration flow on connect:
-1. Server dials `Router.Address:48898`.
-2. Server sends a private `CmdRegisterPort` frame carrying its config
-   `{port}`; the router binds that port to this conn under its own NetId and
-   replies `{result uint32}` (0 = ok).
+1. Server dials `Router.Address:Router.Port` (default 48898).
+2. Server sends a private `CmdRegisterPort` frame carrying
+   `ads.RegisterPortRequest{NetId, Port}` (8 B: 6 B NetId + u16 port); the
+   router binds that port to this conn under its own NetId and replies
+   `ads.ResultResponse{result uint32}` (4 B, 0 = ok).
 3. On success the server's conn is the port's handler; the router dispatches
    inbound frames for that port here.
 4. On conn close the router releases the binding.
@@ -172,6 +250,8 @@ wanted — otherwise duck-typing via the conn is enough.
 
 `cmd/adsserver` registers a small set mirroring the C++ example project
 (`PLC-TestProject` / `example.cpp` uses `MAIN.byByte[4]`):
+v1 symbols are hardcoded defaults; config-declared symbol tables are a later
+extension consistent with the config-driven decision.
 ```
 MAIN.byByte   BYTE
 MAIN.byWord   WORD
