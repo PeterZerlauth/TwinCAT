@@ -1,0 +1,159 @@
+# `client/` — synchronous ADS client (detailed roadmap)
+
+A simple blocking client. Dials a router, opens a local AMS port, reads/writes
+symbols. **Synchronous by design** — one outstanding request per port, blocking
+calls, no callback machinery.
+
+Design rules: flat functions, no closures, `ads` package for all wire work,
+errors via `ads.Error` / sentinels. Stdlib only (`net`, `sync`, `time`).
+
+---
+
+## C1. `client.go` — Client core
+
+C++ source: `AdsDevice.h/.cpp` (route + port lifecycle), client side of
+`AmsRouter.cpp` / `AmsConnection.cpp` (dial + request/response).
+
+```go
+type Client struct {
+    conn     net.Conn
+    mu       sync.Mutex
+    port     uint16          // local AMS port (0 = not open)
+    netId    ads.NetId       // local NetId (router's NetId)
+    invokeId uint32          // monotonic, skips 0
+    resp     chan *adsResponse // reader goroutine pushes here
+    timeout  time.Duration   // per-request timeout (default 5s, like C++ tmms)
+    closed   chan struct{}
+}
+
+func Dial(gateway string) (*Client, error)   // gateway "host" or "host:port", default port 48898
+func (c *Client) OpenPort() (uint16, error)  // ask router for a port 30000+ (see C2)
+func (c *Client) ClosePort() error
+func (c *Client) Close() error
+func (c *Client) LocalAddr() ads.Addr        // {netId, port} — source for requests
+```
+
+Internal (single reader goroutine — the one place a goroutine is unavoidable):
+```go
+type adsResponse struct { hdr ads.Header; payload []byte }
+func (c *Client) readLoop()  // DecodeFrame loop → c.resp <- r
+func (c *Client) request(dst ads.Addr, cmd uint16, payload []byte) (ads.Header, []byte, error)
+//   1. build Header{Target: dst, Source: LocalAddr(), CmdId: cmd, StateFlags: Request, InvokeId: n}
+//   2. EncodeFrame → conn.Write (mutex-guarded)
+//   3. select on c.resp / c.closed / time.After(timeout)
+//   4. verify hdr.InvokeId == n and hdr.StateFlags == Response; return ErrorCode as error if != 0
+```
+Behaviour notes (from C++):
+- One outstanding request per port per connection (C++ `queue[128]` CAS) —
+  the mutex + single `resp` channel enforces this naturally.
+- Connect timeout covers all resolved addresses together (C++ `Socket` ctor);
+  Go: `net.DialTimeout` is fine, simpler.
+- `Dial` accepts `host`, `host:port`; default port = 48898.
+
+Tests (`client_test.go` with a fake router in `net.Pipe` or a real
+`httptest`-style TCP listener): request/response matching, invokeId mismatch →
+error, timeout, connection closed → error, ErrorCode != 0 → `*ads.Error`.
+
+## C2. `port.go` — port open/close
+
+C++ source: `standalone/AdsLib.cpp` (`AdsPortOpenEx`), `AmsRouter::OpenPort`
+(scan 30000..30127), `AmsPort.cpp`.
+
+**Decision (2026-12-21): router-allocated.** The router owns the
+30000–30127 client-port namespace, so the client asks it for a port via a
+small control request (private cmdId `CmdOpenPort`, see ads A3). The router
+performs the C++ `AmsRouter::OpenPort` scan (first free slot in 30000..30127)
+and replies with the port number; on exhaustion it returns the
+no-more-ports error. This matches C++ `AdsPortOpenEx` semantics without any
+client-side probing or races.
+
+```go
+func (c *Client) openPortViaRouter() (uint16, error)
+// sends CmdOpenPort {netId}; router replies {result uint32, port uint16}
+```
+Tests: with fake router — port returned, port-exhausted error, double-open
+returns same port (C++ `AdsPortOpenEx` is idempotent per process; here per
+client it's one port).
+
+## C3. `symbol.go` — name → handle, symbol listing
+
+C++ source: `SymbolAccess.cpp` (`SymbolAccess::GetSymbolInfo` etc.),
+`AdsDevice::GetHandle`.
+
+```go
+func (c *Client) GetHandle(dst ads.Addr, name string) (uint32, error)
+//   READ group=IGrpSymHndByName offset=0 payload=name → u32 handle
+func (c *Client) ReleaseHandle(dst ads.Addr, handle uint32) error
+//   group=IGrpSymReleaseHnd
+func (c *Client) ListSymbols(dst ads.Addr) ([]ads.SymbolEntry, error)
+//   SYM_UPLOADINFO → {count,size}; SYM_UPLOAD → blob; ads.ParseSymbolEntries
+func (c *Client) SymbolInfo(dst ads.Addr, name string) (ads.SymbolEntry, error)
+//   IGrpSymInfoByNameEx
+```
+Handle cache: optional `map[string]uint32` on Client for repeated access
+(mirrors `AdsVariable<T>` caching a handle). Keep it simple: cache in
+`Client`, invalidate on error.
+
+Tests: against the `server` package's symbol table in an integration test
+(see root roadmap milestone 2): GetHandle known/unknown, ListSymbols count.
+
+## C4. `read.go` — read operations
+
+```go
+func (c *Client) Read(dst ads.Addr, group, offset, size uint32) ([]byte, error)
+func (c *Client) ReadByHandle(dst ads.Addr, handle uint32, size uint32) ([]byte, error)
+//   group=IGrpSymValByHnd offset=handle
+func (c *Client) ReadByName(dst ads.Addr, name string) ([]byte, error)
+//   group=IGrpSymValByName offset=0 payload=name
+func (c *Client) ReadTyped(dst ads.Addr, group, offset uint32) (any, error)
+//   Read + ads.DecodeValue using the symbol's dataType (from cache/ListSymbols)
+```
+Payload: `ads.ReadRequest{IGroup, IOffset, Size}` → response `Result` + data.
+On `Result != 0` → return `&ads.Error{Code: Result}`.
+
+Tests: round-trip against fake server; wrong size; unknown symbol error code.
+
+## C5. `write.go` — write operations
+
+```go
+func (c *Client) Write(dst ads.Addr, group, offset uint32, data []byte) error
+func (c *Client) WriteByHandle(dst ads.Addr, handle uint32, data []byte) error
+func (c *Client) WriteByName(dst ads.Addr, name string, data []byte) error
+func (c *Client) WriteValue(dst ads.Addr, name string, v any) error
+//   ads.EncodeValue(v) → WriteByName (dataType from symbol info)
+```
+Tests: round-trip; write to read-only symbol (if server enforces) → error.
+
+## C6. `state.go` — state read/write
+
+```go
+type State struct { AdsState, DevState uint16 }
+func (c *Client) GetState(dst ads.Addr) (State, error)
+//   cmd=CmdReadState, group=IGrpDeviceData offset=0 → {result, adsState, devState}
+func (c *Client) SetState(dst ads.Addr, s State) error
+//   cmd=CmdWriteControl group=IGrpDeviceData offset=0 payload={adsState,devState,len}
+```
+Tests: fake server echoes state; SetState round-trip.
+
+## C7. `device.go` — device info
+
+```go
+type DeviceInfo struct { Name string; Version [3]uint16 } // version u8/u8/u16 per C++ AdsVersion
+func (c *Client) ReadDeviceInfo(dst ads.Addr) (DeviceInfo, error)
+//   cmd=CmdReadDeviceInfo → {result, version(4B), name(16B NUL-padded)}
+```
+Tests: fake server returns known name/version; padding handled.
+
+---
+
+## Explicitly NOT in `client/` (for now)
+- Notifications (phase 2 — will add `Notifications(dst, name) <-chan ads.Sample`).
+- File access (`SysServAccess` equivalent), TLS, async/multi-request pipelining.
+
+## Deliverables & order
+1. `client.go` + fake-router tests (request/response core)
+2. `port.go`
+3. `read.go` / `write.go` / `state.go` / `device.go` / `symbol.go`
+4. Integration test: client ↔ `server` package over real TCP (milestone 2).
+
+Estimated size: ~600–800 lines including tests.

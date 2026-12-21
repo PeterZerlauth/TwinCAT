@@ -1,0 +1,309 @@
+# `ads/` — shared protocol package (detailed roadmap)
+
+The single source of truth for AMS/ADS framing, constants and codec.
+**Stdlib only.** Imported by `client/`, `router/`, `server/`.
+
+Design rules (from the project ground rules):
+- Flat: one type / one concern per file, no deep nesting, no closures.
+- Pure functions where possible (encode/decode, parse/format) → trivially unit-testable.
+- Little-endian everywhere on the wire (`encoding/binary.LittleEndian`).
+- Errors: `ads.Error` wrapping an ADS return code + Go sentinel errors.
+
+---
+
+## A1. `netid.go` — AMS NetId
+
+C++ source: `AdsLib/standalone/AmsNetId.cpp`, `AdsLib/AdsDef.cpp`.
+
+Exact C++ behaviour to replicate:
+- `AmsNetId` is 6 bytes, printed `b0.b1.b2.b3.b4.b5` (decimal, each byte).
+- Constructor from `uint32` IPv4: bytes 0–3 = IPv4 (network order),
+  `b4=1`, `b5=1` (TwinCAT convention).
+- Constructor from string: split on `.`, up to 6 segments, `atoi % 256`;
+  **wrong segment count or extra segments → zero NetId** (not an error).
+- `operator bool` → false only for the all-zero NetId.
+- `makeAbsolute(netId, systemNetId)`: if first 4 bytes are zero but b4/b5 set,
+  copy systemNetId's first 4 bytes in (used for relative NetIds).
+- Ordering: lexicographic byte compare (`operator<`).
+
+**Decision (2026-12-21): strict parse — return an error.** The C++ library
+silently resets a malformed NetId string to all-zero, which hides bugs. Since
+we control both ends (our client/router/server all parse NetIds), the Go port
+returns a descriptive error instead. This is a deliberate, documented
+deviation from C++ behaviour.
+
+Go API:
+```go
+type NetId [6]byte
+
+func ParseNetId(s string) (NetId, error) // STRICT: error on wrong segment count,
+                                         // non-numeric/empty segments, or >255
+func (n NetId) String() string           // "192.168.0.2.1.1"
+func NetIdFromIPv4(u32 uint32) NetId     // b4=b5=1
+func (n NetId) IsZero() bool
+func (n NetId) MakeAbsolute(system NetId) NetId // returns copy with system's b0..b3
+```
+Parsing rules (strict): split on `.`, require **exactly 6** non-empty numeric
+segments, each in 0..255 (no `% 256` wrap, no negative, no sign); otherwise
+return `ErrInvalidNetId`. Empty string → error.
+Tests (`netid_test.go`): round-trip parse/format; `"192.168.0.2.1.1"` ok;
+short input (5 or 7 segments) → error; empty segment → error; value 256 →
+error; non-numeric → error; IPv4 constructor; MakeAbsolute cases.
+
+## A2. `addr.go` — AMS address + port constants
+
+C++ source: `standalone/AdsDef.h` (struct + constants), `AdsDef.cpp`.
+
+```go
+type Addr struct { NetId NetId; Port uint16 }
+
+const (
+    PortBase    = 30000 // first local AMS port
+    NumPortsMax = 128   // ports 30000..30127
+    RouterPort  = 48898 // 0xBF02, AMS/TCP router
+    SecurePort  = 8016  // TLS router (phase 2)
+)
+// well-known server ports (subset used by the lib):
+const (
+    PortPLC    = 801
+    PortPLCTC3 = 851
+    PortIO     = 300
+    PortNC     = 500
+    // ... full set from AdsDef.h as needed
+)
+```
+Tests: trivial (constants + `Addr` equality via `==`).
+
+## A3. `cmd.go` — command ids, index groups, flags
+
+C++ source: `standalone/AdsDef.h`.
+
+```go
+// cmdId (standard ADS/TwinCAT services, ADSSRVID_* 0x01..0x09)
+const (
+    CmdReadDeviceInfo uint16 = 0x01
+    CmdRead           uint16 = 0x02
+    CmdWrite          uint16 = 0x03
+    CmdReadState      uint16 = 0x04
+    CmdWriteControl   uint16 = 0x05
+    CmdAddDevNote     uint16 = 0x06
+    CmdDelDevNote     uint16 = 0x07
+    CmdDevNote        uint16 = 0x08
+    CmdReadWrite      uint16 = 0x09
+)
+// Private control-plane cmdIds — NOT part of the standard ADS protocol; used
+// only between our client/server and our private router. High range so they
+// can never collide with the small standard cmdId space.
+const (
+    CmdOpenPort     uint16 = 0x8001 // client → router: allocate a client port (30000..30127)
+    CmdClosePort    uint16 = 0x8002 // client → router: release a client port
+    CmdRegisterPort uint16 = 0x8003 // server → router: bind a config-declared AMS port
+)
+// stateFlags
+const (
+    StateFlagRequest  uint16 = 0x0004
+    StateFlagResponse uint16 = 0x0005
+)
+// index groups (subset in scope first)
+const (
+    IGrpSysServ      uint32 = 0xF080 // file access etc. (defer)
+    IGrpSymTab       uint32 = 0xF000
+    IGrpSymName      uint32 = 0xF001
+    IGrpSymVal       uint32 = 0xF002
+    IGrpSymHndByName uint32 = 0xF003
+    IGrpSymValByName uint32 = 0xF004
+    IGrpSymValByHnd  uint32 = 0xF005
+    IGrpSymReleaseHnd uint32 = 0xF006
+    IGrpSymInfoByName uint32 = 0xF007
+    IGrpSymInfoByNameEx uint32 = 0xF009
+    IGrpSymUpload    uint32 = 0xF00B
+    IGrpSymUploadInfo uint32 = 0xF00C
+    IGrpDeviceData   uint32 = 0xF100
+)
+// ADSTRANSMODE
+const (
+    TransModeCyclic   uint32 = 0x01 // phase 2 (notifications)
+    TransModeOnChange uint32 = 0x02 // phase 2
+)
+// device data offsets
+const (
+    DevDataAdsState uint32 = 0x0
+    DevDataDevState uint32 = 0x2
+)
+```
+Tests: none needed (constants), but a compile-time sanity test that values
+match `AdsDef.h` is cheap and protects against typos.
+
+## A4. `errors.go` — error codes
+
+C++ source: `standalone/AdsDef.h` (`ADSERR_*`, `GLOBALERR_*`, `ROUTERERR_*`),
+`AdsException.h`. Values verified against the header:
+
+```go
+type Error struct {
+    Code uint32 // ADS return code (errorCode field of AoEHeader)
+    Op   string // which operation failed, for context
+}
+func (e *Error) Error() string   // "ads: read: symbol not found (0x0710)"
+func (e *Error) Is(target error) bool // match by sentinel
+
+// Global codes (ERR_GLOBAL = 0x0000)
+var (
+    ErrTargetPortNotFound = &Error{Code: 0x0006} // ADS server not started
+    ErrMissingRoute       = &Error{Code: 0x0007} // no route to target machine
+    ErrNoMemoryGlobal     = &Error{Code: 0x0019}
+    ErrTcpSend            = &Error{Code: 0x001A}
+)
+
+// Router codes (ERR_ROUTER = 0x0500)
+var (
+    ErrPortAlreadyInUse = &Error{Code: 0x0506}
+    ErrPortNotRegistered = &Error{Code: 0x0507}
+    ErrNoMoreQueues     = &Error{Code: 0x0508}
+)
+
+// Device/ADS codes (ERR_ADSERRS = 0x0700)
+var (
+    ErrServiceNotSupported = &Error{Code: 0x0701}
+    ErrInvalidGroup        = &Error{Code: 0x0702}
+    ErrInvalidOffset       = &Error{Code: 0x0703}
+    ErrInvalidAccess       = &Error{Code: 0x0704} // read/write not permitted
+    ErrInvalidSize         = &Error{Code: 0x0705}
+    ErrInvalidData         = &Error{Code: 0x0706}
+    ErrDeviceBusy          = &Error{Code: 0x0708}
+    ErrDeviceNoMemory      = &Error{Code: 0x070A}
+    ErrDeviceInvalidParam  = &Error{Code: 0x070B}
+    ErrDeviceNotFound      = &Error{Code: 0x070C}
+    ErrDeviceExists        = &Error{Code: 0x070F}
+    ErrSymbolNotFound      = &Error{Code: 0x0710}
+    ErrSymbolVersionInvalid = &Error{Code: 0x0711}
+    ErrDeviceInvalidState  = &Error{Code: 0x0712}
+    ErrTransModeNotSupported = &Error{Code: 0x0713}
+    ErrNotifyHandleInvalid = &Error{Code: 0x0714}
+    ErrDeviceTimeout       = &Error{Code: 0x0719}
+    ErrAccessDenied        = &Error{Code: 0x0723}
+)
+
+// Client codes (0x0740+)
+var (
+    ErrClientError      = &Error{Code: 0x0740}
+    ErrClientInvalidParam = &Error{Code: 0x0741}
+    ErrDupInvokeId      = &Error{Code: 0x0744}
+    ErrSyncTimeout      = &Error{Code: 0x0745}
+    ErrPortNotOpen      = &Error{Code: 0x0748}
+    ErrNoAmsAddr        = &Error{Code: 0x0749}
+    ErrSyncInternal     = &Error{Code: 0x0750}
+    ErrRemoveHash       = &Error{Code: 0x0752}
+    ErrSyncPortLocked   = &Error{Code: 0x0755}
+)
+```
+Tests: `errors.Is` matching, message formatting, code→name table completeness.
+
+## A5. `header.go` — wire headers
+
+C++ source: `AmsHeader.h`.
+
+```go
+// AoEHeader — 32 bytes, all integers little-endian
+type Header struct {
+    TargetNetId NetId  // 6B
+    TargetPort  uint16 // 2B
+    SourceNetId NetId  // 6B
+    SourcePort  uint16 // 2B
+    CmdId       uint16 // 2B
+    StateFlags  uint16 // 2B  (0x0004 request / 0x0005 response)
+    Length      uint32 // 4B  payload length ONLY
+    ErrorCode   uint32 // 4B  0 in requests
+    InvokeId    uint32 // 4B  correlation id (never 0)
+}
+
+func (h Header) Encode() []byte             // 32 bytes
+func DecodeHeader(b []byte) (Header, error) // b must be >= 32
+
+// AmsTcpHeader — 6 bytes: u16 reserved (=0) + u32 LE length (= 32 + payloadLen)
+type TcpHeader struct { Reserved uint16; Length uint32 }
+func EncodeTcpHeader(payloadLen int) []byte
+func DecodeTcpHeader(b []byte) (TcpHeader, error)
+```
+Tests: golden byte vectors (hand-computed), encode/decode round-trip,
+truncated input → error, reserved field ignored on decode.
+
+## A6. `frame.go` — frame build/parse
+
+C++ source: `standalone/AmsSocket.cpp` (Write/ReadHeader), `Frame.h/.cpp`
+(replaced by `[]byte`), `standalone/AdsLib.cpp` (request payload builders).
+
+Wire layout: `[TcpHeader 6B][AoEHeader 32B][payload]`.
+- `TcpHeader.Length = 32 + len(payload)`.
+- `AoEHeader.Length = len(payload)`.
+- Reader side mirrors `AmsSocket::ReadHeader`: read 6B, if <32 skip and retry;
+  read 32B; if `AoEHeader.Length != TcpHeader.Length-32` skip the whole frame
+  and retry (defensive, matches C++ behaviour).
+
+```go
+func EncodeFrame(h Header, payload []byte) []byte
+func DecodeFrame(r io.Reader) (Header, []byte, error) // reads exactly one frame
+
+// request payload structs + builders (payload AFTER the 32B header):
+type ReadRequest struct { IGroup, IOffset, Size uint32 }        // 12B
+type WriteRequest struct { IGroup, IOffset, Size uint32; Data []byte }
+type ReadWriteRequest struct { IGroup, IOffset, ReadSize, WriteSize uint32; WriteData []byte }
+type ReadStateRequest struct{}                                   // empty
+type WriteControlRequest struct { AdsState, DevState uint16; Data []byte }
+type ReadDeviceInfoRequest struct{}                              // empty
+type AddDevNoteRequest struct { IGroup, IOffset, CbSample, TransMode, MaxDelay, CycleTime uint32; Reserved [16]byte }
+type DelDevNoteRequest struct { Handle uint32 }
+
+// response payload parsers:
+type ReadResponse struct { Result uint32; Data []byte }
+type WriteResponse struct { Result uint32 }
+type ReadWriteResponse struct { Result uint32; ReadSize uint32; Data []byte }
+type StateResponse struct { Result uint32; AdsState, DevState uint16 }
+type DevNotePush struct { TimeStamp uint64; Handle uint32; SampleSize uint32; Sample []byte }
+```
+Tests: encode→decode round-trip for every request type; frame with mismatched
+AoE length is skipped (two frames concatenated → second parsed); payload
+length boundary cases (0, 1, max).
+
+## A7. `symbol.go` — symbol entries + type codes
+
+C++ source: `SymbolAccess.h/.cpp` (`AdsSymbolEntry`, `SymbolEntry::Parse`).
+
+Entry layout (24B header + NUL-terminated strings):
+```
+u32 entryLength  u32 iGroup  u32 iOffs  u32 size  u32 dataType
+u32 flags        u32 nameLength  u32 typeLength  u32 commentLength
+name (nameLength incl NUL)  type (typeLength incl NUL)  comment (commentLength incl NUL)
+```
+```go
+type SymbolEntry struct {
+    EntryLength, IGroup, IOffset, Size, DataType, Flags uint32
+    Name, Type, Comment string // strings without NUL
+}
+func ParseSymbolEntries(blob []byte) ([]SymbolEntry, error) // walk entryLength chain
+
+// dataType codes (verify full list against SymbolAccess.cpp / TwinCAT docs)
+const (
+    DTBool uint32 = 0x01; DTInt uint32 = 0x02; DTDInt uint32 = 0x03
+    DTReal uint32 = 0x04; DTLReal uint32 = 0x05; DTByte uint32 = 0x11
+    DTWord uint32 = 0x12; DTDWord uint32 = 0x13; DTLWord uint32 = 0x15
+)
+// value helpers used by client typed read/write
+func EncodeValue(dataType uint32, v any) ([]byte, error)
+func DecodeValue(dataType uint32, b []byte) (any, error)
+```
+Tests: parse hand-built blob (single + multiple entries); truncated blob →
+error; name/type/comment with embedded NULs; EncodeValue/DecodeValue round-trips
+for each supported type.
+
+---
+
+## Deliverables & order (within `ads/`)
+1. `netid.go` + `addr.go` + `cmd.go` + `errors.go` (constants & types first)
+2. `header.go` + tests
+3. `frame.go` + tests
+4. `symbol.go` + tests
+5. `go vet` + `go test ./ads/` green.
+
+Estimated size: ~700–900 lines including tests. No external imports beyond
+`encoding/binary`, `errors`, `fmt`, `io`, `net`, `strconv`, `strings`.

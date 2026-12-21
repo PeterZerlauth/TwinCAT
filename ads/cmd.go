@@ -1,0 +1,95 @@
+package ads
+
+// Standard ADS service command ids (AdsDef.h: ADSSRVID_*).
+const (
+	CmdReadDeviceInfo uint16 = 0x01
+	CmdRead           uint16 = 0x02
+	CmdWrite          uint16 = 0x03
+	CmdReadState      uint16 = 0x04
+	CmdWriteControl   uint16 = 0x05
+	CmdAddDevNote     uint16 = 0x06
+	CmdDelDevNote     uint16 = 0x07
+	CmdDevNote        uint16 = 0x08
+	CmdReadWrite      uint16 = 0x09
+)
+
+// Private control-plane cmdIds — NOT part of the standard ADS protocol;
+// used only between our client/server and our private router. High range so
+// they can never collide with the small standard cmdId space.
+const (
+	CmdOpenPort     uint16 = 0x8001 // client → router: allocate a client port
+	CmdClosePort    uint16 = 0x8002 // client → router: release a client port
+	CmdRegisterPort uint16 = 0x8003 // server → router: bind a config port
+)
+
+// State flags (AoEHeader.stateFlags).
+const (
+	StateFlagRequest  uint16 = 0x0004
+	StateFlagResponse uint16 = 0x0005
+)
+
+// Index groups (AdsDef.h: ADSIGRP_*).
+const (
+	IGrpSymTab          uint32 = 0xF000
+	IGrpSymName         uint32 = 0xF001
+	IGrpSymVal          uint32 = 0xF002
+	IGrpSymHndByName    uint32 = 0xF003
+	IGrpSymValByName    uint32 = 0xF004
+	IGrpSymValByHnd     uint32 = 0xF005
+	IGrpSymReleaseHnd   uint32 = 0xF006
+	IGrpSymInfoByName   uint32 = 0xF007
+	IGrpSymVersion      uint32 = 0xF008
+	IGrpSymInfoByNameEx uint32 = 0xF009
+	IGrpSymDownload     uint32 = 0xF00A
+	IGrpSymUpload       uint32 = 0xF00B
+	IGrpSymUploadInfo   uint32 = 0xF00C
+	IGrpSumupRead       uint32 = 0xF080
+	IGrpSumupWrite      uint32 = 0xF081
+	IGrpSumupReadWrite  uint32 = 0xF082
+	IGrpSumupReadEx2    uint32 = 0xF084
+	IGrpDeviceData      uint32 = 0xF100
+)
+
+// Transmission modes for device notifications (AdsDef.h: ADSTRANSMODE).
+const (
+	TransNoTrans     uint32 = 0
+	TransClientCycle uint32 = 1
+	TransClientOnCha uint32 = 2
+	TransServerCycle uint32 = 3
+	TransServerOnCha uint32 = 4
+)
+
+// Device data offsets within index group IGrpDeviceData.
+const (
+	DevDataAdsState uint32 = 0x0
+	DevDataDevState uint32 = 0x2
+)
+
+// ADS device states (AdsDef.h: enum ADSSTATE).
+const (
+	StateInvalid  = uint16(0)
+	StateIdle     = uint16(1)
+	StateReset    = uint16(2)
+	StateInit     = uint16(3)
+	StateStart    = uint16(4)
+	StateRun      = uint16(5)
+	StateStop     = uint16(6)
+	StateSaveCfg  = uint16(7)
+	StateLoadCfg  = uint16(8)
+	StateError    = uint16(11)
+	StateShutdown = uint16(12)
+	StateSuspend  = uint16(13)
+	StateResume   = uint16(14)
+	StateConfig   = uint16(15)
+	StateReconfig = uint16(16)
+)
+
+// Symbol entry flags (AdsDef.h: ADSSYMBOLFLAG_*).
+const (
+	SymFlagPersistent    = uint32(1 << 0)
+	SymFlagBitValue      = uint32(1 << 1)
+	SymFlagReferenceTo   = uint32(1 << 2)
+	SymFlagTypeGuid      = uint32(1 << 3)
+	SymFlagTcComIfacePtr = uint32(1 << 4)
+	SymFlagReadOnly      = uint32(1 << 5)
+)
