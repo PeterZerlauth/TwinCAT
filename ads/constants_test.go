@@ -45,6 +45,40 @@ func TestConstantsMatchCHeader(t *testing.T) {
 	}
 }
 
+// TestDataTypesMatchADSDATATYPEID pins the symbol data type codes to the
+// official ADSDATATYPEID table (TwinCAT 2 ADS manual §4.7.1, TwinCAT 3
+// Tc2_Utilities and TwinCAT.Ads AdsDatatypeId — all identical). BOOL is
+// ADST_BIT = 0x21; there is no data type code 0x01. Regression guard for
+// the DTBool fix of 2026-12-21.
+func TestDataTypesMatchADSDATATYPEID(t *testing.T) {
+	consts := []struct {
+		name string
+		got  uint32
+		want uint32
+	}{
+		{"DTVoid", DTVoid, 0x00},
+		{"DTInt", DTInt, 0x02},
+		{"DTDInt", DTDInt, 0x03},
+		{"DTReal", DTReal, 0x04},
+		{"DTLReal", DTLReal, 0x05},
+		{"DTSInt", DTSInt, 0x10},
+		{"DTByte", DTByte, 0x11},
+		{"DTWord", DTWord, 0x12},
+		{"DTDWord", DTDWord, 0x13},
+		{"DTLInt", DTLInt, 0x14},
+		{"DTLWord", DTLWord, 0x15},
+		{"DTString", DTString, 0x1E},
+		{"DTWString", DTWString, 0x1F},
+		{"DTBool", DTBool, 0x21},
+		{"DTBigType", DTBigType, 0x41},
+	}
+	for _, c := range consts {
+		if c.got != c.want {
+			t.Errorf("%s = %#04X, want %#04X", c.name, c.got, c.want)
+		}
+	}
+}
+
 // TestPrivateCmdIdsDoNotCollide ensures the private control-plane cmdIds
 // stay out of the standard ADS service space.
 func TestPrivateCmdIdsDoNotCollide(t *testing.T) {

@@ -160,9 +160,11 @@ func TestEncodeDecodeValueRoundTrip(t *testing.T) {
 		{DTDInt, int32(-123456), 4},
 		{DTReal, float32(3.5), 4},
 		{DTLReal, float64(3.14159265358979), 8},
+		{DTSInt, int8(-123), 1},
 		{DTByte, uint8(0xAB), 1},
 		{DTWord, uint16(0xBEEF), 2},
 		{DTDWord, uint32(0xDEADBEEF), 4},
+		{DTLInt, int64(-1234567890123), 8},
 		{DTLWord, uint64(0x123456789ABCDEF0), 8},
 	}
 	for _, tt := range tests {
@@ -223,9 +225,11 @@ func TestEncodeValueIntAcceptance(t *testing.T) {
 	}{
 		{DTInt, int(-1234), int16(-1234), 2},
 		{DTDInt, int(-123456), int32(-123456), 4},
+		{DTSInt, int(-123), int8(-123), 1},
 		{DTByte, int(0xAB), uint8(0xAB), 1},
 		{DTWord, int(0xBEEF), uint16(0xBEEF), 2},
 		{DTDWord, int(0xDEADBEEF), uint32(0xDEADBEEF), 4},
+		{DTLInt, int(-1234567890123), int64(-1234567890123), 8},
 		{DTLWord, int(0x123456789ABCDEF0), uint64(0x123456789ABCDEF0), 8},
 	}
 	for _, tt := range tests {
@@ -257,6 +261,8 @@ func TestEncodeValueIntOutOfRange(t *testing.T) {
 		{DTInt, int(math.MaxInt16 + 1)},
 		{DTInt, int(math.MinInt16 - 1)},
 		{DTDInt, overInt32},
+		{DTSInt, int(math.MaxInt8 + 1)},
+		{DTSInt, int(math.MinInt8 - 1)},
 		{DTByte, int(-1)},
 		{DTByte, int(math.MaxUint8 + 1)},
 		{DTWord, int(-1)},

@@ -6,17 +6,27 @@ import (
 	"math"
 )
 
-// Symbol data type codes (TwinCAT ADSTYPES).
+// Symbol data type codes, per the official ADSDATATYPEID table (TwinCAT 2
+// ADS manual §4.7.1, TwinCAT 3 Tc2_Utilities, TwinCAT.Ads AdsDatatypeId —
+// all identical). Note: BOOL is ADST_BIT = 0x21; there is no type code 0x01.
+// STRING/WSTRING/BIGTYPE are declared for completeness but have no
+// EncodeValue/DecodeValue support yet (wire semantics need a design pass).
 const (
-	DTBool  uint32 = 0x01
-	DTInt   uint32 = 0x02
-	DTDInt  uint32 = 0x03
-	DTReal  uint32 = 0x04
-	DTLReal uint32 = 0x05
-	DTByte  uint32 = 0x11
-	DTWord  uint32 = 0x12
-	DTDWord uint32 = 0x13
-	DTLWord uint32 = 0x15
+	DTVoid    uint32 = 0x00
+	DTInt     uint32 = 0x02 // INT16
+	DTDInt    uint32 = 0x03 // INT32
+	DTReal    uint32 = 0x04 // REAL32
+	DTLReal   uint32 = 0x05 // REAL64
+	DTSInt    uint32 = 0x10 // SINT (INT8)
+	DTByte    uint32 = 0x11 // BYTE (UINT8)
+	DTWord    uint32 = 0x12 // WORD (UINT16)
+	DTDWord   uint32 = 0x13 // DWORD (UINT32)
+	DTLInt    uint32 = 0x14 // LINT (INT64)
+	DTLWord   uint32 = 0x15 // LWORD (UINT64)
+	DTString  uint32 = 0x1E // STRING
+	DTWString uint32 = 0x1F // WSTRING
+	DTBool    uint32 = 0x21 // BOOL (ADST_BIT)
+	DTBigType uint32 = 0x41 // struct / array / user-defined type
 )
 
 // symHeaderSize is the size of the AdsSymbolEntry header: 6 x u32 + 3 x u16.
@@ -145,6 +155,20 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) {
 		out := make([]byte, 4)
 		binary.LittleEndian.PutUint32(out, uint32(i))
 		return out, nil
+	case DTSInt:
+		var i int8
+		switch n := v.(type) {
+		case int8:
+			i = n
+		case int:
+			if n < math.MinInt8 || n > math.MaxInt8 {
+				return nil, fmt.Errorf("ads: encode sint: %d out of int8 range", n)
+			}
+			i = int8(n)
+		default:
+			return nil, fmt.Errorf("ads: encode sint: got %T", v)
+		}
+		return []byte{uint8(i)}, nil
 	case DTReal:
 		f, ok := v.(float32)
 		if !ok {
@@ -207,6 +231,22 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) {
 		out := make([]byte, 4)
 		binary.LittleEndian.PutUint32(out, d)
 		return out, nil
+	case DTLInt:
+		var l int64
+		switch n := v.(type) {
+		case int64:
+			l = n
+		case int:
+			if int64(n) < math.MinInt64 || int64(n) > math.MaxInt64 {
+				return nil, fmt.Errorf("ads: encode lint: %d out of int64 range", n)
+			}
+			l = int64(n)
+		default:
+			return nil, fmt.Errorf("ads: encode lint: got %T", v)
+		}
+		out := make([]byte, 8)
+		binary.LittleEndian.PutUint64(out, uint64(l))
+		return out, nil
 	case DTLWord:
 		var l uint64
 		switch n := v.(type) {
@@ -246,6 +286,11 @@ func DecodeValue(dataType uint32, b []byte) (any, error) {
 			return nil, fmt.Errorf("ads: decode dint: need 4 bytes, got %d", len(b))
 		}
 		return int32(binary.LittleEndian.Uint32(b)), nil
+	case DTSInt:
+		if len(b) < 1 {
+			return nil, fmt.Errorf("ads: decode sint: need 1 byte, got %d", len(b))
+		}
+		return int8(b[0]), nil
 	case DTReal:
 		if len(b) < 4 {
 			return nil, fmt.Errorf("ads: decode real: need 4 bytes, got %d", len(b))
@@ -271,6 +316,11 @@ func DecodeValue(dataType uint32, b []byte) (any, error) {
 			return nil, fmt.Errorf("ads: decode dword: need 4 bytes, got %d", len(b))
 		}
 		return binary.LittleEndian.Uint32(b), nil
+	case DTLInt:
+		if len(b) < 8 {
+			return nil, fmt.Errorf("ads: decode lint: need 8 bytes, got %d", len(b))
+		}
+		return int64(binary.LittleEndian.Uint64(b)), nil
 	case DTLWord:
 		if len(b) < 8 {
 			return nil, fmt.Errorf("ads: decode lword: need 8 bytes, got %d", len(b))
