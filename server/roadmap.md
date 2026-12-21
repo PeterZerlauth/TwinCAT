@@ -255,16 +255,53 @@ Registration flow on connect:
 4. On conn close the router releases the binding.
 
 Connection lifecycle **DECIDED (2026-12-21)**: the server package exposes
-only `Register(conn)` / `Serve(conn)` — the caller owns the connection
-lifecycle (no built-in reconnect loop in v1). A standalone binary with
-reconnect/backoff can wrap these later.
+only `Register` / `Serve` — the caller owns the connection lifecycle (no
+built-in reconnect loop in v1). A standalone binary with reconnect/backoff
+can wrap these later.
 
 ```go
 // server stays independent of the router package: it only speaks the wire
 // protocol and exposes a handler for inbound frames.
-func (s *Server) Serve(conn net.Conn) error   // read frames → HandleFrame → reply
-func (s *Server) Register(conn net.Conn) error // send CmdRegisterPort, check result
+func (s *Server) Serve(conn net.Conn) error
+func (s *Server) Register(conn net.Conn, port uint16, routerNetId ads.NetId) error
 ```
+
+**Signature refinement (2026-12-22)**: the sketch above said
+`Register(conn)`. The port must come from the config-driven decision, but
+`NewServer(name)` (S1, committed) takes only a name — so `Register` takes
+the config-declared `port` explicitly and records it in `Server.port`.
+`routerNetId` fills the request's informational `NetId` field (the router
+binds under its own NetId regardless — router/register.go "the request's
+NetId is informational") and sets `Server.netId`; the config schema's
+`Router.NetId` is the source. Both fields were reserved "set at
+registration (S5)" in the S1 struct.
+
+Register semantics (grounded in router/register.go + ads/control.go):
+- Request: `CmdRegisterPort`, `StateFlagRequest`, non-zero invoke id
+  (atomic counter; the header contract forbids 0), payload
+  `RegisterPortRequest{NetId: routerNetId, Port: port}` (8 B).
+  `EncodeFrame` does **not** rewrite `Header.Length` — set it to the
+  payload length.
+- Response: dual-channel status — the router stamps the result in the
+  header `ErrorCode` *and* the payload `Result` (`writeResponse`); the
+  header code wins, else the payload code (ads A3 dual-channel rule).
+  Correlation: echoed `CmdId` + `InvokeId`, `StateFlagResponse`.
+- Success: `Server.port`/`netId` recorded, state flips CONFIG → RUN
+  (`markRegistered`). Failure: `*ads.Error{Code, Op: "register port"}`
+  (e.g. `ErrPortAlreadyInUse` 0x0506 on a taken or client-pool port,
+  `ErrClientInvalidParam` on port 0 — the router is the authority; no
+  duplicated local validation).
+- Serve: one `DecodeFrame` → `HandleFrame` → write loop, no goroutines
+  (roadmap concurrency model). Response frames on the conn are ignored —
+  the server sends no requests in v1 (notifications are phase 2).
+  Returns the read error, including `io.EOF` when the peer closes.
+- Ordering (found by the S5 tests, 2026-12-22): `Register` must complete
+  *before* `Serve` starts on the same conn. Both read the conn, and a
+  concurrent Serve would consume the router's registration response
+  (Serve ignores response frames), leaving Register blocked until its
+  deadline. Callers — `cmd/adsserver` (S6) and the integration harnesses —
+  must follow this order; the C++ interop test and the router e2e test do.
+
 `FrameHandler` is satisfied by `*Server.HandleFrame` (S3); the interface lives
 in `router` (R2), and `server` imports it only if a compile-time check is
 wanted — otherwise duck-typing via the conn is enough.
