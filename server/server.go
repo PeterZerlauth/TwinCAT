@@ -1,0 +1,94 @@
+// Package server implements an ADS server: a named device with an
+// in-memory symbol table that registers a config-declared port with a
+// router and answers READ/WRITE/state/device-info requests. The wire
+// format and error codes come from the ads package; the protocol contract
+// is grounded in the vendored C++ reference (ADS/) and the official
+// Beckhoff documentation — see server/roadmap.md.
+//
+// Design rules (roadmap): flat code, no closures, state guarded by one
+// mutex per component, stdlib only.
+package server
+
+import (
+	"sync"
+
+	"github.com/PeterZerlauth/Beckhoff/ads"
+)
+
+// maxStates is the exclusive upper bound for valid state values: the C++
+// client's GetState throws std::out_of_range for anything >= 20
+// (ADSSTATE_MAXSTATES; AdsDevice.cpp:123), so the server must never emit
+// one.
+const maxStates = 20
+
+// State is the device state pair reported by READSTATE and set by
+// WRITECONTROL. Both values are ADSSTATE codes (ads/cmd.go); the vendored
+// reference has no separate DEVSTATE enum — the client types both states
+// as ADSSTATE (AdsDevice.h:32). DevState 0 matches FakeTarget, the only
+// server-side reference (AdsLibUnitTest/main.cpp:1442).
+type State struct {
+	AdsState uint16
+	DevState uint16
+}
+
+// Server is the server core: a named device, a symbol table and a state.
+// It starts in CONFIG; a successful router registration flips it to RUN
+// (roadmap S1/S5 decision, 2026-12-21). Frame handling (S3) and
+// registration (S5) build on this type.
+type Server struct {
+	name  string
+	mu    sync.Mutex
+	table *SymbolTable
+	state State
+	port  uint16    // assigned AMS port, set at registration (S5)
+	netId ads.NetId // router's NetId, set at registration (S5)
+}
+
+// NewServer creates a server named name with an empty symbol table, in
+// state CONFIG (adsState 15, devState 0).
+func NewServer(name string) *Server {
+	return &Server{
+		name:  name,
+		table: NewSymbolTable(),
+		state: State{AdsState: ads.StateConfig, DevState: 0},
+	}
+}
+
+// Name returns the device name reported by READDEVICEINFO.
+func (s *Server) Name() string { return s.name }
+
+// Table returns the server's symbol table.
+func (s *Server) Table() *SymbolTable { return s.table }
+
+// State returns a copy of the current device state.
+func (s *Server) State() State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state
+}
+
+// SetState validates and stores a new state. Both values must be < 20
+// (maxStates); otherwise an *ads.Error(ErrDeviceInvalidParam) is returned.
+// No transition validation: any state < 20 is accepted (roadmap S1
+// decision — the full TwinCAT state machine is out of scope and can be
+// added later without breaking clients).
+func (s *Server) SetState(adsState, devState uint16) error {
+	if adsState >= maxStates || devState >= maxStates {
+		return &ads.Error{Code: ads.ErrDeviceInvalidParam.Code, Op: "set state"}
+	}
+	s.mu.Lock()
+	s.state = State{AdsState: adsState, DevState: devState}
+	s.mu.Unlock()
+	return nil
+}
+
+// markRegistered flips the state CONFIG → RUN after a successful router
+// registration (roadmap S1/S5 decision: "initial in CONFIG, RUN once
+// connected to the router"). DevState is preserved.
+func (s *Server) markRegistered() {
+	s.mu.Lock()
+	if s.state.AdsState == ads.StateConfig {
+		s.state.AdsState = ads.StateRun
+	}
+	s.mu.Unlock()
+}
