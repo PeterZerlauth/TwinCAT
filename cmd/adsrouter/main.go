@@ -1,0 +1,55 @@
+// Command adsrouter runs the AMS router service: one process per PC,
+// listening on TCP :48898, owning the AMS port namespace (client pool
+// 30000–30127 plus config-declared server ports) and the route table of
+// remote NetIds.
+//
+// Everything — identity, listen port, routes — comes from a JSON config
+// file (see the format in roadmap.md); there are no --netid/--route flags.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/PeterZerlauth/Beckhoff/router"
+)
+
+func main() {
+	configPath := flag.String("config", "config.json", "router config file (JSON)")
+	flag.Parse()
+
+	if err := run(*configPath); err != nil {
+		fmt.Fprintln(os.Stderr, "adsrouter:", err)
+		os.Exit(1)
+	}
+}
+
+// run loads the config, seeds the route table and serves until the process
+// is interrupted (SIGINT/SIGTERM close the listener and all connections).
+func run(configPath string) error {
+	cfg, err := router.LoadConfig(configPath)
+	if err != nil {
+		return err
+	}
+	netId, err := cfg.NetId()
+	if err != nil {
+		return err
+	}
+
+	r := router.NewRouter(netId, cfg.ListenAddr())
+	cfg.SeedRoutes(r)
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sigCh
+		r.Close()
+	}()
+
+	fmt.Printf("adsrouter: %s (NetId %s) listening on %s, %d remote route(s)\n",
+		cfg.AmsRouter.Name, netId, cfg.ListenAddr(), len(cfg.AmsRouter.RemoteConnections))
+	return r.ListenAndServe()
+}

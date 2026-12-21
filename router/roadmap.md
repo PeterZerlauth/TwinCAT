@@ -207,11 +207,10 @@ mutex (or rely on single writer per conn).
 3. Integration: client → router → in-process server handler; response returns.
 4. Integration (milestone 3): two router processes, cross-machine read.
 
-## Deliverables & order
-1. `router.go` + `port.go` + tests
-2. `dispatch.go` + tests
-3. `register.go` (after decision R6)
-4. `listener.go` + `route.go` (forwarding, milestone 3)
-5. `config.go` + `cmd/adsrouter` wiring.
+## Hardening & Stability (Post-Implementation)
 
-Estimated size: ~700–900 lines including tests.
+The following item was identified during review and has been addressed:
+
+- [x] **H3: Pending Table Reaper** (Priority: Low)
+  - Lost responses in long-lived connections leak memory in `r.pending`.
+  - Implemented a background ticker in `router.go` to prune expired pending requests every 10s.
