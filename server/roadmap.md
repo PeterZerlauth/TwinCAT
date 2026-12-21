@@ -32,8 +32,14 @@ type State struct { AdsState, DevState uint16 }
 // ADSSTATE values (AdsDef.h): INVALID=0, IDLE=1, RESET=2, INIT=3, START=4, RUN=5, STOP=6, SAVECFG=7, LOADCFG=8, POWERFAILURE=9, POWERGOOD=10, ERROR=11, SHUTDOWN=12, SUSPEND=13, RESUME=14, CONFIG=15, RECONFIG=16.
 // DEVSTATE: no enum in the vendored reference — the old list (INVALID=0, RESET=1, BOOT=2, INIT=3, PREOP=4, SAFEOP=8, OP=0x10) is marked unverified TwinCAT convention, check the Beckhoff info system before relying on it.
 ```
-State machine: minimal — accept SetState values, echo them on ReadState.
-Full TwinCAT state machine (with transitions/errors) is out of scope.
+State machine: minimal — **DECIDED (2026-12-21)**:
+- The server starts in `StateConfig` (15). After a successful router
+  registration (S5 step 3) it flips to `StateRun` (5) automatically, so a
+  registered server looks live to clients immediately.
+- `CmdWriteControl` accepts **any** AdsState/DevState < 20 and stores it
+  (result 0) — no transition validation. The full TwinCAT state machine
+  (legal transitions, errors) is out of scope and can be added later
+  without breaking clients.
 
 State-value constraint: both values must be < 20 (`ADSSTATE_MAXSTATES`) — the
 C++ client's `GetState` throws `std::out_of_range` otherwise (AdsDevice.cpp:123).
@@ -233,8 +239,14 @@ Registration flow on connect:
    router binds that port to this conn under its own NetId and replies
    `ads.ResultResponse{result uint32}` (4 B, 0 = ok).
 3. On success the server's conn is the port's handler; the router dispatches
-   inbound frames for that port here.
+   inbound frames for that port here. The server flips its state
+   CONFIG → RUN at this point (S1 decision).
 4. On conn close the router releases the binding.
+
+Connection lifecycle **DECIDED (2026-12-21)**: the server package exposes
+only `Register(conn)` / `Serve(conn)` — the caller owns the connection
+lifecycle (no built-in reconnect loop in v1). A standalone binary with
+reconnect/backoff can wrap these later.
 
 ```go
 // server stays independent of the router package: it only speaks the wire
