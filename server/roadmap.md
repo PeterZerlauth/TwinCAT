@@ -169,11 +169,19 @@ Index-group dispatch for READ/WRITE:
 
 Write semantics (the table above is read-oriented): `IGrpSymValByHnd`
 (offset = handle) writes new value bytes to the symbol, respecting READONLY
-(error if read-only); `IGrpSymValByName` writes by name; `IGrpSymReleaseHnd`
-releases the handle. Symbol names arrive **without** a NUL terminator — the C++
-client sends `symbolName.size()` bytes of `c_str()` (AdsDevice.cpp:74-76),
-while counsyl-pyads sends them *with* a trailing NUL — real clients differ, so
-the server should tolerate an optional trailing NUL anyway.
+(error if read-only); `IGrpSymReleaseHnd` releases the handle. Name-based
+writes (`IGrpSymValByName` 0xF004 via CMD_WRITE) are **rejected** with
+`ErrInvalidGroup` (decision 2026-12-22): the TwinCAT 3 service spec lists
+0xF004 as Reserved, the TX1000 table documents only READ_SYMVAL_BYNAME (a
+read whose *write data* is the name), and every reference client writes
+through the handle pair — AdsLib (SymbolAccess.cpp) and counsyl-pyads
+(`write_by_name` = get_handle_by_name + write_by_handle). 0xF004 *is*
+served under CMD_READ (name in the payload tail) and CMD_READ_WRITE (name
+as write data — counsyl-pyads's read_by_name). Symbol names arrive
+**without** a NUL terminator — the C++ client sends `symbolName.size()`
+bytes of `c_str()` (AdsDevice.cpp:74-76), while counsyl-pyads sends them
+*with* a trailing NUL (read_by_name appends `'\x00'`) — real clients
+differ, so the server should tolerate an optional trailing NUL anyway.
 
 Error mapping: unknown symbol → `ads.ErrSymbolNotFound` (0x0710) in `Result`;
 read-only write → `ads.ErrAccessDenied` (0x0723) or `ErrInvalidAccess` (0x0704);
@@ -185,7 +193,10 @@ AmsConnection.cpp:303-352):
   READ/READ_WRITE payloads continue with a u32 ReadLength
   (`AoEReadResponseHeader`), then data. The router forwards the handler's
   payload verbatim (dispatch.go `dispatchLocalInProcess`) — `HandleFrame`
-  must include Result/ReadLength itself.
+  must include Result/ReadLength itself. READ/READ_WRITE **error** payloads
+  are also 8 bytes `{Result, ReadLength=0}`: the client parses READ-family
+  responses as `AoEReadResponseHeader` (8 bytes) and rejects shorter frames
+  with `ADSERR_DEVICE_INVALIDSIZE` (AmsConnection.cpp:317-323).
 - The client enforces payload sizes strictly: READ/READ_WRITE ≤ 8 + requested
   size (else `ADSERR_DEVICE_INVALIDSIZE` "frame too long"), READ_STATE exactly
   8 B, DEVICE_INFO ≤ 24 B, WRITE/WRITE_CONTROL ≤ 4 B. **The server must clamp
