@@ -493,12 +493,54 @@ func TestHandleFrameWrite(t *testing.T) {
 			wantResult: ads.ErrSymbolNotFound.Code,
 		},
 		{
-			name: "name-based write rejected",
+			name: "write by name",
+			payload: func() []byte {
+				n := []byte("MAIN.nCounter\x00\x07\x00\x00\x00")
+				return readPayload(ads.IGrpSymValByName, 0, uint32(len(n)), n...)
+			}(),
+			wantResult: 0,
+			checkTable: true,
+			wantValue:  []byte{7, 0, 0, 0},
+		},
+		{
+			name: "write by name, wrong value size",
+			payload: func() []byte {
+				n := []byte("MAIN.nCounter\x00\x01\x02")
+				return readPayload(ads.IGrpSymValByName, 0, uint32(len(n)), n...)
+			}(),
+			wantResult: ads.ErrDeviceInvalidParam.Code,
+		},
+		{
+			name: "write by name, read-only symbol",
+			payload: func() []byte {
+				n := []byte("MAIN.roConst\x00\x01\x00")
+				return readPayload(ads.IGrpSymValByName, 0, uint32(len(n)), n...)
+			}(),
+			wantResult: ads.ErrAccessDenied.Code,
+		},
+		{
+			name: "write by name, unknown symbol",
+			payload: func() []byte {
+				n := []byte("MAIN.missing\x00\x01")
+				return readPayload(ads.IGrpSymValByName, 0, uint32(len(n)), n...)
+			}(),
+			wantResult: ads.ErrSymbolNotFound.Code,
+		},
+		{
+			name: "write by name, empty name",
+			payload: func() []byte {
+				n := []byte("\x00\x01")
+				return readPayload(ads.IGrpSymValByName, 0, uint32(len(n)), n...)
+			}(),
+			wantResult: ads.ErrDeviceInvalidParam.Code,
+		},
+		{
+			name: "write by name, missing NUL after name",
 			payload: func() []byte {
 				n := []byte("MAIN.nCounter")
 				return readPayload(ads.IGrpSymValByName, 0, uint32(len(n)), n...)
 			}(),
-			wantResult: ads.ErrInvalidGroup.Code,
+			wantResult: ads.ErrDeviceInvalidParam.Code,
 		},
 		{
 			name:       "unknown index group",

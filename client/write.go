@@ -94,9 +94,11 @@ func (c *Client) WriteByHandle(handle uint32, data []byte) error {
 	return c.WriteRaw(ads.IGrpSymValByHnd, handle, data)
 }
 
-// WriteByName writes data to the value behind name. The server rejects
-// direct writes by name (0xF004), so — like AdsLib — the name is first
-// resolved to a handle and the write goes by handle.
+// WriteByName writes data to the value behind name. Like AdsLib, the
+// name is first resolved to a handle and the write goes by handle —
+// the reference flow. The server also serves direct 0xF004 writes
+// (name + NUL + value in the write data, a server-defined convention),
+// but the handle pair is the grounded path.
 func (c *Client) WriteByName(name string, data []byte) error {
 	handle, err := c.GetHandle(name)
 	if err != nil {

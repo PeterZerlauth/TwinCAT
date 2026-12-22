@@ -170,18 +170,24 @@ Index-group dispatch for READ/WRITE:
 Write semantics (the table above is read-oriented): `IGrpSymValByHnd`
 (offset = handle) writes new value bytes to the symbol, respecting READONLY
 (error if read-only); `IGrpSymReleaseHnd` releases the handle. Name-based
-writes (`IGrpSymValByName` 0xF004 via CMD_WRITE) are **rejected** with
-`ErrInvalidGroup` (decision 2026-12-22): the TwinCAT 3 service spec lists
-0xF004 as Reserved, the TX1000 table documents only READ_SYMVAL_BYNAME (a
-read whose *write data* is the name), and every reference client writes
-through the handle pair — AdsLib (SymbolAccess.cpp) and counsyl-pyads
-(`write_by_name` = get_handle_by_name + write_by_handle). 0xF004 *is*
-served under CMD_READ (name in the payload tail) and CMD_READ_WRITE (name
-as write data — counsyl-pyads's read_by_name). Symbol names arrive
-**without** a NUL terminator — the C++ client sends `symbolName.size()`
-bytes of `c_str()` (AdsDevice.cpp:74-76), while counsyl-pyads sends them
-*with* a trailing NUL (read_by_name appends `'\x00'`) — real clients
-differ, so the server should tolerate an optional trailing NUL anyway.
+writes (`IGrpSymValByName` 0xF004 via CMD_WRITE) are **served** (decision
+revised 2026-12-22, superseding an earlier same-day rejection): the write
+data carries the NUL-terminated symbol name followed by the value bytes
+(the first NUL ends the name — ADS names are NUL-free C strings, so the
+value may contain any bytes); the server resolves the name and writes
+through the table with the same rules as the handle path (exact size,
+READONLY → ErrAccessDenied, ONCHA notifications). No reference client
+defines this flow — AdsLib (SymbolAccess.cpp) and counsyl-pyads both
+write through the handle pair, and the TwinCAT 3 service spec lists 0xF004
+as Reserved — so this is a server-defined convention (roadmap.md user
+suggestions item 6). 0xF004 is also served under CMD_READ (name in the
+payload tail) and CMD_READ_WRITE (name as write data — counsyl-pyads's
+read_by_name). Read-side symbol names arrive **without** a NUL terminator
+— the C++ client sends `symbolName.size()` bytes of `c_str()`
+(AdsDevice.cpp:74-76), while counsyl-pyads sends them *with* a trailing
+NUL (read_by_name appends `'\x00'`) — real clients differ, so the server
+tolerates an optional trailing NUL there anyway (the write-side NUL is
+required: it is the name/value separator).
 
 Error mapping: unknown symbol → `ads.ErrSymbolNotFound` (0x0710) in `Result`;
 read-only write → `ads.ErrAccessDenied` (0x0723) or `ErrInvalidAccess` (0x0704);

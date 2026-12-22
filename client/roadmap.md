@@ -174,10 +174,13 @@ code differs from the sketches above:
 5. **`DeviceInfo{Name string; Version, Revision uint8; Build uint16}`** (C7).
    Matches the wire layout and the C++ `AdsVersion` (u8/u8/u16); the
    sketch's `Version [3]uint16` was wrong.
-6. **`WriteByName` resolves name → handle first** (C5). The Go server
-   rejects direct `IGrpSymValByName` (0xF004) writes; the client resolves
-   the handle and writes via `IGrpSymValByHnd` — what the AdsLib write path
-   does as well.
+6. **`WriteByName` resolves name → handle first** (C5). The client
+   resolves the handle and writes via `IGrpSymValByHnd` — what the AdsLib
+   write path does as well. (The Go server also serves direct
+   `IGrpSymValByName` 0xF004 writes since 2026-12-22 — name + NUL + value
+   in the write data, a server-defined convention reachable via
+   `WriteRaw` — but the handle pair remains the grounded path the typed
+   client uses.)
 7. **`Read(name)` / `Write(name, v)`** (C4/C5) take a symbol *name* and
    resolve handle and data type internally (through the symbol-info cache);
    the sketch's raw group/offset variants remain available as

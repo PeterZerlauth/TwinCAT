@@ -148,12 +148,18 @@ Recorded from the user on 2026-12-22:
     reference. Note: real TwinCAT exposes structs either as a BIGTYPE
     blob or flattened `name.field` symbols — the latter already works
     via per-field AddSymbol.
-6. **Write-by-name (0xF004).** GO-PORT-ANALYSIS.md §17 gap:
-    `IGrpSymValByName` is served for reads but rejected for writes (the
-    reference client always writes via handles). Plan: resolve the name
-    in the write tail to a handle server-side, write through the symbol
-    table honoring the read-only flag; tests mirroring the read-by-name
-    path.
+6. ~~**Write-by-name (0xF004).**~~ **Done 2026-12-22** — `CMD_WRITE`
+    with `IGrpSymValByName` is now served: the write data carries the
+    NUL-terminated symbol name followed by the value bytes (the first NUL
+    ends the name, so the value may contain any bytes — a server-defined
+    convention, since no reference client writes by name). The server
+    resolves the name and writes through the table with the handle path's
+    rules: exact size, READONLY → ErrAccessDenied, ONCHA notifications.
+    The typed client keeps the grounded handle flow (`WriteByName`
+    resolves the handle first); the raw path is reachable via `WriteRaw`.
+    Tests: handler unit cases (success, wrong size, read-only, unknown,
+    empty name, missing NUL), integration e2e (`WriteRaw` 0xF004), C++
+    AdsLib harness checks.
 7. ~~**Router `ListenAndServe` → `Start` rename.**~~ **Done 2026-12-22**
     — already in place before this request (router/roadmap.md R8):
     `Start() error` binds synchronously and serves in a background
@@ -223,9 +229,10 @@ Mirrors the Open list in Task.md, topmost first:
    little-endian memory images (any length), closing the "rich data
    types" gap (STRING/WSTRING already landed). See the user suggestions
    above.
-7. **Write-by-name (0xF004) (GO-PORT-ANALYSIS.md §17 gap).** Serve
-   name-based writes server-side (today they are rejected; reads work).
-   See the user suggestions above.
+7. ~~**Write-by-name (0xF004) (GO-PORT-ANALYSIS.md §17 gap).**~~
+   **Done 2026-12-22** — name-based writes are served server-side
+   (name + NUL + value in the write data). See the user suggestions
+   above.
 8. **Secure ADS (TLS).** `TlsConfig`/`TlsSocket` semantics are documented
    in GO-PORT-ANALYSIS.md §10/§13 for later (§17 gap: TLS deferred).
 9. **Phase 2 remainder.** More index groups (beyond 0xF003–0xF00C), file

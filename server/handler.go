@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -275,16 +276,35 @@ func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 			h = binary.LittleEndian.Uint32(data[0:4])
 		}
 		return s.table.Release(h)
+	case ads.IGrpSymValByName:
+		// 0xF004 write: the data after the header carries the
+		// NUL-terminated symbol name followed by the value bytes
+		// (splitWriteByName). No reference client defines this
+		// flow — AdsLib (SymbolAccess.cpp) and counsyl-pyads both
+		// write through the handle pair — so the server defines it
+		// (2026-12-22, superseding the S3 rejection). The same
+		// table rules as the handle path apply: exact value size
+		// and the read-only flag, enforced by SetWithOld; a
+		// successful write triggers the ONCHA notifications like
+		// the handle path does.
+		name, value, err := splitWriteByName(data)
+		if err != nil {
+			return err
+		}
+		sym, err := s.table.Get(name)
+		if err != nil {
+			return err
+		}
+		if _, err := s.table.SetWithOld(sym.Name, value); err != nil {
+			return err
+		}
+		s.notifyChanged(sym.Name, value)
+		return nil
 	default:
-		// Name-based writes (0xF004 via CMD_WRITE) are rejected
-		// (roadmap S3 decision 2026-12-22): the TwinCAT 3 service
-		// spec lists 0xF004 as Reserved, the TX1000 table documents
-		// only READ_SYMVAL_BYNAME (a read whose *write data* is the
-		// name), and every reference client writes through the
-		// handle pair — AdsLib (SymbolAccess.cpp) and counsyl-pyads
-		// (write_by_name = get_handle_by_name + write_by_handle).
-		// 0xF004 is served under CMD_READ and CMD_READ_WRITE
-		// instead. Revisit when a write-by-name reference exists.
+		// Unknown index groups are rejected. Name-based writes
+		// (0xF004) are served above; the earlier rejection
+		// (roadmap S3 decision 2026-12-22) is superseded by the
+		// user request that landed the same day.
 		return symError(ads.ErrInvalidGroup.Code,
 			fmt.Sprintf("write: index group 0x%X", iGroup))
 	}
@@ -523,6 +543,24 @@ func symbolName(b []byte) (string, error) {
 		return "", symError(ads.ErrDeviceInvalidParam.Code, "empty symbol name")
 	}
 	return string(b), nil
+}
+
+// splitWriteByName splits a 0xF004 write payload's data into the symbol
+// name and the value bytes that follow it: the name is NUL-terminated
+// and the first NUL ends it (ADS names are NUL-free C strings, so the
+// value may contain any bytes, NULs included). A payload without a NUL
+// or with an empty name is a bad payload, not a missing symbol.
+func splitWriteByName(data []byte) (string, []byte, error) {
+	i := bytes.IndexByte(data, 0)
+	if i < 0 {
+		return "", nil, symError(ads.ErrDeviceInvalidParam.Code,
+			"write by name: payload missing NUL after the symbol name")
+	}
+	name := string(data[:i])
+	if name == "" {
+		return "", nil, symError(ads.ErrDeviceInvalidParam.Code, "empty symbol name")
+	}
+	return name, data[i+1:], nil
 }
 
 // clampRead truncates data to the requested read size: the server never

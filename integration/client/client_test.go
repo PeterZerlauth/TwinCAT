@@ -513,6 +513,55 @@ func TestClientBigTypeSymbols(t *testing.T) {
 	}
 }
 
+// TestClientRawWriteByName drives the server-side 0xF004 write path
+// end-to-end: the write data carries the NUL-terminated symbol name
+// followed by the value bytes (a server-defined convention — no
+// reference client defines this flow). The typed client never sends it
+// (WriteByName resolves the handle first), so the test uses WriteRaw
+// directly.
+func TestClientRawWriteByName(t *testing.T) {
+	netID, err := ads.ParseNetId(routerNetIDStr)
+	if err != nil {
+		t.Fatalf("parse router netid: %v", err)
+	}
+	r := startRouter(t, netID)
+	startGoServer(t, r)
+
+	c := newTestClient(t, r)
+
+	// A successful write lands in the table: the typed read sees the
+	// new value.
+	payload := append([]byte("MAIN.nCounter\x00"), 7, 0, 0, 0)
+	if err := c.WriteRaw(ads.IGrpSymValByName, 0, payload); err != nil {
+		t.Fatalf("WriteRaw 0xF004: %v", err)
+	}
+	v, err := c.Read("MAIN.nCounter")
+	if err != nil {
+		t.Fatalf("Read nCounter: %v", err)
+	}
+	if n, ok := v.(int32); !ok || n != 7 {
+		t.Errorf("Read nCounter = %#v, want int32(7)", v)
+	}
+
+	// The table rules apply like on the handle path.
+	ro := append([]byte("MAIN.roConst\x00"), 0, 0)
+	if err := c.WriteRaw(ads.IGrpSymValByName, 0, ro); !errors.Is(err, ads.ErrAccessDenied) {
+		t.Errorf("write-by-name read-only: err = %v, want ErrAccessDenied", err)
+	}
+	unknown := append([]byte("MAIN.nope\x00"), 1)
+	if err := c.WriteRaw(ads.IGrpSymValByName, 0, unknown); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("write-by-name unknown: err = %v, want ErrSymbolNotFound", err)
+	}
+	short := append([]byte("MAIN.nCounter\x00"), 1, 2)
+	if err := c.WriteRaw(ads.IGrpSymValByName, 0, short); !errors.Is(err, ads.ErrDeviceInvalidParam) {
+		t.Errorf("write-by-name wrong size: err = %v, want ErrDeviceInvalidParam", err)
+	}
+	noNUL := []byte("MAIN.nCounter")
+	if err := c.WriteRaw(ads.IGrpSymValByName, 0, noNUL); !errors.Is(err, ads.ErrDeviceInvalidParam) {
+		t.Errorf("write-by-name missing NUL: err = %v, want ErrDeviceInvalidParam", err)
+	}
+}
+
 func TestClientErrorPropagation(t *testing.T) {
 	netID, err := ads.ParseNetId(routerNetIDStr)
 	if err != nil {

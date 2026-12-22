@@ -569,15 +569,64 @@ int main(int argc, char **argv)
 		}
 	}
 
-	// ---- write by name is rejected (0x0702, roadmap S3 decision) --------
-	// 0xF004 is a read-only service in the Go server: CMD_WRITE with
-	// 0xF004 answers ErrInvalidGroup; reference clients write via the
-	// handle pair (see server/handler.go write()).
+	// ---- write by name (0xF004, server-defined convention) --------------
+	// No reference client defines this flow (AdsLib writes via the handle
+	// pair), so the Go server defines it: the write data carries the
+	// NUL-terminated symbol name followed by the value bytes (see
+	// server/handler.go splitWriteByName). The same table rules as the
+	// handle path apply.
 	{
-		const int32_t data = 1;
-		const long res = AdsSyncWriteReqEx(port, &addr, kIdxGrpSymValByName,
-						   0, sizeof(data), &data);
-		checkEq(res, ADSERR_DEVICE_INVALIDGRP, "write by name rejected (0x0702)");
+		// Successful write: name + NUL + a 4-byte DINT value.
+		const std::string name = "MAIN.nCounter";
+		const int32_t value = 7;
+		std::string payload;
+		payload.append(name);
+		payload.push_back('\0');
+		payload.append(reinterpret_cast<const char*>(&value), sizeof(value));
+		const long wRes = AdsSyncWriteReqEx(port, &addr, kIdxGrpSymValByName,
+							0, uint32_t(payload.size()), payload.data());
+		checkEq(wRes, 0, "write MAIN.nCounter by name (0xF004)");
+
+		// Read it back through the handle path.
+		uint32_t bytesRead = 0;
+		int32_t readBack = 0;
+		const long rRes = AdsSyncReadReqEx2(port, &addr, kIdxGrpSymValByHnd,
+						   1, sizeof(readBack), &readBack, &bytesRead);
+		checkEq(rRes, 0, "read MAIN.nCounter after write-by-name");
+		check(readBack == value, "write-by-name value read back");
+
+		// Read-only symbol: denied like on the handle path.
+		std::string roPayload;
+		roPayload.append("MAIN.roConst");
+		roPayload.push_back('\0');
+		const int16_t roValue = 0;
+		roPayload.append(reinterpret_cast<const char*>(&roValue),
+					sizeof(roValue));
+		const long roRes = AdsSyncWriteReqEx(port, &addr,
+				kIdxGrpSymValByName, 0,
+				uint32_t(roPayload.size()), roPayload.data());
+		checkEq(roRes, ADSERR_DEVICE_ACCESSDENIED,
+			"write-by-name to read-only denied (0x0723)");
+
+		// Unknown symbol: symbol-not-found.
+		std::string unkPayload;
+		unkPayload.append("MAIN.nope");
+		unkPayload.push_back('\0');
+		unkPayload.push_back('\1');
+		const long unkRes = AdsSyncWriteReqEx(port, &addr,
+				kIdxGrpSymValByName, 0,
+				uint32_t(unkPayload.size()), unkPayload.data());
+		checkEq(unkRes, ADSERR_DEVICE_SYMBOLNOTFOUND,
+			"write-by-name unknown symbol (0x0710)");
+
+		// Missing NUL after the name: bad payload. The data must hold no
+		// 0x00 byte at all, or the server would split at the first one.
+		const std::string noNul = "MAIN.nCounter";
+		const long badRes = AdsSyncWriteReqEx(port, &addr,
+				kIdxGrpSymValByName, 0,
+				uint32_t(noNul.size()), noNul.data());
+		checkEq(badRes, ADSERR_DEVICE_INVALIDPARM,
+			"write-by-name missing NUL rejected (0x070B)");
 	}
 
 	// ---- unknown symbol: symbol-not-found (0x0710) -----------------------
