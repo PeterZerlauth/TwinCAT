@@ -1,0 +1,288 @@
+//go:build cxx
+
+// End-to-end wire-level tests that drive the Go AMS server and router with
+// Beckhoff's own AdsTool CLI (third_party/ADS/AdsTool, built by
+// cxx/build.sh), an independent external client:
+//
+//	adstool -> Go router (:ephemeral) -> Go server (port 851)
+//
+// Unlike the hand-written server_client harness, adstool speaks its real
+// command grammar, so these tests verify the wire formats the way an
+// outside tooling sees them: the symbol upload (0xF00C/0xF00B) via
+// `plc show-symbols`, the name→handle lookup (0xF003) plus handle IO
+// (0xF005) via `var` and `plc read-symbol`/`write-symbol`, raw index-group
+// IO via `raw`, and READ_STATE via `state`.
+//
+// Invocation (AdsTool pops the target first, then the global options):
+//
+//	adstool <routerNetID>:<port> --gw=<router TCP addr> <command> ...
+//
+// Two caveats baked into the assertions below:
+//
+//   - The OS masks exit statuses to 8 bits, so an ADS error like 0x0723
+//     (1827) surfaces as 35. Failure paths therefore assert "non-zero",
+//     not the exact code; the exact code is visible in adstool's logged
+//     stderr.
+//   - AdsTool's `netid` command queries an AMS router over UDP (port
+//     48898), which the Go router does not serve (TCP-only). That command
+//     is therefore not testable here — a router-side gap, not a server
+//     parity one.
+//
+// Gated behind the "cxx" build tag like the server_client harness. Build
+// with integration/server/cxx/build.sh, then run:
+//
+//	go test -tags cxx ./integration/server/ -v
+
+package integration
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+)
+
+// adstoolTimeout bounds a single adstool run. AdsLib's connect timeout
+// defaults to 20 s; everything here is loopback, so anything approaching
+// the bound is a hang, not slowness.
+const adstoolTimeout = 30 * time.Second
+
+// runAdstool execs adstool against the router at gwAddr, with the given
+// stdin payload and command arguments (the target and --gw are prepended).
+// It returns stdout, stderr, the exit code, and whether the timeout fired.
+//
+// stdin is always wired to a reader (empty when nil): AdsTool reads stdin
+// to EOF whenever it is not a terminal, which is the case under a test
+// harness, so a nil stdin would otherwise block on an inherited pipe.
+func runAdstool(t *testing.T, bin, gwAddr string, stdin []byte, args ...string) (stdout, stderr string, exitCode int, timedOut bool) {
+	t.Helper()
+
+	target := routerNetIDStr + ":" + fmt.Sprint(serverPort)
+	fullArgs := append([]string{target, "--gw=" + gwAddr}, args...)
+
+	ctx, cancel := context.WithTimeout(context.Background(), adstoolTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, bin, fullArgs...)
+	cmd.Stdin = bytes.NewReader(stdin)
+	var outBuf, errBuf bytes.Buffer
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	runErr := cmd.Run()
+
+	t.Logf("adstool %s (stdin %d bytes)", strings.Join(fullArgs, " "), len(stdin))
+	if out := outBuf.String(); out != "" {
+		t.Logf("adstool stdout: %q", out)
+	}
+	if se := errBuf.String(); se != "" {
+		t.Logf("adstool stderr: %s", se)
+	}
+
+	if ctx.Err() != nil {
+		return outBuf.String(), errBuf.String(), 0, true
+	}
+	if runErr != nil {
+		var ee *exec.ExitError
+		if !errors.As(runErr, &ee) {
+			t.Fatalf("adstool run: %v", runErr)
+		}
+		return outBuf.String(), errBuf.String(), ee.ExitCode(), false
+	}
+	return outBuf.String(), errBuf.String(), 0, false
+}
+
+// requireAdstoolOK runs adstool and fails the test unless it exits 0,
+// returning its stdout.
+func requireAdstoolOK(t *testing.T, bin, gwAddr string, stdin []byte, args ...string) string {
+	t.Helper()
+
+	out, se, code, timedOut := runAdstool(t, bin, gwAddr, stdin, args...)
+	if timedOut {
+		t.Fatalf("adstool %v hung (>%s)\nstderr:\n%s", args, adstoolTimeout, se)
+	}
+	if code != 0 {
+		t.Fatalf("adstool %v exited %d, want 0\nstderr:\n%s", args, code, se)
+	}
+	return out
+}
+
+// adstoolExitCode runs adstool and returns its exit code, failing the test
+// on a hang. Used for the negative paths, where a non-zero code is the
+// expected outcome.
+func adstoolExitCode(t *testing.T, bin, gwAddr string, stdin []byte, args ...string) int {
+	t.Helper()
+
+	_, _, code, timedOut := runAdstool(t, bin, gwAddr, stdin, args...)
+	if timedOut {
+		t.Fatalf("adstool %v hung (>%s)", args, adstoolTimeout)
+	}
+	return code
+}
+
+// TestAdsToolState checks READ_STATE through adstool: the server starts in
+// CONFIG and a successful router registration flips it to RUN (5), which
+// `state` must report, and `state --compare` must accept/reject accordingly.
+func TestAdsToolState(t *testing.T) {
+	bin := requireBin(t, "adstool")
+	r := startRouter(t, parseNetID(t, routerNetIDStr))
+	startGoServer(t, r)
+	gw := r.Address()
+
+	out := requireAdstoolOK(t, bin, gw, nil, "state")
+	if got := strings.TrimSpace(out); got != "5" {
+		t.Errorf("state = %q, want %q (RUN after registration)", got, "5")
+	}
+	if code := adstoolExitCode(t, bin, gw, nil, "state", "--compare", "5"); code != 0 {
+		t.Errorf("state --compare 5 exit = %d, want 0", code)
+	}
+	if code := adstoolExitCode(t, bin, gw, nil, "state", "--compare", "6"); code != 1 {
+		t.Errorf("state --compare 6 exit = %d, want 1 (STOP is not the current state)", code)
+	}
+}
+
+// TestAdsToolVar checks the `var` command's typed IO: 0xF003 name→handle
+// lookup, 0xF005 reads with decimal printing for the 1/2/4/8-byte sizes,
+// typed writes, and the server's error responses (read-only write, unknown
+// symbol).
+func TestAdsToolVar(t *testing.T) {
+	bin := requireBin(t, "adstool")
+	r := startRouter(t, parseNetID(t, routerNetIDStr))
+	startGoServer(t, r)
+	gw := r.Address()
+
+	for _, tc := range []struct{ typ, sym, want string }{
+		{"DWORD", "MAIN.nCounter", "42"},
+		{"BOOL", "MAIN.byFlag", "1"},
+		{"WORD", "MAIN.roConst", "258"}, // 0x0102 little-endian
+	} {
+		out := requireAdstoolOK(t, bin, gw, nil, "var", "--type="+tc.typ, tc.sym)
+		if got := strings.TrimSpace(out); got != tc.want {
+			t.Errorf("var --type=%s %s = %q, want %q", tc.typ, tc.sym, got, tc.want)
+		}
+	}
+
+	// Typed write, then read the new value back.
+	requireAdstoolOK(t, bin, gw, nil, "var", "--type=DWORD", "MAIN.nCounter", "1234")
+	out := requireAdstoolOK(t, bin, gw, nil, "var", "--type=DWORD", "MAIN.nCounter")
+	if got := strings.TrimSpace(out); got != "1234" {
+		t.Errorf("read-back after write = %q, want %q", got, "1234")
+	}
+
+	// Read-only symbol: the write must be denied (0x0723 ACCESS_DENIED,
+	// masked to a non-zero exit status).
+	if code := adstoolExitCode(t, bin, gw, nil, "var", "--type=WORD", "MAIN.roConst", "5"); code == 0 {
+		t.Errorf("write to read-only symbol exited 0, want non-zero")
+	}
+
+	// Unknown symbol: 0x0710 SYMBOLNOTFOUND.
+	if code := adstoolExitCode(t, bin, gw, nil, "var", "--type=DWORD", "MAIN.nope"); code == 0 {
+		t.Errorf("unknown symbol exited 0, want non-zero")
+	}
+}
+
+// TestAdsToolRaw checks the `raw` command against the server's raw
+// index-group IO: a pure read (--read=N, empty stdin) prints the raw bytes,
+// a pure write (stdin payload, no --read) prints nothing, and both together
+// exercise the atomic read-write (0xF005 write-then-read).
+func TestAdsToolRaw(t *testing.T) {
+	bin := requireBin(t, "adstool")
+	r := startRouter(t, parseNetID(t, routerNetIDStr))
+	startGoServer(t, r)
+	gw := r.Address()
+
+	// Pure read of handle 1 (MAIN.nCounter): 4 raw bytes, no newline.
+	out := requireAdstoolOK(t, bin, gw, nil, "raw", "--read=4", "0xF005", "1")
+	if out != string([]byte{42, 0, 0, 0}) {
+		t.Errorf("raw read = % x, want 2b 00 00 00", []byte(out))
+	}
+
+	// Pure write: the stdin payload is the write data, stdout stays empty;
+	// the value must be visible afterwards.
+	requireAdstoolOK(t, bin, gw, []byte{7, 0, 0, 0}, "raw", "0xF005", "1")
+	out = requireAdstoolOK(t, bin, gw, nil, "var", "--type=DWORD", "MAIN.nCounter")
+	if got := strings.TrimSpace(out); got != "7" {
+		t.Errorf("read-back after raw write = %q, want %q", got, "7")
+	}
+
+	// Read-write: write the stdin payload, then print the post-write read.
+	out = requireAdstoolOK(t, bin, gw, []byte{9, 0, 0, 0}, "raw", "--read=4", "0xF005", "1")
+	if out != string([]byte{9, 0, 0, 0}) {
+		t.Errorf("raw read-write output = % x, want 09 00 00 00", []byte(out))
+	}
+	out = requireAdstoolOK(t, bin, gw, nil, "var", "--type=DWORD", "MAIN.nCounter")
+	if got := strings.TrimSpace(out); got != "9" {
+		t.Errorf("read-back after raw read-write = %q, want %q", got, "9")
+	}
+}
+
+// TestAdsToolPlc checks the `plc` command family over the symbol upload:
+// show-symbols walks the 0xF00C/0xF00B blob, read-symbol/write-symbol do
+// typed IO (decimal printing per dataType, raw bytes for BIGTYPE) with the
+// whole-buffer write for composite types, and unknown symbols are rejected.
+func TestAdsToolPlc(t *testing.T) {
+	bin := requireBin(t, "adstool")
+	r := startRouter(t, parseNetID(t, routerNetIDStr))
+	startGoServer(t, r)
+	gw := r.Address()
+
+	// show-symbols prints one JSON object per entry; the hex fields are
+	// lowercase. The dataType assertion keeps its trailing comma so it
+	// matches DINT (0x3) exactly and not any 0x3x code.
+	out := requireAdstoolOK(t, bin, gw, nil, "plc", "show-symbols")
+	for _, want := range []string{
+		`"name": "MAIN.nCounter"`,
+		`"name": "MAIN.byFlag"`,
+		`"name": "MAIN.roConst"`,
+		`"name": "MAIN.pt"`,
+		`"typeName": "DINT"`,
+		`"typeName": "BIGTYPE"`,
+		`"iGroup": "0xf005"`,
+		`"dataType": "0x3",`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("show-symbols output missing %s", want)
+		}
+	}
+
+	// Typed reads print decimal per the symbol's dataType.
+	for _, tc := range []struct{ sym, want string }{
+		{"MAIN.nCounter", "42"},
+		{"MAIN.byFlag", "1"},
+		{"MAIN.roConst", "258"},
+	} {
+		out := requireAdstoolOK(t, bin, gw, nil, "plc", "read-symbol", tc.sym)
+		if got := strings.TrimSpace(out); got != tc.want {
+			t.Errorf("read-symbol %s = %q, want %q", tc.sym, got, tc.want)
+		}
+	}
+
+	// BIGTYPE has no decimal printing: the raw bytes go to stdout (the
+	// "unsupported dataType" warning goes to stderr).
+	out = requireAdstoolOK(t, bin, gw, nil, "plc", "read-symbol", "MAIN.pt")
+	if out != string([]byte{1, 2, 3, 4}) {
+		t.Errorf("read-symbol MAIN.pt = % x, want 01 02 03 04", []byte(out))
+	}
+
+	// Fixed-type write, then read the new value back.
+	requireAdstoolOK(t, bin, gw, nil, "plc", "write-symbol", "MAIN.nCounter", "99")
+	out = requireAdstoolOK(t, bin, gw, nil, "plc", "read-symbol", "MAIN.nCounter")
+	if got := strings.TrimSpace(out); got != "99" {
+		t.Errorf("read-back after write-symbol = %q, want %q", got, "99")
+	}
+
+	// BIGTYPE write: the default branch resizes the value to the symbol's
+	// whole-buffer size (4 bytes here) and writes it.
+	requireAdstoolOK(t, bin, gw, nil, "plc", "write-symbol", "MAIN.pt", "abcd")
+	if out := requireAdstoolOK(t, bin, gw, nil, "plc", "read-symbol", "MAIN.pt"); out != "abcd" {
+		t.Errorf("read-back after BIGTYPE write = %q, want %q", out, "abcd")
+	}
+
+	// Unknown symbol: 0x0710 SYMBOLNOTFOUND.
+	if code := adstoolExitCode(t, bin, gw, nil, "plc", "read-symbol", "MAIN.nope"); code == 0 {
+		t.Errorf("unknown symbol exited 0, want non-zero")
+	}
+}

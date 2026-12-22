@@ -456,11 +456,18 @@ tests.
   wire IO, read-only rejection, error codes), client scripted-fake (decode,
   cache, type/size/count rejections before wire traffic), e2e over real TCP
   (mixed + WSTRING structs, flattened member access, error paths).
-- **AdsTool integration point (user, 2026-12-22):** the vendored C++
-  AdsTool (Beckhoff's official CLI client) joins the integration harness as
-  an independent external client against the Go server/router (route
-  management, read/write, notifications). Build without cmake via the
-  prebuilt `libAdsLib.a` + g++ workaround. See Task.md open item.
+- **AdsTool integration point (user, 2026-12-22):** done 2026-12-23 —
+  the vendored C++ AdsTool (Beckhoff's official CLI client) joins the
+  integration harness as an independent external client against the Go
+  server/router: build.sh step 3 builds it directly against the prebuilt
+  `libAdsLib.a` (no cmake target), and `cpp_adstool_test.go` drives its
+  real command grammar (state/var/raw/plc) through router→server —
+  READ_STATE, 0xF003/0xF005 typed IO + error rejections, raw index-group
+  read/write/read-write, and the plc family over the 0xF00C/0xF00B symbol
+  upload (AdsSymbolEntry layout wire-verified) incl. BIGTYPE whole-buffer
+  writes. `netid` stays untestable (UDP 48898 vs the TCP-only Go router —
+  router-side gap); addroute/--tls-* out of scope (Secure ADS held). See
+  Task.md.
 - Secure ADS (TLS) — spec + deep dive + S1–S6 roadmap in
   **SECURE_ADS_SPEC.md**; HELD by user 2026-12-22 (RPC + rich types take
   precedence), no code until unheld.

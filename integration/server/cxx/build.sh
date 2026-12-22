@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 #
-# build.sh — build the C++ binary used by the server integration tests:
+# build.sh — build the C++ binaries used by the server integration tests:
 #
 #   1. AdsLib        (static, from the vendored third_party/ADS/ clone, via cmake)
 #   2. server_client (drives the original C++ AdsLib against the Go server)
+#   3. adstool       (Beckhoff's AdsTool CLI, an independent external client)
 #
-# Outputs land in integration/server/build/. The Go test harness
-# (cpp_server_test.go) skips itself when the binary is absent, so running
-# this script is optional but required to actually exercise the C++ client.
+# Outputs land in integration/server/build/. The Go test harnesses
+# (cpp_server_test.go, cpp_adstool_test.go) skip themselves when a binary is
+# absent, so running this script is optional but required to actually
+# exercise the C++ clients.
 #
 # Usage:  ./cxx/build.sh      (idempotent; skips the cmake step if AdsLib
 #                              is already built)
@@ -50,7 +52,17 @@ echo "== building server_client =="
 $CXX $CXXFLAGS -I "$ADS_SRC" -o "$BUILD/server_client" "$HERE/server_client.cpp" \
 	"$ADS_LIB" -pthread
 
+# --- 3. adstool (Beckhoff AdsTool CLI) ------------------------------------
+# A single translation unit (AdsTool/main.cpp) built directly against the
+# prebuilt AdsLib static library — same pattern as server_client, no cmake
+# target needed. It is an independent external client: an end-to-end
+# wire-level check of the Go server/router with Beckhoff's own tooling.
+echo "== building adstool =="
+$CXX $CXXFLAGS -I "$ADS_SRC" -o "$BUILD/adstool" \
+	"$REPO/third_party/ADS/AdsTool/main.cpp" "$ADS_LIB" -pthread
+
 echo
 echo "built:"
 echo "  $BUILD/server_client"
-echo "run the Go harness with:  go test ./integration/server/ -v"
+echo "  $BUILD/adstool"
+echo "run the Go harness with:  go test -tags cxx ./integration/server/ -v"

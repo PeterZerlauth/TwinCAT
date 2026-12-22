@@ -10,14 +10,17 @@
 // for the router's own NetId and addresses the Go server's registered port
 // directly — the router dispatches it locally.
 //
-// The C++ binary is produced by cxx/build.sh:
+// The C++ binaries are produced by cxx/build.sh:
 //
 //   - server_client: an AdsLib program that exercises READ_DEVICE_INFO,
 //     READ_STATE, WRITE_CONTROL, symbol access by name and by handle
 //     (0xF003/0xF004/0xF005/0xF006), clamped reads, and error responses.
+//   - adstool: Beckhoff's AdsTool CLI (third_party/ADS/AdsTool), an
+//     independent external client driven through its real command grammar
+//     (state/var/raw/plc) — see cpp_adstool_test.go.
 //
-// The tests skip themselves when that binary is absent, so the plain Go suite
-// stays runnable without a C++ toolchain. Build it with:
+// The tests skip themselves when those binaries are absent, so the plain Go
+// suite stays runnable without a C++ toolchain. Build them with:
 //
 //	integration/server/cxx/build.sh
 package integration
