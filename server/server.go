@@ -43,7 +43,12 @@ type Server struct {
 	mu    sync.Mutex
 	table *SymbolTable
 	state State
-	netId ads.NetId // router's NetId, set at registration (S5)
+	// restartCounter is the 4-bit restart generation reported in the
+	// SYSTEMSERVICE_SYSSERV_STATE index group (240): it increments on each
+	// Reconfig and never reports 0. Guarded by mu, like state. See
+	// sysserv.go.
+	restartCounter uint8
+	netId          ads.NetId // router's NetId, set at registration (S5)
 
 	// Lifecycle state (roadmap S7): startMu guards stopped and
 	// routerConn, the conn Start established and Stop closes. See
@@ -109,12 +114,13 @@ type Server struct {
 // router-allocated client pool (30000–30127); Register rejects 0.
 func NewServer(name string, port uint16) *Server {
 	return &Server{
-		name:       name,
-		port:       port,
-		table:      NewSymbolTable(),
-		state:      State{AdsState: ads.StateConfig, DevState: 0},
-		notifies:   make(map[uint32]*notification),
-		rpcMethods: make(map[rpcKey]*RpcMethod),
+		name:           name,
+		port:           port,
+		table:          NewSymbolTable(),
+		state:          State{AdsState: ads.StateConfig, DevState: 0},
+		restartCounter: 1, // initial start done; the counter never reports 0
+		notifies:       make(map[uint32]*notification),
+		rpcMethods:     make(map[rpcKey]*RpcMethod),
 	}
 }
 
@@ -165,6 +171,28 @@ func (s *Server) SetState(adsState, devState uint16) error {
 	}
 	s.mu.Lock()
 	s.state = State{AdsState: adsState, DevState: devState}
+	s.mu.Unlock()
+	return nil
+}
+
+// Reconfig performs an ADS RECONFIG: the device "restarts" — the restart
+// counter reported in the SYSTEMSERVICE_SYSSERV_STATE index group (240)
+// increments and the device lands back in CONFIG. This is what the C++
+// client's SysServAccess::Reconfig drives with WRITE_CONTROL(
+// ADSSTATE_RECONFIG): it polls the state group until the counter changes
+// and the state is CONFIG, so the server must apply both effects
+// atomically. devState must be < 20 (maxStates), like SetState. See
+// sysserv.go.
+func (s *Server) Reconfig(devState uint16) error {
+	if devState >= maxStates {
+		return &ads.Error{Code: ads.ErrDeviceInvalidParam.Code, Op: "reconfig"}
+	}
+	s.mu.Lock()
+	// The counter is 4 bits (flags bits 8..11): cycle 1..15 so it never
+	// reports 0 (the reference's restartCounter is "never 0 if
+	// supported").
+	s.restartCounter = s.restartCounter%15 + 1
+	s.state = State{AdsState: ads.StateConfig, DevState: devState}
 	s.mu.Unlock()
 	return nil
 }

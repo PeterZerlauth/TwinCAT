@@ -241,7 +241,10 @@ Mirrors the Open list in Task.md, topmost first:
    difficulty-ordered implementation roadmap S1–S6 with SSC/fingerprint
    first (§13). Implementation starts once the user approves the plan.
 9. **Phase 2 remainder.** More index groups (beyond 0xF003–0xF00C), file
-   access (AdsFile/SysServAccess equivalent).
+   access (AdsFile/SysServAccess equivalent). — SysServAccess equivalent
+   done 2026-12-23 (group 240 SYSTEMSERVICE_SYSSERV_STATE + RECONFIG,
+   server/sysserv.go; `adstool sysserv reconfig` verified). Remaining:
+   AdsFile (file access) + other system-service groups.
 10. **Phase 3.** RPC method invocation — symbol attributes +
     `InvokeRpcMethod` (GO-PORT-ANALYSIS.md §16/§17 gap; see Phase 3
     below). The typed `AdsVariable<T>`-style helpers are **subsumed** by
@@ -471,8 +474,10 @@ tests.
 - Secure ADS (TLS) — spec + deep dive + S1–S6 roadmap in
   **SECURE_ADS_SPEC.md**; HELD by user 2026-12-22 (RPC + rich types take
   precedence), no code until unheld.
-- More index groups, file access. (The typed `AdsVariable<T>`-style helpers
-  are subsumed by the redesigned target-bound `Read`/`Write`, done
+- More index groups, file access. SysServAccess equivalent done 2026-12-23
+  (group 240 + RECONFIG, server/sysserv.go); remaining: AdsFile (file
+  access) + other system-service groups. (The typed `AdsVariable<T>`-style
+  helpers are subsumed by the redesigned target-bound `Read`/`Write`, done
   2026-12-22.)
 
 ### Phase 4 — Benchmarks (Go vs C++ AdsLib)

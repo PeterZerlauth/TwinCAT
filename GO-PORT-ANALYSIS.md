@@ -653,7 +653,7 @@ Verdicts: **IN** = build now · **DEFER** = phase 2+ · **OUT** = never (for thi
 | `LicenseAccess.h/.cpp` | TwinCAT license info (port 30) | OUT |
 | `RTimeAccess.h/.cpp` | Real-time CPU settings/latency (port 200, sys-serv port 10000) | OUT |
 | `RegistryAccess.h/.cpp` | Registry read/write/import/export (.reg format, port 10000) | OUT |
-| `SysServAccess.h/.cpp` | RECONFIG trigger + poll (port 10000) | DEFER — template for stateful control ops |
+| `SysServAccess.h/.cpp` | RECONFIG trigger + poll (port 10000) | DONE 2026-12-23 — server serves group 240 + RECONFIG (server/sysserv.go), verified with `adstool sysserv reconfig` |
 | `AdsFile.h/.cpp` | File open/read/write/delete/rename/find (system service) | OUT — note Find's cursor protocol for later |
 | `RouterAccess.h/.cpp` | Router queries (PCI scan etc.) | OUT |
 

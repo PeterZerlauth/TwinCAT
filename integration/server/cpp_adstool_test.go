@@ -286,3 +286,25 @@ func TestAdsToolPlc(t *testing.T) {
 		t.Errorf("unknown symbol exited 0, want non-zero")
 	}
 }
+
+// TestAdsToolSysServ checks the `sysserv` command: reconfig drives the
+// SysServAccess::Reconfig contract against the Go server — read the
+// SYSTEMSERVICE_SYSSERV_STATE group (240), WRITE_CONTROL(ADSSTATE_RECONFIG),
+// then poll until the restart counter changes and the device is back in
+// CONFIG. A successful reconfig exits 0 and leaves the server in CONFIG (15).
+func TestAdsToolSysServ(t *testing.T) {
+	bin := requireBin(t, "adstool")
+	r := startRouter(t, parseNetID(t, routerNetIDStr))
+	startGoServer(t, r)
+	gw := r.Address()
+
+	// The server starts registered (RUN); reconfig must restart it into
+	// CONFIG and exit 0 (SysServAccess::Reconfig's success path).
+	requireAdstoolOK(t, bin, gw, nil, "sysserv", "reconfig")
+
+	// After the reconfig the device sits in CONFIG (15).
+	out := requireAdstoolOK(t, bin, gw, nil, "state")
+	if got := strings.TrimSpace(out); got != "15" {
+		t.Errorf("state after reconfig = %q, want %q (CONFIG)", got, "15")
+	}
+}

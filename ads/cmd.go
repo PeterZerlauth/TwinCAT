@@ -59,6 +59,11 @@ const (
 	IGrpSumupReadWrite uint32 = 0xF082
 	IGrpSumupReadEx2   uint32 = 0xF084
 	IGrpDeviceData     uint32 = 0xF100
+	// IGrpSysServState is TwinCAT's SYSTEMSERVICE_SYSSERV_STATE index group
+	// (AdsDef.h line 240): the packed 16-byte AdsSysServState struct the
+	// SysServAccess client reads to observe the device and RECONFIG-writes
+	// to restart it (server/sysserv.go).
+	IGrpSysServState uint32 = 240
 )
 
 // Transmission modes for device notifications (AdsDef.h: ADSTRANSMODE).

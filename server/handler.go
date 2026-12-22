@@ -201,6 +201,19 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		// registered RPC method — the client encodes its arguments with
 		// them (rpc.go).
 		return s.rpcMethodInfo(tail, size)
+	case ads.IGrpSysServState:
+		// 240 (SYSTEMSERVICE_SYSSERV_STATE): the packed 16-byte
+		// AdsSysServState the SysServAccess client reads (sysserv.go).
+		// Only offset 0 — the whole struct — is served; the client always
+		// reads it whole.
+		if iOffset != 0 {
+			return nil, symError(ads.ErrDeviceInvalidParam.Code,
+				fmt.Sprintf("read sysserv offset 0x%X", iOffset))
+		}
+		s.mu.Lock()
+		blob := s.sysServState()
+		s.mu.Unlock()
+		return clampRead(blob, size), nil
 	case ads.IGrpDeviceData:
 		st := s.State()
 		var v uint16
@@ -335,6 +348,15 @@ func (s *Server) handleWriteControl(payload []byte) []byte {
 	req, err := parseWriteControlRequest(payload)
 	if err != nil {
 		return resultPayload(errorCode(err))
+	}
+	// ADSSTATE_RECONFIG is not a steady state: writing it restarts the
+	// device (SysServAccess::Reconfig drives exactly this), so it bumps
+	// the restart counter and lands in CONFIG instead of being stored.
+	if req.AdsState == ads.StateReconfig {
+		if err := s.Reconfig(req.DevState); err != nil {
+			return resultPayload(errorCode(err))
+		}
+		return resultPayload(0)
 	}
 	if err := s.SetState(req.AdsState, req.DevState); err != nil {
 		return resultPayload(errorCode(err))

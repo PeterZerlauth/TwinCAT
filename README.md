@@ -99,6 +99,11 @@ notifications (`Notifications`/`DelNotification`).
   0xF008 (symbol version), 0xF009 (info by name, extended), 0xF00A (symbol
   download), 0xF00B (symbol upload), 0xF00C (upload info), 0xF100 (device
   data) — the full 0xF003–0xF00C parity range.
+- **System service:** index group 240 (`SYSTEMSERVICE_SYSSERV_STATE`) returns
+  the packed 16-byte `AdsSysServState` (state + restart counter), and a
+  `WRITE_CONTROL(ADSSTATE_RECONFIG)` restarts the device (counter bumps,
+  state lands in CONFIG) — the contract `SysServAccess::Reconfig` and
+  `adstool sysserv reconfig` drive.
 - **Device notifications:** ADD/DEL/push (0x06/0x07/0x08) for symbol-watch
   changes, server side.
 - **Lifecycle:** `Start`/`Stop` facade (`server/lifecycle.go`) that dials the
