@@ -5,6 +5,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -100,7 +101,9 @@ func TestRunBindError(t *testing.T) {
 	go func() { errCh <- run(writeConfig(t, port), make(chan os.Signal, 1)) }()
 	select {
 	case err := <-errCh:
-		if err == nil || !strings.Contains(err.Error(), "address already in use") {
+		// Match the errno, not its message: Windows words the same
+		// failure differently ("Only one usage of each socket address…").
+		if err == nil || !errors.Is(err, syscall.EADDRINUSE) {
 			t.Errorf("run on occupied port = %v, want an address-in-use error", err)
 		}
 	case <-time.After(5 * time.Second):
