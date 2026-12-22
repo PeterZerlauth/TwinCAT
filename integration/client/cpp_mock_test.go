@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/client"
 	"github.com/PeterZerlauth/TwinCAT/router"
 )
 
@@ -153,8 +154,8 @@ func parseNetID(t *testing.T, s string) ads.NetId {
 }
 
 // startCppMock launches the C++ mock and wires a route to it through a fresh
-// Go router, returning the router and the address to send requests to.
-func startCppMock(t *testing.T) (*router.Router, ads.Addr) {
+// Go router, returning the router to dial.
+func startCppMock(t *testing.T) *router.Router {
 	t.Helper()
 	bin := requireBin(t, "mock_server")
 	mockAddr := startMock(t, bin, mockNetIDStr)
@@ -163,18 +164,33 @@ func startCppMock(t *testing.T) (*router.Router, ads.Addr) {
 	if err := r.AddRoute(parseNetID(t, mockNetIDStr), mockAddr); err != nil {
 		t.Fatalf("add route to mock: %v", err)
 	}
-	return r, ads.Addr{NetId: parseNetID(t, mockNetIDStr), Port: mockPort}
+	return r
+}
+
+// newMockClient dials the router and binds the C++ mock as the client's
+// target device.
+func newMockClient(t *testing.T, r *router.Router) *client.Client {
+	t.Helper()
+	c, err := client.Dial(r.Address())
+	if err != nil {
+		t.Fatalf("client dial: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if err := c.Connect(mockNetIDStr, mockPort); err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	return c
 }
 
 // TestCppMockRoundTrip drives the Go client through the Go router to the C++
 // mock server and back: device info, state, and a store-then-read round trip,
 // plus the mock's deterministic pattern fallback and read clamping.
 func TestCppMockRoundTrip(t *testing.T) {
-	r, dst := startCppMock(t)
-	c := newTestClient(t, r)
+	r := startCppMock(t)
+	c := newMockClient(t, r)
 
 	t.Run("device info", func(t *testing.T) {
-		di, err := c.ReadDeviceInfo(dst)
+		di, err := c.ReadDeviceInfo()
 		if err != nil {
 			t.Fatalf("ReadDeviceInfo: %v", err)
 		}
@@ -185,7 +201,7 @@ func TestCppMockRoundTrip(t *testing.T) {
 	})
 
 	t.Run("state", func(t *testing.T) {
-		st, err := c.GetState(dst)
+		st, err := c.GetState()
 		if err != nil {
 			t.Fatalf("GetState: %v", err)
 		}
@@ -193,19 +209,19 @@ func TestCppMockRoundTrip(t *testing.T) {
 			t.Errorf("state = %+v, want run (5) / 0", st)
 		}
 		// WRITE_CONTROL is ack-only on the mock; any state value passes.
-		if err := c.SetState(dst, ads.StateRun, 0); err != nil {
+		if err := c.SetState(ads.StateRun, 0); err != nil {
 			t.Errorf("SetState: %v", err)
 		}
 	})
 
 	t.Run("write then read round trip", func(t *testing.T) {
 		want := []byte{0xDE, 0xAD, 0xBE, 0xEF}
-		if err := c.Write(dst, 0xF003, 100, want); err != nil {
-			t.Fatalf("Write: %v", err)
+		if err := c.WriteGroup(0xF003, 100, want); err != nil {
+			t.Fatalf("WriteGroup: %v", err)
 		}
-		got, err := c.Read(dst, 0xF003, 100, 4)
+		got, err := c.ReadGroup(0xF003, 100, 4)
 		if err != nil {
-			t.Fatalf("Read: %v", err)
+			t.Fatalf("ReadGroup: %v", err)
 		}
 		if !bytes.Equal(got, want) {
 			t.Errorf("read = %X, want %X", got, want)
@@ -213,9 +229,9 @@ func TestCppMockRoundTrip(t *testing.T) {
 	})
 
 	t.Run("read clamps to requested size", func(t *testing.T) {
-		got, err := c.Read(dst, 0xF003, 100, 2)
+		got, err := c.ReadGroup(0xF003, 100, 2)
 		if err != nil {
-			t.Fatalf("Read: %v", err)
+			t.Fatalf("ReadGroup: %v", err)
 		}
 		if want := []byte{0xDE, 0xAD}; !bytes.Equal(got, want) {
 			t.Errorf("read = %X, want %X", got, want)
@@ -225,12 +241,12 @@ func TestCppMockRoundTrip(t *testing.T) {
 	t.Run("overwrite stores new bytes", func(t *testing.T) {
 		// The mock stores exactly what was written; the read returns the
 		// stored length, not the previously stored 4 bytes.
-		if err := c.Write(dst, 0xF003, 100, []byte{0x01}); err != nil {
-			t.Fatalf("Write: %v", err)
+		if err := c.WriteGroup(0xF003, 100, []byte{0x01}); err != nil {
+			t.Fatalf("WriteGroup: %v", err)
 		}
-		got, err := c.Read(dst, 0xF003, 100, 4)
+		got, err := c.ReadGroup(0xF003, 100, 4)
 		if err != nil {
-			t.Fatalf("Read: %v", err)
+			t.Fatalf("ReadGroup: %v", err)
 		}
 		if want := []byte{0x01}; !bytes.Equal(got, want) {
 			t.Errorf("read = %X, want %X", got, want)
@@ -238,9 +254,9 @@ func TestCppMockRoundTrip(t *testing.T) {
 	})
 
 	t.Run("pattern fallback for unstored keys", func(t *testing.T) {
-		got, err := c.Read(dst, 0xF001, 200, 4)
+		got, err := c.ReadGroup(0xF001, 200, 4)
 		if err != nil {
-			t.Fatalf("Read: %v", err)
+			t.Fatalf("ReadGroup: %v", err)
 		}
 		want := []byte{0xA0, 0xA1, 0xA2, 0xA3}
 		if !bytes.Equal(got, want) {
@@ -249,9 +265,9 @@ func TestCppMockRoundTrip(t *testing.T) {
 	})
 
 	t.Run("zero-length read", func(t *testing.T) {
-		got, err := c.Read(dst, 0xF001, 201, 0)
+		got, err := c.ReadGroup(0xF001, 201, 0)
 		if err != nil {
-			t.Fatalf("Read: %v", err)
+			t.Fatalf("ReadGroup: %v", err)
 		}
 		if len(got) != 0 {
 			t.Errorf("read = %X, want empty", got)
@@ -264,12 +280,18 @@ func TestCppMockRoundTrip(t *testing.T) {
 // until the client timeout fires.
 func TestCppMockMissingRoute(t *testing.T) {
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
-	c := newTestClient(t, r)
+	c, err := client.Dial(r.Address())
+	if err != nil {
+		t.Fatalf("client dial: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if err := c.Connect("10.99.0.1.1.1", mockPort); err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
 
-	unrouted := ads.Addr{NetId: parseNetID(t, "10.99.0.1.1.1"), Port: mockPort}
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := c.Read(unrouted, 0xF003, 0, 4)
+		_, err := c.ReadGroup(0xF003, 0, 4)
 		errCh <- err
 	}()
 

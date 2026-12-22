@@ -61,8 +61,33 @@ package, an AMS **router** service, a synchronous **client**, and an ADS
 
 ## Build order (milestones)
 
-**Status (2026-12-22):** Milestones 1–3 done; Phase 2 (notifications) done.
-Remaining work in order: **M4 → M5 → M6**, then Phase 3.
+**Status (2026-12-22):** Milestones 1–6 done; Phase 2 (notifications) done;
+client API redesigned to the target-bound shape (`Connect` + dst-free
+operations — see the redesign section in client/roadmap.md). Remaining work
+in order: **the next steps below**, then Phase 3.
+
+## Next steps (2026-12-22)
+
+Mirrors the Open list in Task.md, topmost first:
+
+1. **Client `ReadWrite` (atomic read+write, cmdId 0x09).** The server
+   already serves and tests it (`server/handler.go` handleReadWrite:
+   0xF003 name→handle, 0xF004 value-by-name, 0xF005 atomic write-then-read);
+   the client package lacks the method. C++ equivalent:
+   `AdsSyncReadWriteReqEx2` / `AdsDevice::ReadWriteReqEx2`. Deliverables:
+   client method + unit tests (scripted router) + e2e test
+   (integration/client).
+2. **Client API parity remainder.** SetState optional data buffer (C++
+   `AdsSyncWriteControlReqEx` takes one; ours sends dataLen=0), client-side
+   symbol download against the server's 0xF00A (IGrpSymDownload), and
+   timeout get/set (C++ `AdsSyncGetTimeout`/`AdsSyncSetTimeout`).
+3. **Secure ADS (TLS).** `TlsConfig`/`TlsSocket` semantics are documented
+   in GO-PORT-ANALYSIS.md §10/§13 for later.
+4. **Phase 2 remainder.** More index groups (beyond 0xF003–0xF00C), file
+   access (AdsFile/SysServAccess equivalent).
+5. **Phase 3.** RPC method invocation (see Phase 3 below). The typed
+   `AdsVariable<T>`-style helpers are **subsumed** by the redesigned
+   target-bound `Read`/`Write` (done 2026-12-22) and no longer pending.
 
 ### Milestone 1 — `ads/` protocol package
 Steps A1–A7 in [ads/roadmap.md](ads/roadmap.md). Pure functions + unit tests
@@ -101,7 +126,7 @@ tests.
 
 ### Phase 2
 - Notifications: **done** — server-side ADD/DELDEVICENOTE + DEVICENOTE push
-  (`server/notification.go`); client `Notifications(dst, name, transMode,
+  (`server/notification.go`); client `Notifications(name, transMode,
   cycleTime) (uint32, <-chan ads.Sample, error)` + `DelNotification`
   (`client/notify.go`; deviations from the sketch documented in
   client/roadmap.md).
@@ -111,7 +136,9 @@ tests.
   (investigation: GO-PORT-ANALYSIS.md §16, server/roadmap.md Phase 3).
 - Secure ADS (TLS) — `TlsConfig`/`TlsSocket` semantics are documented in
   GO-PORT-ANALYSIS.md §10/§13 for later.
-- More index groups, file access, typed `AdsVariable<T>`-style helpers.
+- More index groups, file access. (The typed `AdsVariable<T>`-style helpers
+  are subsumed by the redesigned target-bound `Read`/`Write`, done
+  2026-12-22.)
 
 ## Design decisions (RESOLVED 2026-12-21, amended 2026-12-22)
 1. **Port registration** (router R6 / server S5): **statically declared.**

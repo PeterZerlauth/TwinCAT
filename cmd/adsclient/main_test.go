@@ -1,7 +1,8 @@
 // Tests for the adsclient CLI: state/value parsing and formatting, command
 // dispatch (fail-fast before any dial), and — over a real in-process router
 // on the conventional 127.0.0.1:48898 plus a registered server — the full
-// mainRun path every subcommand takes.
+// mainRun path every subcommand takes. The router runs under a non-loopback
+// NetId; the CLI learns it from the router instead of hardcoding one.
 package main
 
 import (
@@ -204,7 +205,8 @@ func TestResolveCommand(t *testing.T) {
 func TestMainRunValidatesBeforeDial(t *testing.T) {
 	// No router runs for these cases: the errors must come from command-line
 	// validation, not from a failed dial — a dial error would say "dial
-	// router" instead of the validation message below.
+	// router" and a bind error "connect target" instead of the validation
+	// message below.
 	for _, tc := range []struct {
 		name    string
 		port    int
@@ -214,10 +216,10 @@ func TestMainRunValidatesBeforeDial(t *testing.T) {
 	}{
 		{"high port", 99999, "list", nil, "port out of range: 99999"},
 		{"zero port", 0, "read", []string{"MAIN.x"}, "port out of range: 0"},
-		{"unknown command", 851, "frobnicate", nil, `unknown command "frobnicate"`},
-		{"missing argument", 851, "read", nil, "read takes exactly one symbol name"},
-		{"bad setstate", 851, "setstate", []string{"x", "0"}, `parse ADS state "x"`},
-		{"setstate out of range", 851, "setstate", []string{"20", "0"}, "out of range"},
+		{"unknown command", defaultPort, "frobnicate", nil, `unknown command "frobnicate"`},
+		{"missing argument", defaultPort, "read", nil, "read takes exactly one symbol name"},
+		{"bad setstate", defaultPort, "setstate", []string{"x", "0"}, `parse ADS state "x"`},
+		{"setstate out of range", defaultPort, "setstate", []string{"20", "0"}, "out of range"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := captureStdout(t, func() error {
@@ -232,10 +234,11 @@ func TestMainRunValidatesBeforeDial(t *testing.T) {
 }
 
 // startTestStack runs a real router on the conventional 127.0.0.1:48898
-// (what client.NewClient dials) plus a real server with a small sample
-// table registered on it, and waits until a symbol is readable through the
-// router. Tests skip when the port is taken — the convention client/
-// api_test.go uses for the conventional address.
+// (what client.NewClient dials) under a non-loopback NetId — the CLI learns
+// it from the router, exactly like on a real machine — plus a real server
+// with a small sample table registered on it, and waits until a symbol is
+// readable through the router. Tests skip when the port is taken — the
+// convention client/api_test.go uses for the conventional address.
 func startTestStack(t *testing.T) {
 	t.Helper()
 	netID, err := ads.ParseNetId("192.168.100.10.1.1")
@@ -275,14 +278,14 @@ func startTestStack(t *testing.T) {
 
 	// The registration exchange is async: poll until the sample table is
 	// readable through the router.
-	dst := ads.Addr{NetId: netID, Port: testServerPort}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		c, derr := client.Dial(r.Address())
 		if derr == nil {
-			v, rerr := c.ReadTyped(dst, "MAIN.byByte")
+			cerr := c.Connect(netID.String(), testServerPort)
+			v, rerr := c.Read("MAIN.byByte")
 			_ = c.Close()
-			if rerr == nil && v == uint8(42) {
+			if cerr == nil && rerr == nil && v == uint8(42) {
 				return
 			}
 		}

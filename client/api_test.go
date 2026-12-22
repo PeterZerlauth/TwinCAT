@@ -148,9 +148,10 @@ func startTCPRouter(t *testing.T, addr string, port uint16, silent bool) string 
 	return ln.Addr().String()
 }
 
-// newOpenFakeClient returns a pipe-fake client whose port is already open:
-// the wrapper answers CmdOpenPort itself and delegates everything else to
-// handle. Data-command tests all start from here (request requires a port).
+// newOpenFakeClient returns a pipe-fake client whose port is already open
+// and whose target device is already bound: the wrapper answers CmdOpenPort
+// itself and delegates everything else to handle. Data-command tests all
+// start from here (request requires a port, device ops require Connect).
 func newOpenFakeClient(t *testing.T, handle func(ads.Header, []byte) *fakeResp) *Client {
 	t.Helper()
 	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
@@ -161,6 +162,9 @@ func newOpenFakeClient(t *testing.T, handle func(ads.Header, []byte) *fakeResp) 
 	})
 	if err := c.OpenPort(); err != nil {
 		t.Fatalf("OpenPort: %v", err)
+	}
+	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
+		t.Fatalf("Connect: %v", err)
 	}
 	return c
 }
@@ -229,6 +233,179 @@ func TestNewClient(t *testing.T) {
 	}
 }
 
+// --- connect -----------------------------------------------------------------
+
+func TestConnectBindsTarget(t *testing.T) {
+	// Every device request addresses the device bound with Connect: the
+	// fake sees the NetId and port Connect was given.
+	want := mustTestNetId(t)
+	var seenNetId ads.NetId
+	var seenPort uint16
+	c := newFakeClient(t, time.Second, func(hdr ads.Header, _ []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdOpenPort:
+			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
+		case ads.CmdRead:
+			seenNetId, seenPort = hdr.TargetNetId, hdr.TargetPort
+			return &fakeResp{payload: readDataPayload([]byte{1, 2, 3, 4})}
+		}
+		return nil
+	})
+	if err := c.OpenPort(); err != nil {
+		t.Fatalf("OpenPort: %v", err)
+	}
+	if err := c.Connect(want.String(), 851); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	if _, err := c.ReadByHandle(1, 4); err != nil {
+		t.Fatalf("ReadByHandle: %v", err)
+	}
+	if seenNetId != want {
+		t.Errorf("request TargetNetId = %v, want %v", seenNetId, want)
+	}
+	if seenPort != 851 {
+		t.Errorf("request TargetPort = %d, want 851", seenPort)
+	}
+}
+
+func TestConnectBadNetId(t *testing.T) {
+	c := newFakeClient(t, time.Second, openPortHandler(testPort))
+	if err := c.OpenPort(); err != nil {
+		t.Fatalf("OpenPort: %v", err)
+	}
+	if err := c.Connect("not-a-net-id", 851); err == nil {
+		t.Fatal("Connect with a bad NetId: err = nil, want error")
+	}
+	// A failed Connect leaves the client unbound.
+	if _, err := c.GetState(); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("GetState after failed Connect: err = %v, want ErrNotConnected", err)
+	}
+}
+
+func TestOperationsRequireConnect(t *testing.T) {
+	// Without Connect every device operation fails with ErrNotConnected,
+	// while the router-local operations keep working.
+	c := newFakeClient(t, time.Second, func(hdr ads.Header, _ []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdOpenPort:
+			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
+		case ads.CmdClosePort:
+			return &fakeResp{payload: okResult4()}
+		}
+		return nil
+	})
+	if err := c.OpenPort(); err != nil {
+		t.Fatalf("OpenPort: %v", err)
+	}
+	if _, err := c.ReadByHandle(1, 4); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("ReadByHandle unconnected: err = %v, want ErrNotConnected", err)
+	}
+	if _, err := c.ReadGroup(ads.IGrpSymValByHnd, 1, 4); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("ReadGroup unconnected: err = %v, want ErrNotConnected", err)
+	}
+	if err := c.WriteGroup(ads.IGrpSymValByHnd, 1, nil); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("WriteGroup unconnected: err = %v, want ErrNotConnected", err)
+	}
+	if _, err := c.GetState(); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("GetState unconnected: err = %v, want ErrNotConnected", err)
+	}
+	if err := c.SetState(ads.StateRun, 0); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("SetState unconnected: err = %v, want ErrNotConnected", err)
+	}
+	if _, err := c.ReadDeviceInfo(); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("ReadDeviceInfo unconnected: err = %v, want ErrNotConnected", err)
+	}
+	if _, err := c.GetHandle("MAIN.a"); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("GetHandle unconnected: err = %v, want ErrNotConnected", err)
+	}
+	if _, _, err := c.Notifications("MAIN.a", ads.TransServerOnCha, 0); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("Notifications unconnected: err = %v, want ErrNotConnected", err)
+	}
+	// Router-local operations need no target.
+	if c.LocalAddr().Port != testPort {
+		t.Errorf("LocalAddr without Connect = %d, want %d", c.LocalAddr().Port, testPort)
+	}
+	if err := c.ClosePort(); err != nil {
+		t.Errorf("ClosePort without Connect: %v", err)
+	}
+}
+
+func TestConnectClearsOldTargetState(t *testing.T) {
+	// Re-Connecting to another device drops everything that belongs to
+	// the old target: cached handles and live notifications.
+	var handleReqs int
+	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdOpenPort:
+			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
+		case ads.CmdRead:
+			group, _, _, _ := parseReadReq(t, payload)
+			if group == ads.IGrpSymHndByName {
+				handleReqs++
+				return &fakeResp{payload: readDataPayload([]byte{7, 0, 0, 0})}
+			}
+		}
+		return nil
+	})
+	if err := c.OpenPort(); err != nil {
+		t.Fatalf("OpenPort: %v", err)
+	}
+	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	if h, err := c.GetHandle("MAIN.a"); err != nil || h != 7 {
+		t.Fatalf("GetHandle: h = %d, err = %v", h, err)
+	}
+	if h, err := c.GetHandle("MAIN.a"); err != nil || h != 7 {
+		t.Fatalf("cached GetHandle: h = %d, err = %v", h, err)
+	}
+	if handleReqs != 1 {
+		t.Fatalf("handle lookups sent = %d, want 1 (second must hit the cache)", handleReqs)
+	}
+
+	// A live notification belongs to the old target: re-Connecting closes
+	// its channel and empties the registry.
+	ch := make(chan ads.Sample, notifyChanBuf)
+	c.notifyMu.Lock()
+	c.notifies[7] = ch
+	c.notifyMu.Unlock()
+
+	if err := c.Connect(mustTestNetId(t).String(), 852); err != nil {
+		t.Fatalf("re-Connect: %v", err)
+	}
+	select {
+	case _, ok := <-ch:
+		if ok {
+			t.Error("notification channel still open after re-Connect")
+		}
+	default:
+		t.Fatal("notification channel not closed after re-Connect")
+	}
+	c.notifyMu.Lock()
+	n := len(c.notifies)
+	c.notifyMu.Unlock()
+	if n != 0 {
+		t.Errorf("registry holds %d entries after re-Connect, want 0", n)
+	}
+	// The handle cache is gone too: the next lookup goes to the wire.
+	if h, err := c.GetHandle("MAIN.a"); err != nil || h != 7 {
+		t.Fatalf("GetHandle after re-Connect: h = %d, err = %v", h, err)
+	}
+	if handleReqs != 2 {
+		t.Errorf("handle lookups sent = %d, want 2 (cache cleared by re-Connect)", handleReqs)
+	}
+}
+
+func TestConnectAfterClose(t *testing.T) {
+	c := newFakeClient(t, time.Second, openPortHandler(testPort))
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := c.Connect(mustTestNetId(t).String(), 851); !errors.Is(err, ErrClosed) {
+		t.Errorf("Connect after Close: err = %v, want ErrClosed", err)
+	}
+}
+
 // --- device info -----------------------------------------------------------
 
 func TestDeviceInfoAPI(t *testing.T) {
@@ -238,7 +415,7 @@ func TestDeviceInfoAPI(t *testing.T) {
 		}
 		return nil
 	})
-	info, err := c.ReadDeviceInfo(ads.Addr{})
+	info, err := c.ReadDeviceInfo()
 	if err != nil {
 		t.Fatalf("ReadDeviceInfo: %v", err)
 	}
@@ -255,7 +432,7 @@ func TestDeviceInfoAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := c2.ReadDeviceInfo(ads.Addr{}); !errors.Is(err, ads.ErrServiceNotSupported) {
+	if _, err := c2.ReadDeviceInfo(); !errors.Is(err, ads.ErrServiceNotSupported) {
 		t.Errorf("ReadDeviceInfo error = %v, want ErrServiceNotSupported", err)
 	}
 
@@ -266,7 +443,7 @@ func TestDeviceInfoAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := c3.ReadDeviceInfo(ads.Addr{}); err == nil {
+	if _, err := c3.ReadDeviceInfo(); err == nil {
 		t.Fatal("ReadDeviceInfo short payload should fail")
 	}
 }
@@ -290,14 +467,14 @@ func TestStateAPI(t *testing.T) {
 		return nil
 	})
 
-	st, err := c.GetState(ads.Addr{})
+	st, err := c.GetState()
 	if err != nil {
 		t.Fatalf("GetState: %v", err)
 	}
 	if st.AdsState != ads.StateRun || st.DevState != 0 {
 		t.Errorf("state = %+v, want {Run, 0}", st)
 	}
-	if err := c.SetState(ads.Addr{}, ads.StateStop, 0); err != nil {
+	if err := c.SetState(ads.StateStop, 0); err != nil {
 		t.Fatalf("SetState: %v", err)
 	}
 
@@ -313,10 +490,10 @@ func TestStateAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := c2.GetState(ads.Addr{}); !errors.Is(err, ads.ErrDeviceError) {
+	if _, err := c2.GetState(); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("GetState error = %v, want ErrDeviceError", err)
 	}
-	if err := c2.SetState(ads.Addr{}, ads.StateRun, 0); !errors.Is(err, ads.ErrDeviceError) {
+	if err := c2.SetState(ads.StateRun, 0); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("SetState error = %v, want ErrDeviceError", err)
 	}
 
@@ -327,7 +504,7 @@ func TestStateAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := c3.GetState(ads.Addr{}); err == nil {
+	if _, err := c3.GetState(); err == nil {
 		t.Fatal("GetState short payload should fail")
 	}
 }
@@ -353,7 +530,7 @@ func TestHandleAPI(t *testing.T) {
 		}
 	})
 
-	h, err := c.GetHandle(ads.Addr{}, "MAIN.good")
+	h, err := c.GetHandle("MAIN.good")
 	if err != nil || h != 7 {
 		t.Fatalf("GetHandle = %d, %v; want 7", h, err)
 	}
@@ -361,7 +538,7 @@ func TestHandleAPI(t *testing.T) {
 		t.Fatalf("handle lookups on the wire = %d, want 1", hits)
 	}
 	// Cached: no second wire hit.
-	if h, err = c.GetHandle(ads.Addr{}, "MAIN.good"); err != nil || h != 7 {
+	if h, err = c.GetHandle("MAIN.good"); err != nil || h != 7 {
 		t.Fatalf("cached GetHandle = %d, %v", h, err)
 	}
 	if atomic.LoadInt32(&hits) != 1 {
@@ -369,7 +546,7 @@ func TestHandleAPI(t *testing.T) {
 	}
 
 	// Empty name fails without a wire hit.
-	if _, err := c.GetHandle(ads.Addr{}, ""); err == nil {
+	if _, err := c.GetHandle(""); err == nil {
 		t.Fatal("GetHandle(\"\") should fail")
 	}
 	if atomic.LoadInt32(&hits) != 1 {
@@ -377,7 +554,7 @@ func TestHandleAPI(t *testing.T) {
 	}
 
 	// Unknown name: error, and the failure invalidates that name only.
-	if _, err := c.GetHandle(ads.Addr{}, "MAIN.bad"); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if _, err := c.GetHandle("MAIN.bad"); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("GetHandle unknown = %v, want ErrSymbolNotFound", err)
 	}
 
@@ -397,7 +574,7 @@ func TestHandleAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if err := rel.ReleaseHandle(ads.Addr{}, 7); err != nil {
+	if err := rel.ReleaseHandle(7); err != nil {
 		t.Fatalf("ReleaseHandle: %v", err)
 	}
 
@@ -408,7 +585,7 @@ func TestHandleAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if err := relErr.ReleaseHandle(ads.Addr{}, 9); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if err := relErr.ReleaseHandle(9); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("ReleaseHandle error = %v, want ErrSymbolNotFound", err)
 	}
 }
@@ -440,7 +617,7 @@ func TestListSymbolsAPI(t *testing.T) {
 		return nil
 	})
 
-	entries, err := c.ListSymbols(ads.Addr{})
+	entries, err := c.ListSymbols()
 	if err != nil {
 		t.Fatalf("ListSymbols: %v", err)
 	}
@@ -456,7 +633,7 @@ func TestListSymbolsAPI(t *testing.T) {
 	}
 
 	// The listing populated the caches: GetHandle needs no wire hit.
-	if h, err := c.GetHandle(ads.Addr{}, "MAIN.a"); err != nil || h != 1 {
+	if h, err := c.GetHandle("MAIN.a"); err != nil || h != 1 {
 		t.Fatalf("cached GetHandle = %d, %v", h, err)
 	}
 	if atomic.LoadInt32(&handleHits) != 0 {
@@ -475,7 +652,7 @@ func TestListSymbolsAPI(t *testing.T) {
 		info := make([]byte, 8) // count 0, blobSize 0
 		return &fakeResp{payload: readDataPayload(info)}
 	})
-	got, err := empty.ListSymbols(ads.Addr{})
+	got, err := empty.ListSymbols()
 	if err != nil || got != nil {
 		t.Errorf("ListSymbols empty = %v, %v; want nil, nil", got, err)
 	}
@@ -491,7 +668,7 @@ func TestListSymbolsAPI(t *testing.T) {
 		}
 		return &fakeResp{payload: readErrPayload(uint32(ads.ErrDeviceError.Code))}
 	})
-	if _, err := badInfo.ListSymbols(ads.Addr{}); !errors.Is(err, ads.ErrDeviceError) {
+	if _, err := badInfo.ListSymbols(); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("ListSymbols error = %v, want ErrDeviceError", err)
 	}
 
@@ -505,7 +682,7 @@ func TestListSymbolsAPI(t *testing.T) {
 		}
 		return &fakeResp{payload: readDataPayload([]byte{1, 2, 3})} // < 8 bytes
 	})
-	if _, err := shortInfo.ListSymbols(ads.Addr{}); err == nil {
+	if _, err := shortInfo.ListSymbols(); err == nil {
 		t.Fatal("ListSymbols short info should fail")
 	}
 }
@@ -545,7 +722,7 @@ func TestSymbolInfoAndTypedIO(t *testing.T) {
 		return nil
 	})
 
-	entry, err := c.SymbolInfo(ads.Addr{}, "MAIN.n")
+	entry, err := c.SymbolInfo("MAIN.n")
 	if err != nil {
 		t.Fatalf("SymbolInfo: %v", err)
 	}
@@ -557,33 +734,33 @@ func TestSymbolInfoAndTypedIO(t *testing.T) {
 		t.Errorf("SymbolInfo wire hits = %d, want 1", infoHits)
 	}
 
-	// ReadTyped uses the cached info: one handle read, no second info fetch.
-	v, err := c.ReadTyped(ads.Addr{}, "MAIN.n")
+	// Read uses the cached info: one handle read, no second info fetch.
+	v, err := c.Read("MAIN.n")
 	if err != nil {
-		t.Fatalf("ReadTyped: %v", err)
+		t.Fatalf("Read: %v", err)
 	}
 	if n, ok := v.(int32); !ok || n != 42 {
-		t.Errorf("ReadTyped = %#v, want int32(42)", v)
+		t.Errorf("Read = %#v, want int32(42)", v)
 	}
 	if atomic.LoadInt32(&infoHits) != 1 {
-		t.Errorf("ReadTyped refetched info (hits = %d)", infoHits)
+		t.Errorf("Read refetched info (hits = %d)", infoHits)
 	}
 
-	// WriteValue encodes int32(9) and writes by handle.
-	if err := c.WriteValue(ads.Addr{}, "MAIN.n", int32(9)); err != nil {
-		t.Fatalf("WriteValue: %v", err)
+	// Write encodes int32(9) and writes by handle.
+	if err := c.Write("MAIN.n", int32(9)); err != nil {
+		t.Fatalf("Write: %v", err)
 	}
 	if atomic.LoadInt32(&writeHits) != 1 {
-		t.Errorf("WriteValue wire hits = %d, want 1", writeHits)
+		t.Errorf("Write wire hits = %d, want 1", writeHits)
 	}
 
 	// Wrong Go type for the symbol's data type: encode error, no write.
-	if err := c.WriteValue(ads.Addr{}, "MAIN.n", "not an int"); err == nil {
-		t.Error("WriteValue with a string for DINT should fail")
+	if err := c.Write("MAIN.n", "not an int"); err == nil {
+		t.Error("Write with a string for DINT should fail")
 	}
 
 	// Empty name fails before any wire traffic.
-	if _, err := c.SymbolInfo(ads.Addr{}, ""); err == nil {
+	if _, err := c.SymbolInfo(""); err == nil {
 		t.Error("SymbolInfo(\"\") should fail")
 	}
 
@@ -601,7 +778,7 @@ func TestSymbolInfoAndTypedIO(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := emptyInfo.SymbolInfo(ads.Addr{}, "MAIN.x"); err == nil {
+	if _, err := emptyInfo.SymbolInfo("MAIN.x"); err == nil {
 		t.Error("SymbolInfo with an empty blob should fail")
 	}
 }
@@ -622,7 +799,7 @@ func TestReadByNameAPI(t *testing.T) {
 		}
 		return &fakeResp{payload: readDataPayload([]byte{42, 0, 0, 0})}
 	})
-	data, err := c.ReadByName(ads.Addr{}, "MAIN.n", 4)
+	data, err := c.ReadByName("MAIN.n", 4)
 	if err != nil {
 		t.Fatalf("ReadByName: %v", err)
 	}
@@ -630,7 +807,7 @@ func TestReadByNameAPI(t *testing.T) {
 		t.Errorf("ReadByName = %v, want 42 LE", data)
 	}
 
-	if _, err := c.ReadByName(ads.Addr{}, "", 4); err == nil {
+	if _, err := c.ReadByName("", 4); err == nil {
 		t.Error(`ReadByName("") should fail`)
 	}
 
@@ -645,7 +822,7 @@ func TestReadByNameAPI(t *testing.T) {
 		}
 		return &fakeResp{payload: readErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
 	})
-	if _, err := nf.ReadByName(ads.Addr{}, "MAIN.x", 4); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if _, err := nf.ReadByName("MAIN.x", 4); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("ReadByName unknown = %v, want ErrSymbolNotFound", err)
 	}
 
@@ -660,7 +837,7 @@ func TestReadByNameAPI(t *testing.T) {
 		}
 		return &fakeResp{payload: readDataPayload([]byte{1, 2, 3, 4, 5})} // size asked: 4
 	})
-	if _, err := big.ReadByName(ads.Addr{}, "MAIN.n", 4); !errors.Is(err, ads.ErrInvalidSize) {
+	if _, err := big.ReadByName("MAIN.n", 4); !errors.Is(err, ads.ErrInvalidSize) {
 		t.Errorf("ReadByName oversized = %v, want ErrInvalidSize", err)
 	}
 }
@@ -687,13 +864,13 @@ func TestWriteAPI(t *testing.T) {
 	})
 
 	// Raw write, write by handle, write by name (resolves via 0xF003).
-	if err := c.Write(ads.Addr{}, ads.IGrpSymValByHnd, 5, []byte{1}); err != nil {
+	if err := c.WriteGroup(ads.IGrpSymValByHnd, 5, []byte{1}); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
-	if err := c.WriteByHandle(ads.Addr{}, 5, []byte{1}); err != nil {
+	if err := c.WriteByHandle(5, []byte{1}); err != nil {
 		t.Fatalf("WriteByHandle: %v", err)
 	}
-	if err := c.WriteByName(ads.Addr{}, "MAIN.n", []byte{1}); err != nil {
+	if err := c.WriteByName("MAIN.n", []byte{1}); err != nil {
 		t.Fatalf("WriteByName: %v", err)
 	}
 
@@ -704,7 +881,7 @@ func TestWriteAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if err := denied.Write(ads.Addr{}, ads.IGrpSymValByHnd, 1, []byte{0}); !errors.Is(err, ads.ErrAccessDenied) {
+	if err := denied.WriteGroup(ads.IGrpSymValByHnd, 1, []byte{0}); !errors.Is(err, ads.ErrAccessDenied) {
 		t.Errorf("Write denied = %v, want ErrAccessDenied", err)
 	}
 
@@ -721,7 +898,7 @@ func TestWriteAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if err := unknown.WriteByName(ads.Addr{}, "MAIN.nope", []byte{1}); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if err := unknown.WriteByName("MAIN.nope", []byte{1}); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("WriteByName unknown = %v, want ErrSymbolNotFound", err)
 	}
 	if atomic.LoadInt32(&writes) != 0 {
@@ -745,7 +922,7 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := c.ReadByHandle(ads.Addr{}, 1, 4); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if _, err := c.ReadByHandle(1, 4); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("ReadByHandle header error = %v, want ErrSymbolNotFound", err)
 	}
 
@@ -756,7 +933,7 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := short.Read(ads.Addr{}, ads.IGrpSymValByHnd, 1, 4); err == nil {
+	if _, err := short.ReadGroup(ads.IGrpSymValByHnd, 1, 4); err == nil {
 		t.Error("Read with a short response should fail")
 	}
 
@@ -767,7 +944,7 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := big.Read(ads.Addr{}, ads.IGrpSymValByHnd, 1, 4); !errors.Is(err, ads.ErrInvalidSize) {
+	if _, err := big.ReadGroup(ads.IGrpSymValByHnd, 1, 4); !errors.Is(err, ads.ErrInvalidSize) {
 		t.Errorf("Read oversized = %v, want ErrInvalidSize", err)
 	}
 
@@ -788,13 +965,13 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if h, err := nf.GetHandle(ads.Addr{}, "MAIN.gone"); err != nil || h != 3 {
+	if h, err := nf.GetHandle("MAIN.gone"); err != nil || h != 3 {
 		t.Fatalf("GetHandle = %d, %v; want 3", h, err)
 	}
-	if _, err := nf.ReadByName(ads.Addr{}, "MAIN.gone", 4); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if _, err := nf.ReadByName("MAIN.gone", 4); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("ReadByName header error = %v, want ErrSymbolNotFound", err)
 	}
-	if h, err := nf.GetHandle(ads.Addr{}, "MAIN.gone"); err != nil || h != 3 {
+	if h, err := nf.GetHandle("MAIN.gone"); err != nil || h != 3 {
 		t.Errorf("GetHandle after invalidation = %d, %v; want 3 (re-resolved)", h, err)
 	}
 	if atomic.LoadInt32(&lookups) != 2 {
@@ -808,13 +985,13 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := p.ReadByName(ads.Addr{}, "MAIN.n", 4); err == nil {
+	if _, err := p.ReadByName("MAIN.n", 4); err == nil {
 		t.Error("ReadByName with a short response should fail")
 	}
 
 	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt)
 
-	// ReadTyped: the info fetch fails (also covers symInfoFor's error
+	// Read: the info fetch fails (also covers symInfoFor's error
 	// path and GetHandle's transport-error branch).
 	iErr := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
@@ -822,11 +999,11 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := iErr.ReadTyped(ads.Addr{}, "MAIN.n"); !errors.Is(err, ads.ErrSymbolNotFound) {
-		t.Errorf("ReadTyped info error = %v, want ErrSymbolNotFound", err)
+	if _, err := iErr.Read("MAIN.n"); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("Read info error = %v, want ErrSymbolNotFound", err)
 	}
 
-	// ReadTyped: the value read fails after a successful info fetch.
+	// Read: the value read fails after a successful info fetch.
 	vErr := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
 			return nil
@@ -842,11 +1019,11 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := vErr.ReadTyped(ads.Addr{}, "MAIN.n"); !errors.Is(err, ads.ErrDeviceError) {
-		t.Errorf("ReadTyped value error = %v, want ErrDeviceError", err)
+	if _, err := vErr.Read("MAIN.n"); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("Read value error = %v, want ErrDeviceError", err)
 	}
 
-	// ReadTyped on a client that never fetched the info: symInfoFor takes
+	// Read on a client that never fetched the info: symInfoFor takes
 	// the uncached SymbolInfo path.
 	unc := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
@@ -863,12 +1040,12 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	v, err := unc.ReadTyped(ads.Addr{}, "MAIN.n")
+	v, err := unc.Read("MAIN.n")
 	if err != nil {
-		t.Fatalf("ReadTyped uncached: %v", err)
+		t.Fatalf("Read uncached: %v", err)
 	}
 	if n, ok := v.(int32); !ok || n != 42 {
-		t.Errorf("ReadTyped uncached = %#v, want int32(42)", v)
+		t.Errorf("Read uncached = %#v, want int32(42)", v)
 	}
 }
 
@@ -881,7 +1058,7 @@ func TestSymbolErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := sh.GetHandle(ads.Addr{}, "MAIN.x"); err == nil {
+	if _, err := sh.GetHandle("MAIN.x"); err == nil {
 		t.Error("GetHandle with a short response should fail")
 	}
 	pe := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
@@ -890,7 +1067,7 @@ func TestSymbolErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := pe.GetHandle(ads.Addr{}, "MAIN.x"); err == nil {
+	if _, err := pe.GetHandle("MAIN.x"); err == nil {
 		t.Error("GetHandle with a short payload should fail")
 	}
 
@@ -901,7 +1078,7 @@ func TestSymbolErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if err := re.ReleaseHandle(ads.Addr{}, 1); !errors.Is(err, ads.ErrDeviceError) {
+	if err := re.ReleaseHandle(1); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("ReleaseHandle transport error = %v, want ErrDeviceError", err)
 	}
 	rp := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
@@ -910,7 +1087,7 @@ func TestSymbolErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if err := rp.ReleaseHandle(ads.Addr{}, 1); err == nil {
+	if err := rp.ReleaseHandle(1); err == nil {
 		t.Error("ReleaseHandle with a short payload should fail")
 	}
 
@@ -927,13 +1104,13 @@ func TestSymbolErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if h, err := rl.GetHandle(ads.Addr{}, "MAIN.good"); err != nil || h != 7 {
+	if h, err := rl.GetHandle("MAIN.good"); err != nil || h != 7 {
 		t.Fatalf("GetHandle = %d, %v; want 7", h, err)
 	}
-	if err := rl.ReleaseHandle(ads.Addr{}, 7); err != nil {
+	if err := rl.ReleaseHandle(7); err != nil {
 		t.Fatalf("ReleaseHandle: %v", err)
 	}
-	if h, err := rl.GetHandle(ads.Addr{}, "MAIN.good"); err != nil || h != 7 {
+	if h, err := rl.GetHandle("MAIN.good"); err != nil || h != 7 {
 		t.Errorf("GetHandle after release = %d, %v; want 7", h, err)
 	}
 	if atomic.LoadInt32(&lookups) != 2 {
@@ -947,7 +1124,7 @@ func TestSymbolErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := li.ListSymbols(ads.Addr{}); !errors.Is(err, ads.ErrDeviceError) {
+	if _, err := li.ListSymbols(); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("ListSymbols info error = %v, want ErrDeviceError", err)
 	}
 	lp := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
@@ -956,7 +1133,7 @@ func TestSymbolErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := lp.ListSymbols(ads.Addr{}); err == nil {
+	if _, err := lp.ListSymbols(); err == nil {
 		t.Error("ListSymbols with a short info payload should fail")
 	}
 
@@ -996,7 +1173,7 @@ func TestSymbolErrorPaths(t *testing.T) {
 			}
 			return tc.blob()
 		})
-		if _, err := c.ListSymbols(ads.Addr{}); !tc.check(err) {
+		if _, err := c.ListSymbols(); !tc.check(err) {
 			t.Errorf("ListSymbols %s blob: err = %v", tc.name, err)
 		}
 	}
@@ -1034,7 +1211,7 @@ func TestSymbolErrorPaths(t *testing.T) {
 			}
 			return nil
 		})
-		if _, err := c.SymbolInfo(ads.Addr{}, "MAIN.n"); !tc.check(err) {
+		if _, err := c.SymbolInfo("MAIN.n"); !tc.check(err) {
 			t.Errorf("SymbolInfo %s: err = %v", tc.name, err)
 		}
 	}
@@ -1048,7 +1225,7 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if err := w1.WriteByHandle(ads.Addr{}, 1, []byte{0}); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if err := w1.WriteByHandle(1, []byte{0}); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("WriteByHandle transport error = %v, want ErrSymbolNotFound", err)
 	}
 
@@ -1060,7 +1237,7 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if err := w2.WriteByHandle(ads.Addr{}, 1, []byte{0}); err == nil {
+	if err := w2.WriteByHandle(1, []byte{0}); err == nil {
 		t.Error("Write with a short response should fail")
 	}
 	w3 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
@@ -1069,19 +1246,19 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if err := w3.WriteByHandle(ads.Addr{}, 1, []byte{0}); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if err := w3.WriteByHandle(1, []byte{0}); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("WriteByHandle result error = %v, want ErrSymbolNotFound", err)
 	}
 
-	// WriteValue: the info fetch fails.
+	// Write: the info fetch fails.
 	wv := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
 			return headerErr(uint32(ads.ErrSymbolNotFound.Code))
 		}
 		return nil
 	})
-	if err := wv.WriteValue(ads.Addr{}, "MAIN.n", int32(1)); !errors.Is(err, ads.ErrSymbolNotFound) {
-		t.Errorf("WriteValue info error = %v, want ErrSymbolNotFound", err)
+	if err := wv.Write("MAIN.n", int32(1)); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("Write info error = %v, want ErrSymbolNotFound", err)
 	}
 
 	// SetState: transport error and parse error.
@@ -1091,7 +1268,7 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if err := s1.SetState(ads.Addr{}, ads.StateRun, 0); !errors.Is(err, ads.ErrDeviceError) {
+	if err := s1.SetState(ads.StateRun, 0); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("SetState transport error = %v, want ErrDeviceError", err)
 	}
 	s2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
@@ -1100,7 +1277,7 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if err := s2.SetState(ads.Addr{}, ads.StateRun, 0); err == nil {
+	if err := s2.SetState(ads.StateRun, 0); err == nil {
 		t.Error("SetState with a short response should fail")
 	}
 
@@ -1111,7 +1288,7 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := d1.ReadDeviceInfo(ads.Addr{}); !errors.Is(err, ads.ErrDeviceError) {
+	if _, err := d1.ReadDeviceInfo(); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("ReadDeviceInfo transport error = %v, want ErrDeviceError", err)
 	}
 

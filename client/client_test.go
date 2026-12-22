@@ -81,6 +81,9 @@ func TestOpenPort(t *testing.T) {
 	if err := c.OpenPort(); err != nil {
 		t.Fatalf("OpenPort: %v", err)
 	}
+	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
 	addr := c.LocalAddr()
 	if addr.Port != testPort {
 		t.Errorf("port = %d, want %d", addr.Port, testPort)
@@ -147,6 +150,9 @@ func TestClosePort(t *testing.T) {
 	if err := c.OpenPort(); err != nil {
 		t.Fatalf("OpenPort: %v", err)
 	}
+	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
 	if err := c.ClosePort(); err != nil {
 		t.Fatalf("ClosePort: %v", err)
 	}
@@ -161,7 +167,10 @@ func TestClosePort(t *testing.T) {
 
 func TestDataRequestRequiresPort(t *testing.T) {
 	c := newFakeClient(t, time.Second, openPortHandler(testPort))
-	_, err := c.ReadByHandle(ads.Addr{Port: 851}, 1, 4)
+	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	_, err := c.ReadByHandle(1, 4)
 	if !errors.Is(err, ads.ErrPortNotOpen) {
 		t.Fatalf("ReadByHandle without port: err = %v, want ErrPortNotOpen", err)
 	}
@@ -192,8 +201,10 @@ func TestReadMatching(t *testing.T) {
 	if err := c.OpenPort(); err != nil {
 		t.Fatalf("OpenPort: %v", err)
 	}
-	dst := ads.Addr{NetId: mustTestNetId(t), Port: 851}
-	data, err := c.ReadByHandle(dst, 1, 4)
+	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	data, err := c.ReadByHandle(1, 4)
 	if err != nil {
 		t.Fatalf("ReadByHandle: %v", err)
 	}
@@ -226,16 +237,18 @@ func TestStaleResponseDiscarded(t *testing.T) {
 	if err := c.OpenPort(); err != nil {
 		t.Fatalf("OpenPort: %v", err)
 	}
-	dst := ads.Addr{Port: 851}
+	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
 
-	_, err := c.ReadByHandle(dst, 1, 4)
+	_, err := c.ReadByHandle(1, 4)
 	if !errors.Is(err, ads.ErrSyncTimeout) {
 		t.Fatalf("first read: err = %v, want ErrSyncTimeout", err)
 	}
 
 	// The stale frame from request 1 is still queued; this request must
 	// discard it and get its own answer.
-	data, err := c.ReadByHandle(dst, 1, 4)
+	data, err := c.ReadByHandle(1, 4)
 	if err != nil {
 		t.Fatalf("second read: %v", err)
 	}
@@ -254,8 +267,11 @@ func TestNoResponseTimeout(t *testing.T) {
 	if err := c.OpenPort(); err != nil {
 		t.Fatalf("OpenPort: %v", err)
 	}
+	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
 	start := time.Now()
-	_, err := c.ReadByHandle(ads.Addr{Port: 851}, 1, 4)
+	_, err := c.ReadByHandle(1, 4)
 	if !errors.Is(err, ads.ErrSyncTimeout) {
 		t.Fatalf("err = %v, want ErrSyncTimeout", err)
 	}
@@ -277,10 +293,13 @@ func TestCloseDuringRequest(t *testing.T) {
 	if err := c.OpenPort(); err != nil {
 		t.Fatalf("OpenPort: %v", err)
 	}
+	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
 
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := c.ReadByHandle(ads.Addr{Port: 851}, 1, 1)
+		_, err := c.ReadByHandle(1, 1)
 		errCh <- err
 	}()
 
@@ -303,17 +322,20 @@ func TestOperationsAfterClose(t *testing.T) {
 	if err := c.OpenPort(); err != nil {
 		t.Fatalf("OpenPort: %v", err)
 	}
+	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
 	if err := c.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
-	if _, err := c.ReadByHandle(ads.Addr{Port: 851}, 1, 4); !errors.Is(err, ErrClosed) {
+	if _, err := c.ReadByHandle(1, 4); !errors.Is(err, ErrClosed) {
 		t.Errorf("ReadByHandle after close: err = %v, want ErrClosed", err)
 	}
-	if err := c.WriteByHandle(ads.Addr{Port: 851}, 1, []byte{0}); !errors.Is(err, ErrClosed) {
+	if err := c.WriteByHandle(1, []byte{0}); !errors.Is(err, ErrClosed) {
 		t.Errorf("WriteByHandle after close: err = %v, want ErrClosed", err)
 	}
-	if _, err := c.GetState(ads.Addr{Port: 851}); !errors.Is(err, ErrClosed) {
+	if _, err := c.GetState(); !errors.Is(err, ErrClosed) {
 		t.Errorf("GetState after close: err = %v, want ErrClosed", err)
 	}
 	// Close is idempotent.
@@ -336,7 +358,10 @@ func TestHeaderErrorCode(t *testing.T) {
 	if err := c.OpenPort(); err != nil {
 		t.Fatalf("OpenPort: %v", err)
 	}
-	_, err := c.ReadByHandle(ads.Addr{Port: 851}, 1, 4)
+	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	_, err := c.ReadByHandle(1, 4)
 	if !errors.Is(err, ads.ErrPortNotRegistered) {
 		t.Fatalf("err = %v, want ErrPortNotRegistered", err)
 	}
@@ -358,7 +383,10 @@ func TestPayloadResultError(t *testing.T) {
 	if err := c.OpenPort(); err != nil {
 		t.Fatalf("OpenPort: %v", err)
 	}
-	_, err := c.ReadByHandle(ads.Addr{Port: 851}, 1, 4)
+	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	_, err := c.ReadByHandle(1, 4)
 	if !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Fatalf("err = %v, want ErrSymbolNotFound", err)
 	}
@@ -392,7 +420,10 @@ func TestStateFlagsMismatch(t *testing.T) {
 	if err := c.OpenPort(); err != nil {
 		t.Fatalf("OpenPort: %v", err)
 	}
-	_, err := c.ReadByHandle(ads.Addr{Port: 851}, 1, 4)
+	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	_, err := c.ReadByHandle(1, 4)
 	if !errors.Is(err, ads.ErrSyncResInvalid) {
 		t.Fatalf("err = %v, want ErrSyncResInvalid", err)
 	}

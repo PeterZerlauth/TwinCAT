@@ -18,6 +18,11 @@
 // Values are parsed and formatted according to the symbol's ADS data type
 // (BOOL, SINT, INT, DINT, LINT, BYTE, WORD, DWORD, LWORD, REAL, LREAL);
 // writing STRING/WSTRING symbols is not supported yet (no wire encoder).
+//
+// The target device is addressed under the router's own AMS NetId (learned
+// when the local port opens — the identity every server on this machine
+// registers under) plus the requested port, so no NetId flag is needed
+// either.
 package main
 
 import (
@@ -30,17 +35,15 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
-const (
-	// defaultPort is the AMS port addressed when -port is not given: 851
-	// is the TwinCAT 3 PLC runtime port (GO-PORT-ANALYSIS.md). The Go demo
-	// server (cmd/adsserver) listens on 26000 by default, so pass
-	// -port 26000 to talk to it.
-	defaultPort = 851
-)
+// defaultPort is the AMS port addressed when -port is not given: 25000
+// starts the CUSTOMER port range. The Go demo server (cmd/adsserver)
+// listens on 26000 and a TwinCAT 3 PLC runtime on 851, so pass -port
+// accordingly.
+const defaultPort = 25000
 
 func main() {
 	port := flag.Int("port", defaultPort,
-		"AMS port of the target device (851 = TwinCAT 3 PLC runtime; the Go adsserver defaults to 26000)")
+		"AMS port of the target device (851 = TwinCAT 3 PLC runtime, 26000 = the Go adsserver demo)")
 	flag.Usage = usage
 	flag.Parse()
 
@@ -72,10 +75,9 @@ Commands:
 	flag.PrintDefaults()
 }
 
-// mainRun dials the localhost router, opens a port and runs one command.
-// The target address is the router's NetId (learned from the OpenPort
-// response) plus the requested AMS port: the router forwards the frame to
-// whichever server registered that port.
+// mainRun dials the localhost router (NewClient opens a local port
+// automatically and learns the router's NetId), binds the target device at
+// that NetId plus the requested port, and runs one command against it.
 func mainRun(port int, cmd string, args []string) error {
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("port out of range: %d", port)
@@ -92,44 +94,46 @@ func mainRun(port int, cmd string, args []string) error {
 		return fmt.Errorf("dial router: %w", err)
 	}
 	defer c.Close()
-	if err := c.OpenPort(); err != nil {
-		return fmt.Errorf("open port: %w", err)
+	// Local servers register under the router's own NetId, so the target
+	// address is that NetId plus the requested port — the router forwards
+	// the frame to whichever server registered the port.
+	if err := c.Connect(c.LocalAddr().NetId.String(), uint16(port)); err != nil {
+		return fmt.Errorf("connect target: %w", err)
 	}
-	dst := ads.Addr{NetId: c.LocalAddr().NetId, Port: uint16(port)}
-	return execute(c, dst)
+	return execute(c)
 }
 
 // resolveCommand validates one subcommand invocation and returns the
 // function that runs it. Every command-line error — unknown command, wrong
 // argument count, malformed or out-of-range setstate values — surfaces
 // here, before mainRun dials the router.
-func resolveCommand(cmd string, args []string) (func(*client.Client, ads.Addr) error, error) {
+func resolveCommand(cmd string, args []string) (func(*client.Client) error, error) {
 	switch cmd {
 	case "read":
 		if len(args) != 1 {
 			return nil, fmt.Errorf("read takes exactly one symbol name")
 		}
-		return func(c *client.Client, dst ads.Addr) error { return cmdRead(c, dst, args[0]) }, nil
+		return func(c *client.Client) error { return cmdRead(c, args[0]) }, nil
 	case "write":
 		if len(args) != 2 {
 			return nil, fmt.Errorf("write takes a symbol name and a value")
 		}
-		return func(c *client.Client, dst ads.Addr) error { return cmdWrite(c, dst, args[0], args[1]) }, nil
+		return func(c *client.Client) error { return cmdWrite(c, args[0], args[1]) }, nil
 	case "info":
 		if len(args) != 1 {
 			return nil, fmt.Errorf("info takes exactly one symbol name")
 		}
-		return func(c *client.Client, dst ads.Addr) error { return cmdInfo(c, dst, args[0]) }, nil
+		return func(c *client.Client) error { return cmdInfo(c, args[0]) }, nil
 	case "list":
 		if len(args) != 0 {
 			return nil, fmt.Errorf("list takes no arguments")
 		}
-		return func(c *client.Client, dst ads.Addr) error { return cmdList(c, dst) }, nil
+		return func(c *client.Client) error { return cmdList(c) }, nil
 	case "state":
 		if len(args) != 0 {
 			return nil, fmt.Errorf("state takes no arguments")
 		}
-		return func(c *client.Client, dst ads.Addr) error { return cmdState(c, dst) }, nil
+		return func(c *client.Client) error { return cmdState(c) }, nil
 	case "setstate":
 		if len(args) != 2 {
 			return nil, fmt.Errorf("setstate takes an ADS state and a device state")
@@ -142,12 +146,12 @@ func resolveCommand(cmd string, args []string) (func(*client.Client, ads.Addr) e
 		if err != nil {
 			return nil, err
 		}
-		return func(c *client.Client, dst ads.Addr) error { return cmdSetState(c, dst, a, d) }, nil
+		return func(c *client.Client) error { return cmdSetState(c, a, d) }, nil
 	case "deviceinfo":
 		if len(args) != 0 {
 			return nil, fmt.Errorf("deviceinfo takes no arguments")
 		}
-		return func(c *client.Client, dst ads.Addr) error { return cmdDeviceInfo(c, dst) }, nil
+		return func(c *client.Client) error { return cmdDeviceInfo(c) }, nil
 	default:
 		return nil, fmt.Errorf("unknown command %q (run with -h for usage)", cmd)
 	}
@@ -169,8 +173,8 @@ func parseState(which, s string) (uint16, error) {
 }
 
 // cmdRead prints the decoded value of one symbol.
-func cmdRead(c *client.Client, dst ads.Addr, name string) error {
-	v, err := c.ReadTyped(dst, name)
+func cmdRead(c *client.Client, name string) error {
+	v, err := c.Read(name)
 	if err != nil {
 		return err
 	}
@@ -179,11 +183,11 @@ func cmdRead(c *client.Client, dst ads.Addr, name string) error {
 }
 
 // cmdWrite parses the value according to the symbol's data type and writes
-// it. The symbol info is resolved twice (here for the type, inside
-// WriteValue for the handle), but the client caches both lookups, so the
-// second one is free.
-func cmdWrite(c *client.Client, dst ads.Addr, name, value string) error {
-	entry, err := c.SymbolInfo(dst, name)
+// it. The symbol info is resolved twice (here for the type, inside Write
+// for the handle), but the client caches both lookups, so the second one
+// is free.
+func cmdWrite(c *client.Client, name, value string) error {
+	entry, err := c.SymbolInfo(name)
 	if err != nil {
 		return err
 	}
@@ -191,7 +195,7 @@ func cmdWrite(c *client.Client, dst ads.Addr, name, value string) error {
 	if err != nil {
 		return err
 	}
-	if err := c.WriteValue(dst, name, v); err != nil {
+	if err := c.Write(name, v); err != nil {
 		return err
 	}
 	fmt.Printf("wrote %s to %s\n", value, name)
@@ -199,8 +203,8 @@ func cmdWrite(c *client.Client, dst ads.Addr, name, value string) error {
 }
 
 // cmdInfo prints the symbol's entry as the server reports it.
-func cmdInfo(c *client.Client, dst ads.Addr, name string) error {
-	entry, err := c.SymbolInfo(dst, name)
+func cmdInfo(c *client.Client, name string) error {
+	entry, err := c.SymbolInfo(name)
 	if err != nil {
 		return err
 	}
@@ -212,8 +216,8 @@ func cmdInfo(c *client.Client, dst ads.Addr, name string) error {
 }
 
 // cmdList prints one line per symbol: handle, name, type, size.
-func cmdList(c *client.Client, dst ads.Addr) error {
-	entries, err := c.ListSymbols(dst)
+func cmdList(c *client.Client) error {
+	entries, err := c.ListSymbols()
 	if err != nil {
 		return err
 	}
@@ -224,8 +228,8 @@ func cmdList(c *client.Client, dst ads.Addr) error {
 }
 
 // cmdState prints the target's ADS and device state.
-func cmdState(c *client.Client, dst ads.Addr) error {
-	st, err := c.GetState(dst)
+func cmdState(c *client.Client) error {
+	st, err := c.GetState()
 	if err != nil {
 		return err
 	}
@@ -236,8 +240,8 @@ func cmdState(c *client.Client, dst ads.Addr) error {
 
 // cmdSetState stores a new state pair on the target. Both values were
 // validated by parseState (0-19) before the dial.
-func cmdSetState(c *client.Client, dst ads.Addr, adsState, devState uint16) error {
-	if err := c.SetState(dst, adsState, devState); err != nil {
+func cmdSetState(c *client.Client, adsState, devState uint16) error {
+	if err := c.SetState(adsState, devState); err != nil {
 		return err
 	}
 	fmt.Printf("state set to %d/%d\n", adsState, devState)
@@ -245,8 +249,8 @@ func cmdSetState(c *client.Client, dst ads.Addr, adsState, devState uint16) erro
 }
 
 // cmdDeviceInfo prints the target's name and version triplet.
-func cmdDeviceInfo(c *client.Client, dst ads.Addr) error {
-	info, err := c.ReadDeviceInfo(dst)
+func cmdDeviceInfo(c *client.Client) error {
+	info, err := c.ReadDeviceInfo()
 	if err != nil {
 		return err
 	}

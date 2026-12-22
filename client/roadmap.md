@@ -168,7 +168,7 @@ code differs from the sketches above:
    call returns no port number; the allocated port and the router's NetId
    are exposed via `LocalAddr()`. OpenPort is idempotent per connection
    (the router answers again with the connection's port).
-4. **`SetState(dst, adsState, devState uint16)`** (C6). Explicit wire-level
+4. **`SetState(adsState, devState uint16)`** (C6). Explicit wire-level
    arguments rather than a `State` struct (`State` is what `GetState`
    returns).
 5. **`DeviceInfo{Name string; Version, Revision uint8; Build uint16}`** (C7).
@@ -178,19 +178,46 @@ code differs from the sketches above:
    rejects direct `IGrpSymValByName` (0xF004) writes; the client resolves
    the handle and writes via `IGrpSymValByHnd` — what the AdsLib write path
    does as well.
-7. **`ReadTyped(dst, name)` / `WriteValue(dst, name, v)`** (C4/C5) take a
-   symbol *name* and resolve handle and data type internally (through the
-   symbol-info cache); the sketch's raw group/offset variants remain
-   available as `Read`/`Write`/`ReadByHandle`/`WriteByHandle`.
+7. **`Read(name)` / `Write(name, v)`** (C4/C5) take a symbol *name* and
+   resolve handle and data type internally (through the symbol-info cache);
+   the sketch's raw group/offset variants remain available as
+   `ReadGroup`/`WriteGroup`/`ReadByHandle`/`WriteByHandle`. (The typed pair
+   was named `ReadTyped`/`WriteValue` until the target-binding redesign
+   below.)
+
+## Target-binding redesign (2026-12-22)
+
+The client is target-bound: `Connect(netId string, port uint16) error`
+binds the device every operation addresses, so no public method takes an
+`ads.Addr` parameter any more. The internal `request(dst, cmd, payload)`
+plumbing and the router-local operations (`OpenPort`, `ClosePort`,
+`LocalAddr`) are unchanged — they need no target. The typed, name-based
+methods are the primary surface:
+
+```go
+c, err := client.NewClient()            // dial the local router, open a port
+defer c.Close()
+err = c.Connect("127.0.0.1.1.1", 25000) // bind the target device
+v, err := c.Read("MAIN.byByte")         // typed read  (native Go value)
+err = c.Write("MAIN.byByte", 0xA5)      // typed write (encoded by the symbol type)
+```
+
+- `ReadTyped`/`WriteValue` became `Read`/`Write`; the sketch's raw
+  group/offset methods became `ReadGroup`/`WriteGroup`.
+- Device operations fail with `ErrNotConnected` until `Connect` has bound a
+  target; `Connect` after `Close` returns `ErrClosed`.
+- Re-`Connect` switches targets and drops everything bound to the old one —
+  the symbol/handle caches and all live notifications (cached handles would
+  silently address the new device's table otherwise).
 
 ## Device notifications (phase 2)
 
-Implemented in `notify.go`: `Notifications(dst, name, transMode, cycleTime)
+Implemented in `notify.go`: `Notifications(name, transMode, cycleTime)
 (uint32, <-chan ads.Sample, error)` registers a symbol watch (CmdAddDevNote
 0x06), the server pushes samples (CmdDevNote 0x08) that the readLoop routes
 by cmdId before response handling and `dispatchPush` demultiplexes to the
 per-notification channel by the sample's hNotify, and
-`DelNotification(dst, handle) error` cancels (CmdDelDevNote 0x07).
+`DelNotification(handle) error` cancels (CmdDelDevNote 0x07).
 `ads.Sample` carries the push timestamp, the notification handle and the raw
 value bytes. Verified end to end (ONCHA via writes, SERVERCYCLE ticking,
 error propagation, close/del channel teardown) under `-race`.

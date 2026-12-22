@@ -13,7 +13,11 @@ type State struct {
 
 // GetState reads the target device's state (CmdReadState, empty payload;
 // the response is exactly 8 bytes {result, adsState, devState}).
-func (c *Client) GetState(dst ads.Addr) (State, error) {
+func (c *Client) GetState() (State, error) {
+	dst, err := c.target()
+	if err != nil {
+		return State{}, err
+	}
 	_, respPayload, err := c.request(dst, ads.CmdReadState, ads.ReadStateRequest{}.Encode())
 	if err != nil {
 		return State{}, err
@@ -31,7 +35,11 @@ func (c *Client) GetState(dst ads.Addr) (State, error) {
 // SetState requests a new device state (CmdWriteControl). The payload is
 // the 8-byte write-control header {adsState, devState, dataLen=0} plus no
 // data; any state value below 20 is accepted by a conforming server.
-func (c *Client) SetState(dst ads.Addr, adsState, devState uint16) error {
+func (c *Client) SetState(adsState, devState uint16) error {
+	dst, err := c.target()
+	if err != nil {
+		return err
+	}
 	req := ads.WriteControlRequest{AdsState: adsState, DevState: devState}
 	_, respPayload, err := c.request(dst, ads.CmdWriteControl, req.Encode())
 	if err != nil {

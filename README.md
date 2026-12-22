@@ -14,7 +14,7 @@ Module: `github.com/PeterZerlauth/TwinCAT` (Go 1.27+).
 | `ads/`          | Wire protocol: frames, headers, NetId/Addr, commands, symbol entries, errors |
 | `router/`       | AMS router (TCP :48898): connections, client-port allocation, server registration, JSON-configured remote routes |
 | `server/`       | ADS server: symbol table, request handlers, device notifications, `Start`/`Stop` lifecycle facade |
-| `client/`       | Synchronous blocking client: dial, port handling, read/write/state/device-info/symbol APIs |
+| `client/`       | Synchronous blocking client: dial, port handling, target binding (`Connect`), read/write/state/device-info/symbol/notification APIs |
 | `cmd/adsrouter` | Router binary (`-config config.json`)                                  |
 | `cmd/adsserver` | Demo server binary (`-port`, `-name`; sample symbol table)             |
 | `cmd/adsclient` | CLI client (`-port`; subcommands `read write info list state setstate deviceinfo`) |
@@ -73,16 +73,20 @@ if err != nil {
 }
 defer c.Close()
 
-dst := ads.Addr{NetId: c.LocalAddr().NetId, Port: 26000}
+// The client is target-bound: Connect names the device every operation
+// addresses (the router's NetId + the device's AMS port).
+err = c.Connect("192.168.1.20.1.1", 26000)
 
-v, err := c.ReadTyped(dst, "MAIN.rReal")   // any: float32, int16, ...
-err = c.WriteValue(dst, "MAIN.iInt", int16(-7))
+v, err := c.Read("MAIN.rReal")      // any: float32, int16, ...
+err = c.Write("MAIN.iInt", int16(-7))
 ```
 
 Other entry points: `client.Dial` / `DialTimeout` (remote router or custom
-timeout), `Read`/`ReadByHandle`/`ReadByName`, `Write`/`WriteByHandle`/
-`WriteByName`, `GetState`/`SetState`, `ReadDeviceInfo`, `GetHandle`/
-`ReleaseHandle`/`ListSymbols`/`SymbolInfo`.
+timeout), the raw group/offset and name/handle variants (`ReadGroup`,
+`ReadByHandle`, `ReadByName`, `WriteGroup`, `WriteByHandle`,
+`WriteByName`), `GetState`/`SetState`, `ReadDeviceInfo`, `GetHandle`/
+`ReleaseHandle`/`ListSymbols`/`SymbolInfo`, and device notifications
+(`Notifications`/`DelNotification`).
 
 ## Server features
 

@@ -21,7 +21,7 @@ const symbolInfoReadSize = 1 << 16
 // map); a failed lookup invalidates any cached entry for the name, since a
 // stale handle is the usual cause. Handles are port-scoped: they are
 // dropped when the port closes.
-func (c *Client) GetHandle(dst ads.Addr, name string) (uint32, error) {
+func (c *Client) GetHandle(name string) (uint32, error) {
 	if name == "" {
 		return 0, fmt.Errorf("client: empty symbol name")
 	}
@@ -33,6 +33,10 @@ func (c *Client) GetHandle(dst ads.Addr, name string) (uint32, error) {
 		return h, nil
 	}
 
+	dst, err := c.target()
+	if err != nil {
+		return 0, err
+	}
 	req := ads.ReadRequest{IGroup: ads.IGrpSymHndByName, Size: 4}
 	payload := append(req.Encode(), []byte(name)...)
 	_, respPayload, err := c.request(dst, ads.CmdRead, payload)
@@ -61,7 +65,11 @@ func (c *Client) GetHandle(dst ads.Addr, name string) (uint32, error) {
 // IGrpSymReleaseHnd; the handle travels in the write data at offset 0) and
 // drops every cache entry for it. Releasing an unknown handle returns the
 // server's error; the caches are invalidated either way.
-func (c *Client) ReleaseHandle(dst ads.Addr, handle uint32) error {
+func (c *Client) ReleaseHandle(handle uint32) error {
+	dst, err := c.target()
+	if err != nil {
+		return err
+	}
 	data := make([]byte, 4)
 	binary.LittleEndian.PutUint32(data, handle)
 	req := ads.WriteRequest{IGroup: ads.IGrpSymReleaseHnd, IOffset: 0, Size: 4, Data: data}
@@ -86,12 +94,16 @@ func (c *Client) ReleaseHandle(dst ads.Addr, handle uint32) error {
 // ListSymbols returns the server's whole symbol table (index groups 0xF00C
 // then 0xF00B): first the upload info {count, blobSize}, then the blob,
 // which is walked into ads.SymbolEntry values. Every entry is cached
-// (name→handle, handle→name, handle→info), so later ReadTyped/WriteValue
-// calls need no extra round-trips.
+// (name→handle, handle→name, handle→info), so later Read/Write calls need
+// no extra round-trips.
 //
 // count and blobSize are snapshots: the table may change between the two
 // reads, so the entry list — not count — is authoritative.
-func (c *Client) ListSymbols(dst ads.Addr) ([]ads.SymbolEntry, error) {
+func (c *Client) ListSymbols() ([]ads.SymbolEntry, error) {
+	dst, err := c.target()
+	if err != nil {
+		return nil, err
+	}
 	// Step 1: how big is the blob?
 	infoReq := ads.ReadRequest{IGroup: ads.IGrpSymUploadInfo, Size: 8}
 	_, infoPayload, err := c.request(dst, ads.CmdRead, infoReq.Encode())
@@ -147,8 +159,12 @@ func (c *Client) ListSymbols(dst ads.Addr) ([]ads.SymbolEntry, error) {
 // IGrpSymInfoByNameEx): resolve the handle, then READ the entry blob and
 // parse the single ads.SymbolEntry from it. The entry is cached under the
 // handle for typed reads/writes.
-func (c *Client) SymbolInfo(dst ads.Addr, name string) (ads.SymbolEntry, error) {
-	handle, err := c.GetHandle(dst, name)
+func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error) {
+	dst, err := c.target()
+	if err != nil {
+		return ads.SymbolEntry{}, err
+	}
+	handle, err := c.GetHandle(name)
 	if err != nil {
 		return ads.SymbolEntry{}, err
 	}
@@ -185,10 +201,10 @@ func (c *Client) SymbolInfo(dst ads.Addr, name string) (ads.SymbolEntry, error) 
 }
 
 // symInfoFor returns the symbol info for name, fetching it via SymbolInfo
-// when not cached. ReadTyped/WriteValue use it to learn the dataType and
-// size without a round-trip per access.
-func (c *Client) symInfoFor(dst ads.Addr, name string) (ads.SymbolEntry, error) {
-	handle, err := c.GetHandle(dst, name)
+// when not cached. Read/Write use it to learn the dataType and size
+// without a round-trip per access.
+func (c *Client) symInfoFor(name string) (ads.SymbolEntry, error) {
+	handle, err := c.GetHandle(name)
 	if err != nil {
 		return ads.SymbolEntry{}, err
 	}
@@ -198,7 +214,7 @@ func (c *Client) symInfoFor(dst ads.Addr, name string) (ads.SymbolEntry, error) 
 	if ok {
 		return *e, nil
 	}
-	return c.SymbolInfo(dst, name)
+	return c.SymbolInfo(name)
 }
 
 // cachePut records a name→handle resolution and its reverse.

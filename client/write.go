@@ -6,10 +6,30 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// Write writes data to an arbitrary index group (CmdWrite): the 12-byte
-// request header {group, offset, len(data)} followed by the data. A
-// nonzero response Result is returned as an *ads.Error.
-func (c *Client) Write(dst ads.Addr, group, offset uint32, data []byte) error {
+// Write encodes v with the symbol's data type (from the cache or one
+// SymbolInfo round-trip) and writes the whole value by handle. The encoded
+// size always matches the type, satisfying the server's exact-size rule.
+// It is the typed counterpart of the C++ AdsVariable<T>::operator=.
+func (c *Client) Write(name string, v any) error {
+	entry, err := c.symInfoFor(name)
+	if err != nil {
+		return err
+	}
+	data, err := ads.EncodeValue(entry.DataType, v)
+	if err != nil {
+		return err
+	}
+	return c.WriteByHandle(entry.IOffset, data)
+}
+
+// WriteGroup writes data to an arbitrary index group (CmdWrite): the
+// 12-byte request header {group, offset, len(data)} followed by the data.
+// A nonzero response Result is returned as an *ads.Error.
+func (c *Client) WriteGroup(group, offset uint32, data []byte) error {
+	dst, err := c.target()
+	if err != nil {
+		return err
+	}
 	req := ads.WriteRequest{IGroup: group, IOffset: offset, Size: uint32(len(data)), Data: data}
 	_, respPayload, err := c.request(dst, ads.CmdWrite, req.Encode())
 	if err != nil {
@@ -26,7 +46,7 @@ func (c *Client) Write(dst ads.Addr, group, offset uint32, data []byte) error {
 		if group == ads.IGrpSymValByHnd && wr.Result == uint32(ads.ErrSymbolNotFound.Code) {
 			c.invalidateHandle(offset)
 		}
-		return ads.Check(wr.Result, "client.Write")
+		return ads.Check(wr.Result, "client.WriteGroup")
 	}
 	return nil
 }
@@ -35,32 +55,17 @@ func (c *Client) Write(dst ads.Addr, group, offset uint32, data []byte) error {
 // IGrpSymValByHnd). The server requires the data size to match the symbol's
 // size exactly and refuses read-only symbols; a missing handle invalidates
 // its cache entries.
-func (c *Client) WriteByHandle(dst ads.Addr, handle uint32, data []byte) error {
-	return c.Write(dst, ads.IGrpSymValByHnd, handle, data)
+func (c *Client) WriteByHandle(handle uint32, data []byte) error {
+	return c.WriteGroup(ads.IGrpSymValByHnd, handle, data)
 }
 
 // WriteByName writes data to the value behind name. The server rejects
 // direct writes by name (0xF004), so — like AdsLib — the name is first
 // resolved to a handle and the write goes by handle.
-func (c *Client) WriteByName(dst ads.Addr, name string, data []byte) error {
-	handle, err := c.GetHandle(dst, name)
+func (c *Client) WriteByName(name string, data []byte) error {
+	handle, err := c.GetHandle(name)
 	if err != nil {
 		return err
 	}
-	return c.WriteByHandle(dst, handle, data)
-}
-
-// WriteValue encodes v with the symbol's data type (from the cache or one
-// SymbolInfo round-trip) and writes the whole value by handle. The encoded
-// size always matches the type, satisfying the server's exact-size rule.
-func (c *Client) WriteValue(dst ads.Addr, name string, v any) error {
-	entry, err := c.symInfoFor(dst, name)
-	if err != nil {
-		return err
-	}
-	data, err := ads.EncodeValue(entry.DataType, v)
-	if err != nil {
-		return err
-	}
-	return c.WriteByHandle(dst, entry.IOffset, data)
+	return c.WriteByHandle(handle, data)
 }

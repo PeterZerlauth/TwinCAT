@@ -144,13 +144,15 @@ func TestServeLifecycle(t *testing.T) {
 		t.Fatalf("client Dial: %v", err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
+	if err := c.Connect("192.168.100.10.1.1", port); err != nil {
+		t.Fatalf("client Connect: %v", err)
+	}
 
 	// The registration exchange is async: poll until the sample table is
 	// readable through the router.
-	dst := ads.Addr{NetId: netID, Port: port}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		v, rerr := c.ReadTyped(dst, "MAIN.byByte")
+		v, rerr := c.Read("MAIN.byByte")
 		if rerr == nil && v == uint8(42) {
 			break
 		}

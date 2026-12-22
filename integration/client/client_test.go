@@ -83,7 +83,9 @@ func startGoServer(t *testing.T, r *router.Router) *server.Server {
 	return s
 }
 
-// newTestClient dials the router through client.Dial and registers cleanup.
+// newTestClient dials the router through client.Dial, connects to the Go
+// server (the fixed netId:port every test addresses it at), and registers
+// cleanup.
 func newTestClient(t *testing.T, r *router.Router) *client.Client {
 	t.Helper()
 
@@ -92,17 +94,10 @@ func newTestClient(t *testing.T, r *router.Router) *client.Client {
 		t.Fatalf("client dial: %v", err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
-	return c
-}
-
-// serverAddr is the AMS address the tests address the Go server at.
-func serverAddr(t *testing.T) ads.Addr {
-	t.Helper()
-	netID, err := ads.ParseNetId(routerNetIDStr)
-	if err != nil {
-		t.Fatalf("parse router netid: %v", err)
+	if err := c.Connect(routerNetIDStr, serverPort); err != nil {
+		t.Fatalf("client connect: %v", err)
 	}
-	return ads.Addr{NetId: netID, Port: serverPort}
+	return c
 }
 
 func TestClientRoundTrip(t *testing.T) {
@@ -114,7 +109,6 @@ func TestClientRoundTrip(t *testing.T) {
 	startGoServer(t, r)
 
 	c := newTestClient(t, r)
-	dst := serverAddr(t)
 
 	// The client's own address: router NetId + router-allocated pool port.
 	addr := c.LocalAddr()
@@ -126,14 +120,14 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	// Device info and state.
-	info, err := c.ReadDeviceInfo(dst)
+	info, err := c.ReadDeviceInfo()
 	if err != nil {
 		t.Fatalf("ReadDeviceInfo: %v", err)
 	}
 	if info.Name != serverName {
 		t.Errorf("device name = %q, want %q", info.Name, serverName)
 	}
-	st, err := c.GetState(dst)
+	st, err := c.GetState()
 	if err != nil {
 		t.Fatalf("GetState: %v", err)
 	}
@@ -145,14 +139,14 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	// Handle resolution + raw read by handle.
-	handle, err := c.GetHandle(dst, "MAIN.nCounter")
+	handle, err := c.GetHandle("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("GetHandle: %v", err)
 	}
 	if handle != 1 {
 		t.Errorf("handle = %d, want 1 (insertion order)", handle)
 	}
-	data, err := c.ReadByHandle(dst, handle, 4)
+	data, err := c.ReadByHandle(handle, 4)
 	if err != nil {
 		t.Fatalf("ReadByHandle: %v", err)
 	}
@@ -161,7 +155,7 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	// Read by name.
-	data, err = c.ReadByName(dst, "MAIN.byFlag", 1)
+	data, err = c.ReadByName("MAIN.byFlag", 1)
 	if err != nil {
 		t.Fatalf("ReadByName: %v", err)
 	}
@@ -170,31 +164,31 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	// Typed read (info fetched on first use, value decoded by data type).
-	v, err := c.ReadTyped(dst, "MAIN.nCounter")
+	v, err := c.Read("MAIN.nCounter")
 	if err != nil {
-		t.Fatalf("ReadTyped: %v", err)
+		t.Fatalf("Read: %v", err)
 	}
 	if n, ok := v.(int32); !ok || n != 42 {
-		t.Errorf("ReadTyped = %#v, want int32(42)", v)
+		t.Errorf("Read = %#v, want int32(42)", v)
 	}
 
 	// Write by value (encode + write by handle), then read it back.
-	if err := c.WriteValue(dst, "MAIN.nCounter", int32(7)); err != nil {
-		t.Fatalf("WriteValue: %v", err)
+	if err := c.Write("MAIN.nCounter", int32(7)); err != nil {
+		t.Fatalf("Write: %v", err)
 	}
-	v, err = c.ReadTyped(dst, "MAIN.nCounter")
+	v, err = c.Read("MAIN.nCounter")
 	if err != nil {
-		t.Fatalf("ReadTyped after write: %v", err)
+		t.Fatalf("Read after write: %v", err)
 	}
 	if n, ok := v.(int32); !ok || n != 7 {
-		t.Errorf("ReadTyped after write = %#v, want int32(7)", v)
+		t.Errorf("Read after write = %#v, want int32(7)", v)
 	}
 
 	// Write by name resolves name -> handle under the hood.
-	if err := c.WriteByName(dst, "MAIN.byFlag", []byte{0}); err != nil {
+	if err := c.WriteByName("MAIN.byFlag", []byte{0}); err != nil {
 		t.Fatalf("WriteByName: %v", err)
 	}
-	data, err = c.ReadByName(dst, "MAIN.byFlag", 1)
+	data, err = c.ReadByName("MAIN.byFlag", 1)
 	if err != nil {
 		t.Fatalf("ReadByName after write: %v", err)
 	}
@@ -203,14 +197,14 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	// Symbol listing and single-symbol info.
-	entries, err := c.ListSymbols(dst)
+	entries, err := c.ListSymbols()
 	if err != nil {
 		t.Fatalf("ListSymbols: %v", err)
 	}
 	if len(entries) != 3 {
 		t.Errorf("ListSymbols returned %d entries, want 3", len(entries))
 	}
-	entry, err := c.SymbolInfo(dst, "MAIN.roConst")
+	entry, err := c.SymbolInfo("MAIN.roConst")
 	if err != nil {
 		t.Fatalf("SymbolInfo: %v", err)
 	}
@@ -219,15 +213,15 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	// Release the handle; the server frees it and the cache forgets it.
-	if err := c.ReleaseHandle(dst, handle); err != nil {
+	if err := c.ReleaseHandle(handle); err != nil {
 		t.Fatalf("ReleaseHandle: %v", err)
 	}
 
 	// State change round-trips.
-	if err := c.SetState(dst, ads.StateRun, 0); err != nil {
+	if err := c.SetState(ads.StateRun, 0); err != nil {
 		t.Fatalf("SetState: %v", err)
 	}
-	st, err = c.GetState(dst)
+	st, err = c.GetState()
 	if err != nil {
 		t.Fatalf("GetState after SetState: %v", err)
 	}
@@ -235,7 +229,7 @@ func TestClientRoundTrip(t *testing.T) {
 		t.Errorf("state after SetState = %+v, want AdsState %d", st, ads.StateRun)
 	}
 	// Leave the server in its initial state for any later checks.
-	if err := c.SetState(dst, ads.StateConfig, 0); err != nil {
+	if err := c.SetState(ads.StateConfig, 0); err != nil {
 		t.Fatalf("restore state: %v", err)
 	}
 }
@@ -249,24 +243,26 @@ func TestClientErrorPropagation(t *testing.T) {
 	startGoServer(t, r)
 
 	c := newTestClient(t, r)
-	dst := serverAddr(t)
 
 	// Unknown symbol -> server error in the payload Result.
-	if _, err := c.GetHandle(dst, "MAIN.nope"); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if _, err := c.GetHandle("MAIN.nope"); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("GetHandle unknown: err = %v, want ErrSymbolNotFound", err)
 	}
-	if _, err := c.ReadByName(dst, "MAIN.nope", 4); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if _, err := c.ReadByName("MAIN.nope", 4); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("ReadByName unknown: err = %v, want ErrSymbolNotFound", err)
 	}
 
 	// Write to a read-only symbol -> ErrAccessDenied.
-	if err := c.WriteByName(dst, "MAIN.roConst", []byte{0, 0}); !errors.Is(err, ads.ErrAccessDenied) {
+	if err := c.WriteByName("MAIN.roConst", []byte{0, 0}); !errors.Is(err, ads.ErrAccessDenied) {
 		t.Errorf("WriteByName read-only: err = %v, want ErrAccessDenied", err)
 	}
 
 	// Unregistered target port -> router error in the header ErrorCode.
-	bad := ads.Addr{NetId: netID, Port: 9999}
-	if _, err := c.ReadByHandle(bad, 1, 4); !errors.Is(err, ads.ErrPortNotRegistered) {
+	// Re-Connecting to the dead port retargets the client for this check.
+	if err := c.Connect(routerNetIDStr, 9999); err != nil {
+		t.Fatalf("Connect to unregistered port: %v", err)
+	}
+	if _, err := c.ReadByHandle(1, 4); !errors.Is(err, ads.ErrPortNotRegistered) {
 		t.Errorf("read unregistered port: err = %v, want ErrPortNotRegistered", err)
 	}
 }
@@ -280,7 +276,6 @@ func TestClientPortReopen(t *testing.T) {
 	startGoServer(t, r)
 
 	c := newTestClient(t, r)
-	dst := serverAddr(t)
 
 	first := c.LocalAddr().Port
 
@@ -299,7 +294,7 @@ func TestClientPortReopen(t *testing.T) {
 		t.Errorf("reopened port = %d (was %d), want a pool port", second, first)
 	}
 
-	data, err := c.ReadByName(dst, "MAIN.nCounter", 4)
+	data, err := c.ReadByName("MAIN.nCounter", 4)
 	if err != nil {
 		t.Fatalf("ReadByName after reopen: %v", err)
 	}
@@ -317,10 +312,9 @@ func TestClientNotificationsOnCha(t *testing.T) {
 	startGoServer(t, r)
 
 	c := newTestClient(t, r)
-	dst := serverAddr(t)
 
 	start := time.Now()
-	h, ch, err := c.Notifications(dst, "MAIN.nCounter", ads.TransServerOnCha, 0)
+	h, ch, err := c.Notifications("MAIN.nCounter", ads.TransServerOnCha, 0)
 	if err != nil {
 		t.Fatalf("Notifications: %v", err)
 	}
@@ -329,8 +323,8 @@ func TestClientNotificationsOnCha(t *testing.T) {
 	}
 
 	// A write that changes the value pushes one sample.
-	if err := c.WriteValue(dst, "MAIN.nCounter", int32(7)); err != nil {
-		t.Fatalf("WriteValue: %v", err)
+	if err := c.Write("MAIN.nCounter", int32(7)); err != nil {
+		t.Fatalf("Write: %v", err)
 	}
 	select {
 	case s := <-ch:
@@ -348,8 +342,8 @@ func TestClientNotificationsOnCha(t *testing.T) {
 	}
 
 	// Rewriting the same value changes nothing: no push.
-	if err := c.WriteValue(dst, "MAIN.nCounter", int32(7)); err != nil {
-		t.Fatalf("WriteValue same: %v", err)
+	if err := c.Write("MAIN.nCounter", int32(7)); err != nil {
+		t.Fatalf("Write same: %v", err)
 	}
 	select {
 	case s := <-ch:
@@ -358,8 +352,8 @@ func TestClientNotificationsOnCha(t *testing.T) {
 	}
 
 	// A different value pushes again.
-	if err := c.WriteValue(dst, "MAIN.nCounter", int32(8)); err != nil {
-		t.Fatalf("WriteValue 8: %v", err)
+	if err := c.Write("MAIN.nCounter", int32(8)); err != nil {
+		t.Fatalf("Write 8: %v", err)
 	}
 	select {
 	case s := <-ch:
@@ -373,7 +367,7 @@ func TestClientNotificationsOnCha(t *testing.T) {
 	// DEL: the channel closes (no samples are in flight — every push
 	// above was consumed, and the server pushes synchronously on the
 	// writer's goroutine).
-	if err := c.DelNotification(dst, h); err != nil {
+	if err := c.DelNotification(h); err != nil {
 		t.Fatalf("DelNotification: %v", err)
 	}
 	select {
@@ -395,9 +389,8 @@ func TestClientNotificationsCycle(t *testing.T) {
 	startGoServer(t, r)
 
 	c := newTestClient(t, r)
-	dst := serverAddr(t)
 
-	h, ch, err := c.Notifications(dst, "MAIN.byFlag", ads.TransServerCycle, 20*time.Millisecond)
+	h, ch, err := c.Notifications("MAIN.byFlag", ads.TransServerCycle, 20*time.Millisecond)
 	if err != nil {
 		t.Fatalf("Notifications: %v", err)
 	}
@@ -430,7 +423,7 @@ loop:
 	// closes. An in-flight tick push may race the DEL and is dropped by
 	// the client (the registry entry is already gone) — either way the
 	// drain ends at the close.
-	if err := c.DelNotification(dst, h); err != nil {
+	if err := c.DelNotification(h); err != nil {
 		t.Fatalf("DelNotification: %v", err)
 	}
 	closed := false
@@ -454,25 +447,24 @@ func TestClientNotificationsErrors(t *testing.T) {
 	startGoServer(t, r)
 
 	c := newTestClient(t, r)
-	dst := serverAddr(t)
 
 	// Unknown symbol: resolution fails before any ADD goes out.
-	if _, _, err := c.Notifications(dst, "MAIN.nope", ads.TransServerCycle, time.Millisecond); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if _, _, err := c.Notifications("MAIN.nope", ads.TransServerCycle, time.Millisecond); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("Notifications unknown symbol: err = %v, want ErrSymbolNotFound", err)
 	}
 
 	// Cycle time below the server's 1ms floor.
-	if _, _, err := c.Notifications(dst, "MAIN.nCounter", ads.TransServerCycle, 500*time.Microsecond); !errors.Is(err, ads.ErrDeviceInvalidParam) {
+	if _, _, err := c.Notifications("MAIN.nCounter", ads.TransServerCycle, 500*time.Microsecond); !errors.Is(err, ads.ErrDeviceInvalidParam) {
 		t.Errorf("Notifications fast cycle: err = %v, want ErrDeviceInvalidParam", err)
 	}
 
 	// Unsupported trans mode.
-	if _, _, err := c.Notifications(dst, "MAIN.nCounter", 99, 0); !errors.Is(err, ads.ErrTransModeNotSupported) {
+	if _, _, err := c.Notifications("MAIN.nCounter", 99, 0); !errors.Is(err, ads.ErrTransModeNotSupported) {
 		t.Errorf("Notifications bad trans mode: err = %v, want ErrTransModeNotSupported", err)
 	}
 
 	// Close closes every live sample channel.
-	_, ch, err := c.Notifications(dst, "MAIN.nCounter", ads.TransServerOnCha, 0)
+	_, ch, err := c.Notifications("MAIN.nCounter", ads.TransServerOnCha, 0)
 	if err != nil {
 		t.Fatalf("Notifications: %v", err)
 	}
@@ -498,7 +490,6 @@ func TestClientConcurrentRequests(t *testing.T) {
 	startGoServer(t, r)
 
 	c := newTestClient(t, r)
-	dst := serverAddr(t)
 
 	// The client serializes requests internally (one outstanding per
 	// client); hammering it from many goroutines must still round-trip
@@ -509,7 +500,7 @@ func TestClientConcurrentRequests(t *testing.T) {
 	for i := 0; i < goroutines; i++ {
 		go func() {
 			for j := 0; j < iterations; j++ {
-				v, err := c.ReadTyped(dst, "MAIN.nCounter")
+				v, err := c.Read("MAIN.nCounter")
 				if err != nil {
 					errCh <- err
 					return

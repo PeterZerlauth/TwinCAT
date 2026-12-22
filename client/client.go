@@ -1,21 +1,34 @@
 // Package client implements a synchronous ADS client (roadmap C1–C7): it
 // dials a router, opens a local AMS port through the router's private
-// control plane, and issues blocking READ / WRITE / READ_STATE /
-// WRITE_CONTROL / READ_DEVICE_INFO requests against a remote server port.
-// It also carries device notifications (roadmap phase 2, notify.go):
-// Notifications registers a symbol watch, the server pushes samples that
-// the readLoop routes to per-notification channels, and DelNotification
-// cancels.
+// control plane, and issues blocking requests against one target device
+// bound with Connect. It also carries device notifications (roadmap phase
+// 2, notify.go): Notifications registers a symbol watch, the server pushes
+// samples that the readLoop routes to per-notification channels, and
+// DelNotification cancels.
+//
+// The client is target-bound (2026-12-22 redesign): Connect names the
+// device every operation addresses, so no method takes an address
+// parameter. The primary surface is typed and name-based —
+//
+//	c, err := client.NewClient()      // dial the local router, open a port
+//	defer c.Close()
+//	err = c.Connect("127.0.0.1.1.1", 25000) // bind the target device
+//	v, err := c.Read("MAIN.byByte")   // typed read  (native Go value)
+//	err = c.Write("MAIN.byByte", 0xA5) // typed write (encoded by the symbol type)
+//
+// — with the raw group/offset, by-name and by-handle variants plus handle
+// management kept as clearly separated advanced operations (read.go,
+// write.go, symbol.go).
 //
 // Concurrency model (roadmap C1): one outstanding request per client. Every
 // public method serializes on reqMu, so a request is written, its response
 // awaited, and only then is the next one sent. Smaller mutexes keep the
-// bookkeeping safe: stateMu guards port/netId/invokeId/closed briefly,
-// cacheMu the symbol caches, notifyMu the notification registry (notify.go),
-// and the readLoop goroutine owns the response channel. Close never blocks
-// behind an in-flight request — it marks the client closed, closes the
-// notification channels, and drops the connection; a blocked request wakes
-// on the closed channel.
+// bookkeeping safe: stateMu guards port/netId/target/connected/invokeId/
+// closed briefly, cacheMu the symbol caches, notifyMu the notification
+// registry (notify.go), and the readLoop goroutine owns the response
+// channel. Close never blocks behind an in-flight request — it marks the
+// client closed, closes the notification channels, and drops the
+// connection; a blocked request wakes on the closed channel.
 //
 // Response matching follows the C++ reference (AmsConnection.cpp): a
 // response whose InvokeId does not match the waiter's is a stale frame —
@@ -46,6 +59,12 @@ const DefaultTimeout = 5 * time.Second
 // ErrClosed is returned by every operation once Close has been called.
 var ErrClosed = errors.New("client: closed")
 
+// ErrNotConnected is returned by every device operation (read, write,
+// state, notifications, …) until Connect has bound a target device. The
+// router-local operations (OpenPort, ClosePort, LocalAddr) work without
+// Connect.
+var ErrNotConnected = errors.New("client: not connected")
+
 // Client is a synchronous ADS client connected to one router.
 //
 // The zero value is not usable; create one with Dial.
@@ -57,10 +76,12 @@ type Client struct {
 	reqMu sync.Mutex
 
 	// stateMu guards the fields below; held only for brief reads/writes.
-	stateMu sync.Mutex
-	port    uint16 // local AMS port (0 = no port open)
-	netId   ads.NetId
-	closed  bool
+	stateMu    sync.Mutex
+	port       uint16 // local AMS port (0 = no port open)
+	netId      ads.NetId
+	targetAddr ads.Addr // device bound via Connect (zero until then)
+	connected  bool     // Connect has been called successfully
+	closed     bool
 
 	// invokeId is monotonic and skips 0 (like the C++ GetInvokeId).
 	invokeId uint32
@@ -157,6 +178,59 @@ func newClient(conn net.Conn, timeout time.Duration) *Client {
 	}
 	go c.readLoop()
 	return c
+}
+
+// Connect binds the client to one target device: every device operation
+// (Read, Write, GetState, SetState, ReadDeviceInfo, symbol and
+// notification calls) addresses the device at netId:port from then on.
+// netId is the dotted-quad AMS NetId ("127.0.0.1.1.1"), port the device's
+// AMS port (851 for a TwinCAT 3 PLC runtime, 801 for TwinCAT 2, 25000+
+// for a custom server).
+//
+// Connect may be called again to switch targets; the symbol caches and
+// live notifications belong to the old target and are dropped (cached
+// handles would otherwise silently address the new device's table). The
+// router-local operations (OpenPort, ClosePort, LocalAddr) need no Connect.
+//
+// Typical use:
+//
+//	c, err := client.NewClient() // dial the local router, open a port
+//	if err != nil { ... }
+//	defer c.Close()
+//	if err := c.Connect("127.0.0.1.1.1", 25000); err != nil { ... }
+//	v, err := c.Read("MAIN.byByte")
+func (c *Client) Connect(netId string, port uint16) error {
+	nid, err := ads.ParseNetId(netId)
+	if err != nil {
+		return fmt.Errorf("client: Connect: %w", err)
+	}
+	c.stateMu.Lock()
+	if c.closed {
+		c.stateMu.Unlock()
+		return ErrClosed
+	}
+	c.targetAddr = ads.Addr{NetId: nid, Port: port}
+	c.connected = true
+	c.stateMu.Unlock()
+	// Everything cached or registered belongs to the old target.
+	c.clearCaches()
+	c.closeNotifications()
+	return nil
+}
+
+// target returns the device bound via Connect. It fails with ErrClosed
+// once Close has been called and with ErrNotConnected until Connect has
+// bound a target.
+func (c *Client) target() (ads.Addr, error) {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	if c.closed {
+		return ads.Addr{}, ErrClosed
+	}
+	if !c.connected {
+		return ads.Addr{}, ErrNotConnected
+	}
+	return c.targetAddr, nil
 }
 
 // LocalAddr returns the client's AMS address as seen by remote servers:

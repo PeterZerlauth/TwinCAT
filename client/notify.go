@@ -61,14 +61,16 @@ const notifyChanBuf = 64
 // the ADD itself is a single round-trip; the size always comes from the
 // symbol info because the server rejects an ADD whose declared sample size
 // is smaller than the symbol (ErrInvalidWatchSize).
-//
-// dst is the server's AMS address, like every other operation here.
-func (c *Client) Notifications(dst ads.Addr, name string, transMode uint32, cycleTime time.Duration) (uint32, <-chan ads.Sample, error) {
+func (c *Client) Notifications(name string, transMode uint32, cycleTime time.Duration) (uint32, <-chan ads.Sample, error) {
 	if cycleTime < 0 {
 		return 0, nil, fmt.Errorf("client: negative cycle time %s", cycleTime)
 	}
+	dst, err := c.target()
+	if err != nil {
+		return 0, nil, err
+	}
 
-	info, err := c.SymbolInfo(dst, name)
+	info, err := c.SymbolInfo(name)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -125,7 +127,11 @@ func (c *Client) Notifications(dst ads.Addr, name string, transMode uint32, cycl
 // answers ErrNotifyHandleInvalid — the channel is closed there too, because
 // the server has no such notification either. A transport error or timeout
 // leaves the registration intact, so the caller can retry or Close.
-func (c *Client) DelNotification(dst ads.Addr, handle uint32) error {
+func (c *Client) DelNotification(handle uint32) error {
+	dst, err := c.target()
+	if err != nil {
+		return err
+	}
 	_, respPayload, err := c.request(dst, ads.CmdDelDevNote, ads.DelDevNoteRequest{Handle: handle}.Encode())
 	if err != nil {
 		return err

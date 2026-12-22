@@ -16,7 +16,11 @@ type DeviceInfo struct {
 
 // ReadDeviceInfo queries the target device's identity (CmdReadDeviceInfo,
 // empty payload).
-func (c *Client) ReadDeviceInfo(dst ads.Addr) (DeviceInfo, error) {
+func (c *Client) ReadDeviceInfo() (DeviceInfo, error) {
+	dst, err := c.target()
+	if err != nil {
+		return DeviceInfo{}, err
+	}
 	_, respPayload, err := c.request(dst, ads.CmdReadDeviceInfo, ads.ReadDeviceInfoRequest{}.Encode())
 	if err != nil {
 		return DeviceInfo{}, err
