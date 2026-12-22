@@ -1,0 +1,171 @@
+package ads
+
+import (
+	"bytes"
+	"testing"
+)
+
+func TestRpcEncodeParamFixedTypes(t *testing.T) {
+	cases := []struct {
+		dt   uint32
+		v    any
+		want []byte
+	}{
+		{DTBool, true, []byte{1}},
+		{DTSInt, -2, []byte{0xFE}},
+		{DTWord, 0x0201, []byte{0x01, 0x02}},
+		{DTDInt, 42, []byte{42, 0, 0, 0}},
+		{DTLInt, int64(1 << 40), []byte{0, 0, 0, 0, 0, 1, 0, 0}},
+		{DTReal, float32(1.5), []byte{0x00, 0x00, 0xC0, 0x3F}},
+	}
+	for _, c := range cases {
+		got, err := RpcEncodeParam(c.dt, 0, c.v)
+		if err != nil {
+			t.Errorf("RpcEncodeParam(0x%X, %v): %v", c.dt, c.v, err)
+			continue
+		}
+		if !bytes.Equal(got, c.want) {
+			t.Errorf("RpcEncodeParam(0x%X, %v) = %x, want %x", c.dt, c.v, got, c.want)
+		}
+	}
+}
+
+func TestRpcEncodeParamStrings(t *testing.T) {
+	got, err := RpcEncodeParam(DTString, 8, "hi")
+	if err != nil {
+		t.Fatalf("RpcEncodeParam STRING: %v", err)
+	}
+	want := []byte{'h', 'i', 0, 0, 0, 0, 0, 0}
+	if !bytes.Equal(got, want) {
+		t.Errorf("STRING encoded = %x, want %x", got, want)
+	}
+
+	got, err = RpcEncodeParam(DTWString, 8, "hi")
+	if err != nil {
+		t.Fatalf("RpcEncodeParam WSTRING: %v", err)
+	}
+	want = []byte{'h', 0, 'i', 0, 0, 0, 0, 0}
+	if !bytes.Equal(got, want) {
+		t.Errorf("WSTRING encoded = %x, want %x", got, want)
+	}
+
+	// Text that does not fit the declared buffer is an error.
+	if _, err := RpcEncodeParam(DTString, 3, "toolong"); err == nil {
+		t.Errorf("RpcEncodeParam STRING overflow: want error")
+	}
+	// Wrong Go types are rejected.
+	if _, err := RpcEncodeParam(DTString, 8, 42); err == nil {
+		t.Errorf("RpcEncodeParam STRING(int): want error")
+	}
+	if _, err := RpcEncodeParam(DTWString, 8, []byte("x")); err == nil {
+		t.Errorf("RpcEncodeParam WSTRING([]byte): want error")
+	}
+	// VOID has no encoding.
+	if _, err := RpcEncodeParam(DTVoid, 0, nil); err == nil {
+		t.Errorf("RpcEncodeParam VOID: want error")
+	}
+	// Unknown types are rejected by the underlying EncodeValue.
+	if _, err := RpcEncodeParam(0x77, 0, 1); err == nil {
+		t.Errorf("RpcEncodeParam(0x77): want error")
+	}
+}
+
+func TestRpcEncodeParamBigType(t *testing.T) {
+	src := []byte{1, 2, 3, 4}
+	got, err := RpcEncodeParam(DTBigType, 4, src)
+	if err != nil {
+		t.Fatalf("RpcEncodeParam BIGTYPE: %v", err)
+	}
+	if !bytes.Equal(got, src) {
+		t.Errorf("BIGTYPE encoded = %x, want %x", got, src)
+	}
+	// The encoded image is a copy: mutating the source never changes it.
+	copy(src, []byte{9, 9, 9, 9})
+	if bytes.Equal(got, src) {
+		t.Errorf("BIGTYPE encoded shares memory with the source")
+	}
+	if _, err := RpcEncodeParam(DTBigType, 4, "not bytes"); err == nil {
+		t.Errorf("RpcEncodeParam BIGTYPE(string): want error")
+	}
+}
+
+func TestRpcDecodeParamRoundTrip(t *testing.T) {
+	cases := []struct {
+		dt   uint32
+		size int
+		v    any
+	}{
+		{DTBool, 0, true},
+		{DTSInt, 0, int8(-2)},
+		{DTWord, 0, uint16(0x0201)},
+		{DTDInt, 0, int32(42)},
+		{DTLInt, 0, int64(1 << 40)},
+		{DTReal, 0, float32(1.5)},
+		{DTLReal, 0, float64(2.5)},
+		{DTString, 8, "hi"},
+		{DTWString, 8, "hi"},
+	}
+	for _, c := range cases {
+		enc, err := RpcEncodeParam(c.dt, c.size, c.v)
+		if err != nil {
+			t.Errorf("encode 0x%X: %v", c.dt, err)
+			continue
+		}
+		dec, err := RpcDecodeParam(c.dt, enc)
+		if err != nil {
+			t.Errorf("decode 0x%X: %v", c.dt, err)
+			continue
+		}
+		// Strings round-trip exactly; the numeric types come back as their
+		// native Go type (see DecodeValue), so compare through the encoding
+		// again for those.
+		if s, ok := c.v.(string); ok {
+			if dec != s {
+				t.Errorf("0x%X round-trip = %v, want %q", c.dt, dec, s)
+			}
+			continue
+		}
+		re, err := RpcEncodeParam(c.dt, c.size, dec)
+		if err != nil {
+			t.Errorf("re-encode 0x%X: %v", c.dt, err)
+			continue
+		}
+		if !bytes.Equal(re, enc) {
+			t.Errorf("0x%X round-trip changed bytes: %x != %x", c.dt, re, enc)
+		}
+	}
+}
+
+func TestRpcDecodeParamBigType(t *testing.T) {
+	enc := []byte{1, 2, 3, 4}
+	dec, err := RpcDecodeParam(DTBigType, enc)
+	if err != nil {
+		t.Fatalf("RpcDecodeParam BIGTYPE: %v", err)
+	}
+	b, ok := dec.([]byte)
+	if !ok {
+		t.Fatalf("BIGTYPE decoded to %T, want []byte", dec)
+	}
+	if !bytes.Equal(b, []byte{1, 2, 3, 4}) {
+		t.Errorf("BIGTYPE decoded = %x", b)
+	}
+	// The decoded image is a fresh copy.
+	b[0] = 9
+	if enc[0] != 1 {
+		t.Errorf("BIGTYPE decode shares memory with the input")
+	}
+	if _, err := RpcDecodeParam(DTVoid, nil); err == nil {
+		t.Errorf("RpcDecodeParam VOID: want error")
+	}
+}
+
+func TestRpcDecodeParamStringTruncatesAtNUL(t *testing.T) {
+	// A buffer padded past the text decodes to the text only.
+	got, err := RpcDecodeParam(DTString, []byte{'h', 'i', 0, 'x', 0, 0})
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got != "hi" {
+		t.Errorf("decoded %q, want %q", got, "hi")
+	}
+}

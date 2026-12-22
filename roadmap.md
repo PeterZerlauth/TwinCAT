@@ -374,6 +374,23 @@ tests.
 ### Phase 3 — Advanced Features
 - RPC Method Invocation (`InvokeRpcMethod`) — symbol attributes & RPC handler
   (investigation: GO-PORT-ANALYSIS.md §16, server/roadmap.md Phase 3).
+  **Done 2026-12-23 (client + server + unit/e2e tests):** server-defined
+  wire convention — `IGrpRpcCall` (0xF00D, CmdReadWrite: NUL-terminated
+  symbol path + method name + length-prefixed encoded arguments in the
+  write data; length-prefixed return value + OUT parameters in the read
+  data) and `IGrpRpcMethodInfo` (0xF00E, CmdRead: the method's parameter
+  declarations `{retDataType, retSize, inCount, (dataType, size)…}` so the
+  client can encode arguments, mirrors browsing `IRpcMethod.Parameters`).
+  Shared codecs `ads.RpcEncodeParam`/`RpcDecodeParam` (fixed types via
+  EncodeValue, STRING/WSTRING via the PLC buffer codecs, BIGTYPE the raw
+  image). Server: `RegisterRpcMethod(RpcMethod{SymbolPath, MethodName, In,
+  Ret, Out, Invoke})` with declaration validation; the symbol the method
+  belongs to must exist in the table (a real runtime resolves the symbol
+  path first); `*ads.Error` from Invoke carries its code to the client.
+  Client: `InvokeRpcMethod(symbolPath, methodName, in...) (ret, out, err)`
+  with a cached 0xF00E declaration (invalidated on ErrSymbolNotFound,
+  cleared with the port caches). TCCOMIFACEPTR flag enforcement left as
+  future work (the registry is authoritative).
   **Extended scope (user, 2026-12-22), in this order:** RPC call support
   first, then complete string-type support, array support, and struct
   support — unit tests for all. Grounding: TwinCAT ADS .NET

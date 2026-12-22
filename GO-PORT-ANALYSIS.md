@@ -846,6 +846,22 @@ Based on the .NET API and TwinCAT specifications, RPC is not a simple memory rea
 Tests: `server/rpc_test.go` — mock RPC method, call via client, verify return
 value and output parameters.
 
+**Resolved 2026-12-23** (ads/rpc.go, server/rpc.go, client/rpc.go): the call
+rides CmdReadWrite on index group `0xF00D` (IGrpRpcCall — inside the `0xF`
+range after all, the only single-round-trip command that carries both
+arguments and results); a method-info query on `0xF00E`
+(IGrpRpcMethodInfo, CmdRead) returns the parameter declarations
+`{retDataType, retSize, inCount, (dataType, size)…}` so the client can encode
+arguments without a priori type knowledge (the counterpart of browsing
+`IRpcMethod.Parameters`). Wire: write data = NUL-terminated symbol path +
+method name + u32 argument count + per argument (u32 length, bytes); read
+data = u32 return length + return bytes + u32 OUT count + per OUT (u32
+length, bytes); values use the shared `ads.RpcEncodeParam`/`RpcDecodeParam`
+codec (fixed types via EncodeValue, STRING/WSTRING via the PLC buffer
+codecs, BIGTYPE the raw image). The execution flow matches the sketch
+(Find Symbol → Lookup Method → Execute → Return Result); the TCCOMIFACEPTR
+flag check is not enforced (the server's method registry is authoritative).
+
 ---
 
 ## 17. Porting Status & Gap Analysis (Finalized 2026-12-22)
@@ -868,8 +884,8 @@ This section summarizes the actual state of the Go port relative to the C++ refe
 - **Rich Data Types**: fixed-size numeric types (INT, DINT, REAL, etc.), BOOL, `STRING`/`WSTRING` (variable-size, NUL-padded wire format, 2026-12-22 commit 94615b4) and — since 2026-12-22 — `BIGTYPE` (structs/arrays/user-defined types: the value is a raw little-endian memory image of any length, moved as-is by READ/WRITE/READ_WRITE; wire parity verified with the C++ AdsLib harness) are all supported. Flattened `name.field` symbols work via per-field AddSymbol. No known gaps remain here.
 - **Write-by-Name**: `IGrpSymValByName` (0xF004) is served for reads and, since 2026-12-22, for writes too — the write data carries the NUL-terminated symbol name followed by the value bytes (a server-defined convention; the reference clients write via handles, and the typed Go client's `WriteByName` keeps that grounded flow). Roadmap item closed.
 - **Unused Groups**: Groups `0xF007` (INFOBYNAME), `0xF008` (VERSION), and `0xF00A` (DOWNLOAD) are unused by AdsLib, but the Go server serves them for full 0xF003–0xF00C parity (roadmap M5, 2026-12-22): 0xF007 answers `{DataType u32, Size u32}`, 0xF008 a single `u32` version (1), and 0xF00A registers symbols from an upload-format entry blob under CMD_WRITE.
-- **RPC**: symbol attributes & `InvokeRpcMethod` deferred to Phase 3 (§16, server/roadmap.md Phase 3).
+- **RPC**: symbol attributes & `InvokeRpcMethod` — **implemented 2026-12-23** as a server-defined convention (§16): `IGrpRpcCall` (0xF00D, CmdReadWrite — arguments in the write data, return value + OUT parameters in the read data) and `IGrpRpcMethodInfo` (0xF00E, CmdRead — parameter declarations for client-side argument encoding); server `RegisterRpcMethod` registry (the method's symbol must exist in the table) + client `InvokeRpcMethod` with a cached declaration. TCCOMIFACEPTR flag enforcement left as future work.
 - **Secure ADS**: TLS support is deferred.
 
 ### Final Conclusion
-The Go port is **functionally complete** with respect to the AdsLib client's requirements. All operations exercised by the C++ integration harness — including atomic ReadWrite, state transitions, and both notification modes — are fully supported and verified. Milestones 4–6 (client API validation, symbol parity 0xF003–0xF00C, CLI polish) and client-side device notifications are complete; RPC and Secure ADS (TLS) remain as Phase 3 work.
+The Go port is **functionally complete** with respect to the AdsLib client's requirements. All operations exercised by the C++ integration harness — including atomic ReadWrite, state transitions, and both notification modes — are fully supported and verified. Milestones 4–6 (client API validation, symbol parity 0xF003–0xF00C, CLI polish) and client-side device notifications are complete; RPC landed 2026-12-23 (§16), and Secure ADS (TLS) remains as held Phase 3 work.

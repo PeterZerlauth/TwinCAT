@@ -43,11 +43,22 @@ const (
 	IGrpSymDownload     uint32 = 0xF00A
 	IGrpSymUpload       uint32 = 0xF00B
 	IGrpSymUploadInfo   uint32 = 0xF00C
-	IGrpSumupRead       uint32 = 0xF080
-	IGrpSumupWrite      uint32 = 0xF081
-	IGrpSumupReadWrite  uint32 = 0xF082
-	IGrpSumupReadEx2    uint32 = 0xF084
-	IGrpDeviceData      uint32 = 0xF100
+	// Server-defined RPC index groups (2026-12-22): the vendored AdsLib
+	// has no RPC support, so the wire format is our documented convention
+	// (like the name-based write 0xF004). IGrpRpcCall rides CmdReadWrite —
+	// the input arguments travel in the write buffer and the return value
+	// plus OUT parameters in the read buffer, one round-trip, the shape of
+	// TwinCAT ADS .NET's InvokeRpcMethod. IGrpRpcMethodInfo rides CmdRead
+	// and answers a method's parameter declarations, so the client can
+	// encode its arguments (the counterpart of browsing IRpcMethod's
+	// parameters in VirtualTree mode).
+	IGrpRpcCall        uint32 = 0xF00D
+	IGrpRpcMethodInfo  uint32 = 0xF00E
+	IGrpSumupRead      uint32 = 0xF080
+	IGrpSumupWrite     uint32 = 0xF081
+	IGrpSumupReadWrite uint32 = 0xF082
+	IGrpSumupReadEx2   uint32 = 0xF084
+	IGrpDeviceData     uint32 = 0xF100
 )
 
 // Transmission modes for device notifications (AdsDef.h: ADSTRANSMODE).

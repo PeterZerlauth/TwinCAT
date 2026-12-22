@@ -100,11 +100,15 @@ type Client struct {
 	//                handle-keyed op reports ErrSymbolNotFound)
 	//   symInfo    — handle -> symbol info (dataType/size/flags, for typed
 	//                reads/writes; populated by SymbolInfo/ListSymbols)
+	//   rpcInfo    — (symbol path, method name) -> RPC method parameter
+	//                declarations (rpc.go; populated by the first
+	//                InvokeRpcMethod for a method)
 	// All are cleared when the port closes (handles are port-scoped).
 	cacheMu    sync.Mutex
 	handles    map[string]uint32
 	handleName map[uint32]string
 	symInfo    map[uint32]*ads.SymbolEntry
+	rpcInfo    map[rpcKey]*rpcMethodInfo
 
 	// Device-notification registry (roadmap phase 2, notify.go):
 	// hNotify → sample channel. notifyMu is a leaf mutex (see the
@@ -161,6 +165,7 @@ func newClientStruct(timeout time.Duration) *Client {
 		handles:    make(map[string]uint32),
 		handleName: make(map[uint32]string),
 		symInfo:    make(map[uint32]*ads.SymbolEntry),
+		rpcInfo:    make(map[rpcKey]*rpcMethodInfo),
 		notifies:   make(map[uint32]chan ads.Sample),
 	}
 }

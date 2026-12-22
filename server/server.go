@@ -83,6 +83,12 @@ type Server struct {
 	OnWrite     func(indexGroup, indexOffset uint, data []byte) error
 	OnReadWrite func(indexGroup, indexOffset uint, readSize int, writeData []byte) (data []byte, err error)
 
+	// RPC method registry (phase 3, rpc.go). rpcMu guards rpcMethods,
+	// keyed by symbol path and method name; RegisterRpcMethod populates it
+	// before the server serves, and the 0xF00D/0xF00E handlers read it.
+	rpcMu      sync.Mutex
+	rpcMethods map[rpcKey]*RpcMethod
+
 	// Device-notification state (phase 2, roadmap S3). notifyMu guards
 	// the notification registry, connW and nextNotify. connW is the
 	// router connection Serve registered and is nil until Serve runs —
@@ -103,11 +109,12 @@ type Server struct {
 // router-allocated client pool (30000–30127); Register rejects 0.
 func NewServer(name string, port uint16) *Server {
 	return &Server{
-		name:     name,
-		port:     port,
-		table:    NewSymbolTable(),
-		state:    State{AdsState: ads.StateConfig, DevState: 0},
-		notifies: make(map[uint32]*notification),
+		name:       name,
+		port:       port,
+		table:      NewSymbolTable(),
+		state:      State{AdsState: ads.StateConfig, DevState: 0},
+		notifies:   make(map[uint32]*notification),
+		rpcMethods: make(map[rpcKey]*RpcMethod),
 	}
 }
 

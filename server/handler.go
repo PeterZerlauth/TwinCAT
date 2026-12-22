@@ -196,6 +196,11 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		binary.LittleEndian.PutUint32(b[0:4], count)
 		binary.LittleEndian.PutUint32(b[4:8], blobSize)
 		return clampRead(b, size), nil
+	case ads.IGrpRpcMethodInfo:
+		// 0xF00E (server-defined): the parameter declarations of one
+		// registered RPC method — the client encodes its arguments with
+		// them (rpc.go).
+		return s.rpcMethodInfo(tail, size)
 	case ads.IGrpDeviceData:
 		st := s.State()
 		var v uint16
@@ -409,6 +414,12 @@ func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
 		}
 		s.notifyChanged(sym.Name, out)
 		return clampRead(out, req.ReadSize), nil
+	case ads.IGrpRpcCall:
+		// 0xF00D (server-defined): invoke one registered RPC method —
+		// arguments in the write data, return value and OUT parameters in
+		// the read data (rpc.go). The response is structured, so rpcCall
+		// rejects an undersized read buffer instead of clamping.
+		return s.rpcCall(req)
 	default:
 		return nil, symError(ads.ErrInvalidGroup.Code,
 			fmt.Sprintf("read/write: index group 0x%X", req.IGroup))
