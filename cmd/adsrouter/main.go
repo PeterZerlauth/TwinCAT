@@ -51,6 +51,8 @@ func run(configPath string) error {
 	
 	r := router.NewRouterWithNetId(netId, cfg.ListenAddr())
 
+	// rename this function SeedRoutes, in config.LoadRoutes(....)
+	// later we also will need a function to add Routes like config.AddRoute()
 	cfg.SeedRoutes(r)
 
 	sigCh := make(chan os.Signal, 1)
