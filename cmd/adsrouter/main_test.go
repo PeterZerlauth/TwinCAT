@@ -102,13 +102,27 @@ func TestRunBindError(t *testing.T) {
 	select {
 	case err := <-errCh:
 		// Match the errno, not its message: Windows words the same
-		// failure differently ("Only one usage of each socket address…").
-		if err == nil || !errors.Is(err, syscall.EADDRINUSE) {
+		// failure differently ("Only one usage of each socket address…")
+		// and reports it as WSAEADDRINUSE, not syscall.EADDRINUSE.
+		if err == nil || !isAddrInUse(err) {
 			t.Errorf("run on occupied port = %v, want an address-in-use error", err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("run did not return on a bind conflict")
 	}
+}
+
+// wsaEAddrInUse is winsock's WSAEADDRINUSE — the errno a bind on a taken
+// address actually fails with on Windows. Go's Windows errno table defines
+// syscall.EADDRINUSE as a synthetic APPLICATION_ERROR-range constant
+// (string "address already in use") that no syscall ever returns, so
+// matching it — or the error's message — never fires there.
+const wsaEAddrInUse = syscall.Errno(10048)
+
+// isAddrInUse reports whether err is an address-in-use bind failure, on
+// every platform.
+func isAddrInUse(err error) bool {
+	return errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, wsaEAddrInUse)
 }
 
 func TestRunSignalShutdown(t *testing.T) {

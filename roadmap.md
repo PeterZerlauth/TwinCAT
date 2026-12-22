@@ -203,15 +203,26 @@ fixes landed in 72abf14 and a follow-up:
   `go build`/`go test ./...`. All references (build scripts, docs) updated.
 - Bumped actions/checkout and actions/setup-go to v7 (the v4/v5 Node 20
   runtime is deprecated on the runners).
+- **Windows bind-conflict test matched the wrong errno**: the first
+  attempt matched the error *message* (Linux-only wording), the second
+  `errors.Is(err, syscall.EADDRINUSE)` — but on Windows that constant is
+  a synthetic APPLICATION_ERROR-range value no syscall returns; a real
+  bind conflict is winsock's `WSAEADDRINUSE` (Errno 10048). The test now
+  matches either constant (`isAddrInUse`).
 
 **Test reporting (JUnit-style)**: both test jobs now run
 `go test -json -race -count=1 ./...` and publish the stream with
 `dorny/test-reporter@v3.3.1` (golang-json reporter) as a check run on the
 commit — every test case listed with pass/fail/skip and duration (the
-reporter's `list-tests: all` default). The reporter runs even when tests
-fail, so the check run shows exactly which ones broke; the release
-pipeline's calling job grants `checks: write` so the reports also work in
-the release context.
+reporter's `list-tests: all` default), plus annotations for failures.
+The reporter runs even when tests fail, so the check run shows exactly
+which ones broke; the release pipeline's calling job grants
+`checks: write` so the reports also work in the release context. One
+trap worth recording: since v2 the reporter's `use-actions-summary`
+defaults to `true`, which writes the report into the *job summary* only
+and creates **no check run** — the steps must set
+`use-actions-summary: false` to get the check-run report (this is why
+the first reporter wiring published nothing).
 
 ### Milestone 1 — `ads/` protocol package
 Steps A1–A7 in [ads/roadmap.md](ads/roadmap.md). Pure functions + unit tests
