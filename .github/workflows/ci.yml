@@ -7,9 +7,11 @@
 # reference the harnesses build against); the Go jobs need no submodule
 # content, so only that job fetches it.
 #
-# Test results are published as check runs: every job runs `go test -json`
-# and dorny/test-reporter turns the stream into a report listing all test
-# cases (pass/fail/skip, duration) on the commit.
+# Test results are published as check runs on the commit: every job runs
+# `go test -json` and dorny/test-reporter turns the stream into a report
+# listing all test cases (pass/fail/skip, duration), with annotations for
+# failures. use-actions-summary must be false — since v2 the default is
+# true, which writes only the job summary and creates no check run.
 name: CI
 
 on:
@@ -73,13 +75,16 @@ jobs:
       # Publishes every test case as a check run on the commit. Runs even
       # when tests fail (so the report shows which ones failed); skipped if
       # an earlier step died before the test run produced a results file.
+      # use-actions-summary: false switches the reporter from job-summary-
+      # only (the v2+ default) to real check runs with failure annotations.
       - name: Test report
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         uses: dorny/test-reporter@v3.3.1
         with:
-          name: Go tests (${{ matrix.os }})
+          name: Test report (${{ matrix.os }})
           path: gotest.json
           reporter: golang-json
+          use-actions-summary: false
 
   cxx:
     name: C++ harness (Linux)
@@ -115,6 +120,7 @@ jobs:
         if: ${{ !cancelled() && steps.cxxtest.outcome != 'skipped' }}
         uses: dorny/test-reporter@v3.3.1
         with:
-          name: C++ harness integration (Linux)
+          name: Test report (C++ harness)
           path: cxx-gotest.json
           reporter: golang-json
+          use-actions-summary: false
