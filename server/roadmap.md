@@ -284,7 +284,9 @@ amendment the same day removed it again: the request's `NetId` field is
 informational (the router ignores it and binds under its own NetId), and
 `Server.netId` is set from `respHdr.SourceNetId` of the registration
 response. Both fields were reserved "set at registration (S5)" in the S1
-struct.
+struct. S7 (2026-12-22) reverted to `Register(conn)`: the port is a
+`NewServer(name, port)` constructor argument, so Register reads it from
+`Server.port` and rejects 0.
 
 Register semantics (grounded in router/register.go + ads/control.go):
 - Request: `CmdRegisterPort`, `StateFlagRequest`, non-zero invoke id
@@ -361,14 +363,13 @@ So the C++ `example.cpp` flow (read `MAIN.byByte[4]`, notification on index
 
 ---
 
-## S7. Simpler construction & start API (PROPOSED 2026-12-22)
+## S7. Simpler construction & start API (implemented 2026-12-22)
 
 **Request (2026-12-22, user sketch):** simpler usage —
 `server.NewServer(name, port)` + `err := server.Start()` instead of the
 name-only constructor plus the caller-owned lifecycle `cmd/adsserver`
 assembles today (bounded dial, register deadline, `go Serve`, signal
-select, conn join). The server-side counterpart of router roadmap R8;
-not implemented yet.
+select, conn join). The server-side counterpart of router roadmap R8.
 
 Current vs proposed:
 ```go
@@ -414,18 +415,23 @@ Design (grounded in S5/S6; mirrors R8's shape):
 5. **`Register`/`Serve` stay exported** as building blocks (tests drive
    them directly; the facade is additive).
 
-Open questions before implementation:
-1. Argumentless `Start()` + `StartWithRouter` (recommended) vs
-   `Start(routerAddr)`.
-2. Does `Start()` block until shutdown (recommended — mirrors
-   ListenAndServe/Run) or return after registration with serving in the
-   background?
-3. `Register(conn, port)` → `Register(conn)` once the port lives on the
-   Server? (Breaking for register_test.go + cmd/adsserver.)
+Open questions — resolved 2026-12-22:
+1. Argumentless `Start()` + `StartWithRouter` — taken (the recommended
+   split, mirroring R8's `NewRouter`/`NewRouterWithNetId`).
+2. `Start()` blocks until shutdown — taken (mirrors router `Run`; the
+   clean-exit mapping stays in `cmd/adsserver`'s `serveDone`).
+3. `Register(conn)` — taken: the port lives on the Server (constructor
+   argument); Register rejects port 0 instead of sending a port-0 request
+   (which at the router would mean "register a client", router R6).
 
-Migration (when approved): mechanical — `NewServer(name, port)` at all call
-sites; `cmd/adsserver` shrinks to flags + signal wiring; tests switch to
-`StartWithRouter` / in-process router. ~6 files.
+Migration (done 2026-12-22): mechanical — `NewServer(name, port)` at all
+call sites; `cmd/adsserver`'s `serve()` shrank to facade + signal wiring
+(signature kept for main_test.go); the through-router tests drive
+`StartWithRouter` / the exported `Register`+`Serve` building blocks.
+New: `server/lifecycle.go` (Start/StartWithRouter/Stop, `startMu`-guarded
+`stopped`/`routerConn` fields — Stop before or during the dial ends Start
+with a `net.ErrClosed`-wrapping error, a stale Stop is consumed at Start
+entry so restart works) and `server/lifecycle_test.go`.
 
 ---
 

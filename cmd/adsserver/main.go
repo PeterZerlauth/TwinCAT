@@ -10,9 +10,10 @@
 // learns it from the registration response header (server/roadmap.md S5).
 //
 // The lifecycle is built to fail fast and exit cleanly instead of wedging:
-// the dial and the registration exchange are deadline-bounded, a signal
-// closes the router conn (which unblocks Serve), and a dead router surfaces
-// as a clean exit — v1 has no reconnect loop (roadmap S5 decision).
+// the dial and the registration exchange are deadline-bounded (inside
+// server.Start), a signal closes the router conn (which unblocks Start),
+// and a dead router surfaces as a clean exit — v1 has no reconnect loop
+// (roadmap S5 decision).
 package main
 
 import (
@@ -25,28 +26,17 @@ import (
 	"os/signal"
 	"strconv"
 	"syscall"
-	"time"
 
 	"github.com/PeterZerlauth/Beckhoff/ads"
 	"github.com/PeterZerlauth/Beckhoff/server"
 )
 
 const (
-	// dialTimeout bounds the TCP dial to the router: a router that is not
-	// running must fail fast, not wedge startup.
-	dialTimeout = 5 * time.Second
-
-	// registerTimeout bounds the registration exchange: a router that
-	// accepts the TCP conn but never replies must not wedge startup
-	// either. Serving itself is long-lived and gets no deadline — a peer
-	// death surfaces as EOF/reset on the conn.
-	registerTimeout = 10 * time.Second
-
 	// defaultPort is the AMS port registered when -port is not given:
 	// 26000 sits in CUSTOMERPRIVATE (26000-26999), the range Beckhoff
 	// reserves for user servers (see reservedPortWarning).
 	defaultPort = 26000
-
+	
 	// defaultName is the device name reported via READ_DEVICE_INFO when
 	// -name is not given.
 	defaultName = "GoAdsServer"
@@ -87,56 +77,38 @@ func run(port int, name string) error {
 	return serve(defaultRouterAddr, uint16(port), name, sigCh)
 }
 
-// serve dials the router, registers port, and serves the sample symbol
+// serve registers the server with the router and serves the sample symbol
 // table until the conn dies or a signal arrives — whichever happens first
 // ends the process:
 //
-//   - signal: close the conn (Serve unblocks), wait for Serve to return so
-//     no goroutine outlives the process, exit 0;
-//   - Serve returns: a clean peer close (the router went away) exits 0 with
+//   - signal: Stop closes the router conn (Start unblocks), wait for Start
+//     to return so no goroutine outlives the process, exit 0;
+//   - Start returns: a clean peer close (the router went away) exits 0 with
 //     a note; anything else is fatal (exit 1).
 //
 // routerAddr is a parameter so tests can point serve at an in-process
 // router on a random port; production always uses defaultRouterAddr.
-//
-// Register must complete before Serve starts on the same conn (roadmap S5
-// ordering rule): both read the conn, and a concurrent Serve would steal the
-// router's registration response.
+// The no-hang lifecycle — bounded dial, bounded registration exchange,
+// Register-before-Serve ordering — lives in server.StartWithRouter
+// (roadmap S7); serve only owns the signal wiring and the exit mapping.
 func serve(routerAddr string, port uint16, name string, sigCh chan os.Signal) error {
-	s := server.NewServer(name)
+	s := server.NewServer(name, port)
 	if err := addSampleSymbols(s.Table()); err != nil {
 		return err
 	}
 
-	conn, err := net.DialTimeout("tcp", routerAddr, dialTimeout)
-	if err != nil {
-		return fmt.Errorf("dial router %s: %w", routerAddr, err)
-	}
-	defer conn.Close()
-
-	// Bound the registration exchange; serving then runs without a deadline.
-	if err := conn.SetDeadline(time.Now().Add(registerTimeout)); err != nil {
-		return fmt.Errorf("set register deadline: %w", err)
-	}
-	if err := s.Register(conn, port); err != nil {
-		return err
-	}
-	if err := conn.SetDeadline(time.Time{}); err != nil {
-		return fmt.Errorf("clear register deadline: %w", err)
-	}
-
-	fmt.Printf("adsserver: %q registered with router %s on AMS port %d, serving %d sample symbol(s)\n",
+	fmt.Printf("adsserver: %q registering with router %s on AMS port %d, %d sample symbol(s)\n",
 		name, routerAddr, port, s.Table().Len())
 
 	done := make(chan error, 1)
-	go func() { done <- s.Serve(conn) }()
+	go func() { done <- s.StartWithRouter(routerAddr) }()
 
 	select {
 	case err := <-done:
 		return serveDone(err)
 	case <-sigCh:
-		_ = conn.Close() // unblocks Serve
-		<-done           // wait for Serve to return before exiting
+		s.Stop() // unblocks Start
+		<-done   // wait for Start to return before exiting
 		return nil
 	}
 }

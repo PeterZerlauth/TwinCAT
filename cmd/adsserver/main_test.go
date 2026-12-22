@@ -81,7 +81,7 @@ func TestServeLifecycle(t *testing.T) {
 
 	sigCh := make(chan os.Signal, 1)
 	done := make(chan error, 1)
-	go func() { done <- serve(r.Addr(), testPort, testName, sigCh) }()
+	go func() { done <- serve(r.Address(), testPort, testName, sigCh) }()
 
 	// The port must serve within a few seconds: a device-info read through
 	// the router only succeeds once Register bound the port and Serve is
@@ -95,7 +95,7 @@ func TestServeLifecycle(t *testing.T) {
 			t.Fatalf("serve returned before serving: %v", err)
 		default:
 		}
-		got, err := deviceInfoThroughRouter(r.Addr(), routerNetID, testPort)
+		got, err := deviceInfoThroughRouter(r.Address(), routerNetID, testPort)
 		if err == nil {
 			payload = got
 			break
@@ -144,7 +144,7 @@ func TestServeExitsWhenRouterCloses(t *testing.T) {
 
 	sigCh := make(chan os.Signal, 1)
 	done := make(chan error, 1)
-	go func() { done <- serve(r.Addr(), testPort, testName, sigCh) }()
+	go func() { done <- serve(r.Address(), testPort, testName, sigCh) }()
 
 	// Wait until the port actually serves, then kill the router under it.
 	deadline := time.Now().Add(5 * time.Second)
@@ -154,7 +154,7 @@ func TestServeExitsWhenRouterCloses(t *testing.T) {
 			t.Fatalf("serve returned before serving: %v", err)
 		default:
 		}
-		if _, err := deviceInfoThroughRouter(r.Addr(), mustParseNetId(t, testNetIDStr), testPort); err == nil {
+		if _, err := deviceInfoThroughRouter(r.Address(), mustParseNetId(t, testNetIDStr), testPort); err == nil {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -163,7 +163,7 @@ func TestServeExitsWhenRouterCloses(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	_ = r.Close() // closes the server's conn → Serve sees EOF
+	_ = r.Stop() // closes the server's conn → Start returns EOF
 
 	select {
 	case err := <-done:
@@ -184,17 +184,11 @@ func startTestRouter(t *testing.T) (ads.NetId, *router.Router) {
 	if err != nil {
 		t.Fatalf("parse netid: %v", err)
 	}
-	r := router.NewRouter(routerNetID, "127.0.0.1:0")
-	go func() { _ = r.ListenAndServe() }()
-	t.Cleanup(func() { _ = r.Close() })
-
-	deadline := time.Now().Add(5 * time.Second)
-	for r.Addr() == "" && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
+	r := router.NewRouterWithNetId(routerNetID, "127.0.0.1:0")
+	if err := r.Start(); err != nil {
+		t.Fatalf("router start: %v", err)
 	}
-	if r.Addr() == "" {
-		t.Fatal("router did not start listening")
-	}
+	t.Cleanup(func() { _ = r.Stop() })
 	return routerNetID, r
 }
 

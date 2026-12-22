@@ -10,6 +10,7 @@
 package server
 
 import (
+	"net"
 	"sync"
 	"sync/atomic"
 
@@ -38,11 +39,18 @@ type State struct {
 // registration (S5) build on this type.
 type Server struct {
 	name  string
+	port  uint16 // AMS port to register (set at construction; Register uses it)
 	mu    sync.Mutex
 	table *SymbolTable
 	state State
-	port  uint16    // assigned AMS port, set at registration (S5)
 	netId ads.NetId // router's NetId, set at registration (S5)
+
+	// Lifecycle state (roadmap S7): startMu guards stopped and
+	// routerConn, the conn Start established and Stop closes. See
+	// lifecycle.go.
+	startMu    sync.Mutex
+	stopped    bool     // Stop was requested; consumed at Start entry
+	routerConn net.Conn // Start's router conn; nil when not serving
 
 	// Device-notification state (phase 2, roadmap S3). notifyMu guards
 	// the notification registry, connW and nextNotify. connW is the
@@ -58,11 +66,14 @@ type Server struct {
 	pushInvokeID atomic.Uint32            // invoke ids for pushes (never 0)
 }
 
-// NewServer creates a server named name with an empty symbol table, in
-// state CONFIG (adsState 15, devState 0).
-func NewServer(name string) *Server {
+// NewServer creates a server named name that registers port with the
+// router (Start/Register), with an empty symbol table, in state CONFIG
+// (adsState 15, devState 0). port must be a server port outside the
+// router-allocated client pool (30000–30127); Register rejects 0.
+func NewServer(name string, port uint16) *Server {
 	return &Server{
 		name:     name,
+		port:     port,
 		table:    NewSymbolTable(),
 		state:    State{AdsState: ads.StateConfig, DevState: 0},
 		notifies: make(map[uint32]*notification),

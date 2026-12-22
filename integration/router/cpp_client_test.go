@@ -133,22 +133,16 @@ func readMockPort(t *testing.T, stdout io.Reader) int {
 	}
 }
 
-// startRouter runs a Go router in-process on an ephemeral 127.0.0.1 port and
-// waits until it is listening.
+// startRouter runs a Go router in-process on an ephemeral 127.0.0.1 port.
+// Start binds synchronously, so the address is ready when it returns.
 func startRouter(t *testing.T, netID ads.NetId) *router.Router {
 	t.Helper()
 
-	r := router.NewRouter(netID, "127.0.0.1:0")
-	go func() { _ = r.ListenAndServe() }()
-	t.Cleanup(func() { _ = r.Close() })
-
-	deadline := time.Now().Add(2 * time.Second)
-	for r.Addr() == "" && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
+	r := router.NewRouterWithNetId(netID, "127.0.0.1:0")
+	if err := r.Start(); err != nil {
+		t.Fatalf("router start: %v", err)
 	}
-	if r.Addr() == "" {
-		t.Fatal("router listener did not come up")
-	}
+	t.Cleanup(func() { _ = r.Stop() })
 	return r
 }
 
@@ -198,7 +192,7 @@ func TestCppClientThroughRouter(t *testing.T) {
 		t.Fatalf("AddRoute(%s -> %s): %v", mockNetIDStr, mockAddr, err)
 	}
 
-	out, se, runErr, _ := runClient(t, clientBin, mockNetIDStr, r.Addr(), 60*time.Second)
+	out, se, runErr, _ := runClient(t, clientBin, mockNetIDStr, r.Address(), 60*time.Second)
 
 	if runErr != nil {
 		t.Errorf("client failed: %v\n--- stdout ---\n%s\n--- stderr ---\n%s", runErr, out, se)
@@ -223,7 +217,7 @@ func TestCppClientMissingRoute(t *testing.T) {
 	r := startRouter(t, routerNetID) // no routes seeded at all
 
 	const unrouted = "10.99.99.99.1.1"
-	out, _, runErr, timedOut := runClient(t, clientBin, unrouted, r.Addr(), 30*time.Second)
+	out, _, runErr, timedOut := runClient(t, clientBin, unrouted, r.Address(), 30*time.Second)
 
 	// The key property: the client must not hang. A ctx timeout means the
 	// router never answered; a normal (nonzero) exit means the router
@@ -262,7 +256,7 @@ func TestRouterResync(t *testing.T) {
 	routerNetID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, routerNetID)
 
-	conn, err := net.Dial("tcp", r.Addr())
+	conn, err := net.Dial("tcp", r.Address())
 	if err != nil {
 		t.Fatalf("dial router: %v", err)
 	}
@@ -325,7 +319,7 @@ func TestRouterOOMGuard(t *testing.T) {
 	routerNetID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, routerNetID)
 
-	conn, err := net.Dial("tcp", r.Addr())
+	conn, err := net.Dial("tcp", r.Address())
 	if err != nil {
 		t.Fatalf("dial router: %v", err)
 	}
@@ -373,7 +367,7 @@ func TestRouterConcurrentClients(t *testing.T) {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
-			out, se, runErr, timedOut := runClient(t, clientBin, mockNetIDStr, r.Addr(), 60*time.Second)
+			out, se, runErr, timedOut := runClient(t, clientBin, mockNetIDStr, r.Address(), 60*time.Second)
 			if timedOut {
 				t.Errorf("client %d hung", id)
 				return
@@ -410,7 +404,7 @@ func TestRouterPeerFailure(t *testing.T) {
 	// the route stays registered and the dispatcher re-dials on first use.
 	_ = r.AddRoute(deadNetID, deadAddr)
 
-	conn, err := net.Dial("tcp", r.Addr())
+	conn, err := net.Dial("tcp", r.Address())
 	if err != nil {
 		t.Fatalf("dial router: %v", err)
 	}

@@ -8,7 +8,7 @@ import (
 )
 
 func TestNewServerInitialState(t *testing.T) {
-	s := NewServer("TESTSERVER")
+	s := NewServer("TESTSERVER", 851)
 	if s.Name() != "TESTSERVER" {
 		t.Errorf("Name = %q", s.Name())
 	}
@@ -22,7 +22,7 @@ func TestNewServerInitialState(t *testing.T) {
 }
 
 func TestServerSetState(t *testing.T) {
-	s := NewServer("TESTSERVER")
+	s := NewServer("TESTSERVER", 851)
 
 	if err := s.SetState(ads.StateRun, 0); err != nil {
 		t.Fatalf("SetState(RUN): %v", err)
@@ -55,14 +55,14 @@ func TestServerSetState(t *testing.T) {
 }
 
 func TestServerMarkRegistered(t *testing.T) {
-	s := NewServer("TESTSERVER")
+	s := NewServer("TESTSERVER", 851)
 	s.markRegistered()
 	if st := s.State(); st.AdsState != ads.StateRun {
 		t.Errorf("state after registration = %+v, want RUN", st)
 	}
 	// A non-CONFIG state is left alone (e.g. a client that already moved
 	// the server somewhere else is not yanked back to RUN).
-	s2 := NewServer("TESTSERVER")
+	s2 := NewServer("TESTSERVER", 851)
 	if err := s2.SetState(ads.StateStop, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestServerMarkRegistered(t *testing.T) {
 }
 
 func TestServerStateIsCopy(t *testing.T) {
-	s := NewServer("TESTSERVER")
+	s := NewServer("TESTSERVER", 851)
 	st := s.State()
 	st.AdsState = ads.StateRun // mutate the copy
 	if s.State().AdsState != ads.StateConfig {

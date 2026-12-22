@@ -198,12 +198,11 @@ dispatcher dials `Address:48898` on first use for that NetId.
 CLI (in `cmd/adsrouter`): just `--config <file>`. No `--netid`/`--route`
 flags — everything comes from the config file.
 
-## R8. Simpler construction & start API (PROPOSED 2026-12-22)
+## R8. Simpler construction & start API (implemented 2026-12-22)
 
 **Request (2026-12-22, inline notes in router.go):** simpler usage —
 `router.NewRouter(name, port)` + `Start()` instead of the current
 NetId-and-address constructor plus `ListenAndServe`/`Addr`/`Close`.
-Not implemented yet; this section records the proposal and its grounding.
 
 Current vs proposed:
 ```go
@@ -232,7 +231,7 @@ Grounding:
   `Server.Serve`/`Shutdown` (serve in background, separate stop handle);
   Go's own `ListenAndServe` blocks, hence the semantics decision below.
 
-Decisions to make when implementing:
+Decisions (all taken as recorded below, 2026-12-22):
 1. **Constructors.** `NewRouter(name string, port int) *Router` becomes the
    simple entry point: name is the log label only (the router config's
    `AmsRouter.Name`), the NetId derives from the first non-loopback IPv4
@@ -266,6 +265,20 @@ Migration:
   calls `Stop`; main blocks on `Run`/`Wait`.
 - Tests: `NewRouter(name, 0)` for a random port + `Address()` to read it
   back; `t.Cleanup` calls `Stop`.
+
+Implementation (2026-12-22): all four decisions taken as proposed —
+- `NewRouter(name string, port int)` (simple entry point, NetId derived at
+  Start) and `NewRouterWithNetId(netId, listenAddr)` (config/tests);
+  derivation lives in `router/netid.go` (`deriveNetId`, first non-loopback
+  IPv4 + `.1.1`), failure is a Start error.
+- `Start() error` binds synchronously and serves in a background goroutine;
+  `Run() error` is the blocking twin (`cmd/adsrouter` uses it); `Wait()`
+  joins via the done channel; `Stop() error` is terminal.
+- Renames complete: `ListenAndServe` gone, `Addr` → `Address`, `Close` →
+  `Stop`; `Name()` exposes the log label. Because `Start` binds before it
+  returns, the test harnesses dropped their listener-polling loops.
+- The "router is a client" note: investigated, not actionable (see
+  decision 4) — renames only, no behaviour change.
 
 ---
 

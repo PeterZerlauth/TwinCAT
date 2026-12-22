@@ -191,7 +191,7 @@ func TestDispatchRemoteForwarding(t *testing.T) {
 	}()
 
 	r := newTestRouter()
-	t.Cleanup(func() { r.Close() })
+	t.Cleanup(func() { r.Stop() })
 	if err := r.AddRoute(remoteNetId, ln.Addr().String()); err != nil {
 		t.Fatalf("AddRoute: %v", err)
 	}

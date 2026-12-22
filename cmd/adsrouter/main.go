@@ -39,17 +39,17 @@ func run(configPath string) error {
 		return err
 	}
 
-	r := router.NewRouter(netId, cfg.ListenAddr())
+	r := router.NewRouterWithNetId(netId, cfg.ListenAddr())
 	cfg.SeedRoutes(r)
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-sigCh
-		r.Close()
+		r.Stop()
 	}()
 
 	fmt.Printf("adsrouter: %s (NetId %s) listening on %s, %d remote route(s)\n",
 		cfg.AmsRouter.Name, netId, cfg.ListenAddr(), len(cfg.AmsRouter.RemoteConnections))
-	return r.ListenAndServe()
+	return r.Run()
 }

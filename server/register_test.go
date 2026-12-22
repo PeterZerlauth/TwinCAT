@@ -59,7 +59,7 @@ func TestRegister(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := NewServer("REGTEST")
+			s := NewServer("REGTEST", 851)
 			srvConn, fakeConn := net.Pipe()
 			t.Cleanup(func() { srvConn.Close(); fakeConn.Close() })
 
@@ -84,7 +84,7 @@ func TestRegister(t *testing.T) {
 				fakeConn.Write(ads.EncodeFrame(resp, ads.ResultResponse{Result: tt.respResult}.Encode()))
 			}()
 
-			err := s.Register(srvConn, 851)
+			err := s.Register(srvConn)
 
 			// The request frame must match the grounded wire contract.
 			ff := <-got
@@ -115,12 +115,14 @@ func TestRegister(t *testing.T) {
 				if ae.Code != tt.wantCode {
 					t.Errorf("error code = 0x%X, want 0x%X", ae.Code, tt.wantCode)
 				}
-				// Failed registration changes nothing.
+				// Failed registration changes nothing: the state stays
+				// CONFIG and no router identity is learned (the port
+				// comes from the constructor, not from Register).
 				if st := s.State(); st.AdsState != ads.StateConfig {
 					t.Errorf("state = %+v, want CONFIG after failed register", st)
 				}
-				if s.port != 0 || s.netId != (ads.NetId{}) {
-					t.Errorf("port/netId = %d/%v, want zero after failed register", s.port, s.netId)
+				if s.netId != (ads.NetId{}) {
+					t.Errorf("netId = %v, want zero after failed register", s.netId)
 				}
 				return
 			}
@@ -129,9 +131,6 @@ func TestRegister(t *testing.T) {
 			}
 			if st := s.State(); st.AdsState != ads.StateRun {
 				t.Errorf("state = %+v, want RUN after register", st)
-			}
-			if s.port != 851 {
-				t.Errorf("port = %d, want 851", s.port)
 			}
 			if s.netId != regTestNetId {
 				t.Errorf("netId = %v, want %v", s.netId, regTestNetId)
@@ -143,12 +142,12 @@ func TestRegister(t *testing.T) {
 // TestRegisterWriteError verifies Register reports a dead connection
 // instead of blocking or panicking.
 func TestRegisterWriteError(t *testing.T) {
-	s := NewServer("REGTEST")
+	s := NewServer("REGTEST", 851)
 	srvConn, fakeConn := net.Pipe()
 	fakeConn.Close()
 	t.Cleanup(func() { srvConn.Close() })
 
-	if err := s.Register(srvConn, 851); err == nil {
+	if err := s.Register(srvConn); err == nil {
 		t.Fatal("Register on a closed conn: want error, got nil")
 	}
 	if st := s.State(); st.AdsState != ads.StateConfig {
@@ -159,7 +158,7 @@ func TestRegisterWriteError(t *testing.T) {
 // TestRegisterNoResponse verifies Register reports a router that takes the
 // request and closes without answering.
 func TestRegisterNoResponse(t *testing.T) {
-	s := NewServer("REGTEST")
+	s := NewServer("REGTEST", 851)
 	srvConn, fakeConn := net.Pipe()
 	t.Cleanup(func() { srvConn.Close(); fakeConn.Close() })
 
@@ -167,8 +166,21 @@ func TestRegisterNoResponse(t *testing.T) {
 		_, _, _ = ads.DecodeFrame(fakeConn)
 		fakeConn.Close()
 	}()
-	if err := s.Register(srvConn, 851); err == nil {
+	if err := s.Register(srvConn); err == nil {
 		t.Fatal("Register with no response: want error, got nil")
+	}
+}
+
+// TestRegisterNoPort verifies Register rejects a server constructed
+// without an AMS port instead of sending a port-0 request (which at the
+// router would mean "register a client", router R6).
+func TestRegisterNoPort(t *testing.T) {
+	s := NewServer("REGTEST", 0)
+	srvConn, fakeConn := net.Pipe()
+	t.Cleanup(func() { srvConn.Close(); fakeConn.Close() })
+
+	if err := s.Register(srvConn); err == nil {
+		t.Fatal("Register without a port: want error, got nil")
 	}
 }
 
@@ -239,21 +251,14 @@ func TestServeLoop(t *testing.T) {
 // real router: dial, register port 851, serve, and answer a client request
 // that the router forwards to the registered conn.
 func TestRegisterAndServeThroughRouter(t *testing.T) {
-	r := router.NewRouter(ads.NetId{0x0A, 0x0B, 0x0C, 0x0D}, "127.0.0.1:0")
-	go r.ListenAndServe()
-	t.Cleanup(func() { r.Close() })
-
-	// Wait for the listener (ListenAndServe binds before Accept).
-	deadline := time.Now().Add(5 * time.Second)
-	for r.Addr() == "" {
-		if time.Now().After(deadline) {
-			t.Fatal("router did not start listening")
-		}
-		time.Sleep(time.Millisecond)
+	r := router.NewRouterWithNetId(ads.NetId{0x0A, 0x0B, 0x0C, 0x0D}, "127.0.0.1:0")
+	if err := r.Start(); err != nil {
+		t.Fatalf("router start: %v", err)
 	}
+	t.Cleanup(func() { r.Stop() })
 
 	s := testServer(t)
-	srvConn, err := net.Dial("tcp", r.Addr())
+	srvConn, err := net.Dial("tcp", r.Address())
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -264,7 +269,7 @@ func TestRegisterAndServeThroughRouter(t *testing.T) {
 	// a concurrent Serve would steal the router's registration response
 	// (Serve ignores response frames, so Register would block until the
 	// deadline). Hence the documented order: Register, then Serve.
-	if err := s.Register(srvConn, 851); err != nil {
+	if err := s.Register(srvConn); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	if st := s.State(); st.AdsState != ads.StateRun {
@@ -275,7 +280,7 @@ func TestRegisterAndServeThroughRouter(t *testing.T) {
 	go func() { done <- s.Serve(srvConn) }()
 
 	// A client conn asks the router for MAIN.nCounter on port 851.
-	cliConn, err := net.Dial("tcp", r.Addr())
+	cliConn, err := net.Dial("tcp", r.Address())
 	if err != nil {
 		t.Fatalf("dial client: %v", err)
 	}

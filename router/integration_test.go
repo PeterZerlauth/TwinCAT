@@ -8,27 +8,16 @@ import (
 	"github.com/PeterZerlauth/Beckhoff/ads"
 )
 
-// waitReady polls until the router's listener is up and returns its address.
-func waitReady(t *testing.T, r *Router) string {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if a := r.Addr(); a != "" {
-			return a
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatal("router listener did not come up")
-	return ""
-}
-
-// startRouter runs ListenAndServe in the background and waits for readiness.
+// startRouter starts a router with an explicit NetId on an ephemeral
+// 127.0.0.1 port. Start binds synchronously, so the address is available
+// as soon as it returns.
 func startRouter(t *testing.T, netId ads.NetId) *Router {
 	t.Helper()
-	r := NewRouter(netId, "127.0.0.1:0")
-	go r.ListenAndServe()
-	t.Cleanup(func() { r.Close() })
-	waitReady(t, r)
+	r := NewRouterWithNetId(netId, "127.0.0.1:0")
+	if err := r.Start(); err != nil {
+		t.Fatalf("router start: %v", err)
+	}
+	t.Cleanup(func() { r.Stop() })
 	return r
 }
 
@@ -37,7 +26,7 @@ func startRouter(t *testing.T, netId ads.NetId) *Router {
 // a "pong" payload (the out-of-process server model).
 func startServer(t *testing.T, r *Router, port uint16) net.Conn {
 	t.Helper()
-	c, err := net.Dial("tcp", r.Addr())
+	c, err := net.Dial("tcp", r.Address())
 	if err != nil {
 		t.Fatalf("server dial: %v", err)
 	}
@@ -85,7 +74,7 @@ func startServer(t *testing.T, r *Router, port uint16) net.Conn {
 // plane, returning the conn and the assigned port.
 func openClientPort(t *testing.T, r *Router) (net.Conn, uint16) {
 	t.Helper()
-	c, err := net.Dial("tcp", r.Addr())
+	c, err := net.Dial("tcp", r.Address())
 	if err != nil {
 		t.Fatalf("client dial: %v", err)
 	}
@@ -176,7 +165,7 @@ func TestIntegrationTwoRouters(t *testing.T) {
 	b := startRouter(t, remoteNetId)
 
 	startServer(t, b, 851) // B's server registers with B
-	if err := a.AddRoute(remoteNetId, b.Addr()); err != nil {
+	if err := a.AddRoute(remoteNetId, b.Address()); err != nil {
 		t.Fatalf("A.AddRoute(B): %v", err)
 	}
 

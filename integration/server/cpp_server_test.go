@@ -70,22 +70,16 @@ func requireBin(t *testing.T, name string) string {
 	return p
 }
 
-// startRouter runs a Go router in-process on an ephemeral 127.0.0.1 port and
-// waits until it is listening.
+// startRouter runs a Go router in-process on an ephemeral 127.0.0.1 port.
+// Start binds synchronously, so the address is ready when it returns.
 func startRouter(t *testing.T, netID ads.NetId) *router.Router {
 	t.Helper()
 
-	r := router.NewRouter(netID, "127.0.0.1:0")
-	go func() { _ = r.ListenAndServe() }()
-	t.Cleanup(func() { _ = r.Close() })
-
-	deadline := time.Now().Add(2 * time.Second)
-	for r.Addr() == "" && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
+	r := router.NewRouterWithNetId(netID, "127.0.0.1:0")
+	if err := r.Start(); err != nil {
+		t.Fatalf("router start: %v", err)
 	}
-	if r.Addr() == "" {
-		t.Fatal("router listener did not come up")
-	}
+	t.Cleanup(func() { _ = r.Stop() })
 	return r
 }
 
@@ -98,13 +92,14 @@ func startRouter(t *testing.T, netID ads.NetId) *router.Router {
 // because handles are insertion-order and the client's checks assume them.
 // Keep the two in sync.
 //
-// The conn lifecycle belongs to the test: it is closed via t.Cleanup, which
-// ends Serve. The deadline bounds a wedged server conn so it cannot outlive
-// the test.
+// The conn lifecycle belongs to the test (Register/Serve are the exported
+// building blocks): registration completes synchronously before the client
+// runs, and the conn is closed via t.Cleanup, which ends Serve. The
+// deadline bounds a wedged server conn so it cannot outlive the test.
 func startGoServer(t *testing.T, r *router.Router) *server.Server {
 	t.Helper()
 
-	s := server.NewServer(serverName)
+	s := server.NewServer(serverName, serverPort)
 	tbl := s.Table()
 	add := func(name string, dataType uint32, value []byte, writable bool) {
 		if _, err := tbl.Add(name, dataType, value, writable); err != nil {
@@ -115,7 +110,7 @@ func startGoServer(t *testing.T, r *router.Router) *server.Server {
 	add("MAIN.byFlag", ads.DTBool, []byte{1}, true)
 	add("MAIN.roConst", ads.DTWord, []byte{0x02, 0x01}, false)
 
-	conn, err := net.Dial("tcp", r.Addr())
+	conn, err := net.Dial("tcp", r.Address())
 	if err != nil {
 		t.Fatalf("dial router: %v", err)
 	}
@@ -126,7 +121,7 @@ func startGoServer(t *testing.T, r *router.Router) *server.Server {
 	// and a concurrent Serve would steal the router's registration response
 	// (Serve ignores response frames, so Register would block until the
 	// deadline). Hence the documented order: Register, then Serve.
-	if err := s.Register(conn, serverPort); err != nil {
+	if err := s.Register(conn); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	go func() { _ = s.Serve(conn) }()
@@ -193,7 +188,7 @@ func TestCppClientThroughGoServer(t *testing.T) {
 	r := startRouter(t, routerNetID)
 	startGoServer(t, r)
 
-	args := []string{routerNetIDStr, r.Addr(), fmt.Sprint(serverPort), serverName}
+	args := []string{routerNetIDStr, r.Address(), fmt.Sprint(serverPort), serverName}
 	out, se, runErr, timedOut := runClient(t, clientBin, args, 90*time.Second)
 	checkClientRun(t, out, se, runErr, timedOut)
 }
@@ -212,7 +207,7 @@ func TestCppClientUnregisteredPort(t *testing.T) {
 
 	// Negative mode: the client's first request (READ_DEVICE_INFO) must fail
 	// with exactly 0x0507.
-	args := []string{routerNetIDStr, r.Addr(), "852", "", "0x0507"}
+	args := []string{routerNetIDStr, r.Address(), "852", "", "0x0507"}
 	out, se, runErr, timedOut := runClient(t, clientBin, args, 90*time.Second)
 	checkClientRun(t, out, se, runErr, timedOut)
 }

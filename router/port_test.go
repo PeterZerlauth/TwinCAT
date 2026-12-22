@@ -19,7 +19,7 @@ var (
 
 // newTestRouter returns a router that is not listening (for unit tests).
 func newTestRouter() *Router {
-	return NewRouter(testNetId, "")
+	return NewRouterWithNetId(testNetId, "")
 }
 
 // pipeConn is a net.Conn double that buffers everything the router writes

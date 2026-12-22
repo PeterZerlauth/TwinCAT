@@ -10,13 +10,14 @@ import (
 	"github.com/PeterZerlauth/Beckhoff/ads"
 )
 
-// testServer builds a server with a fixed symbol layout:
+// testServer builds a server with a fixed symbol layout (AMS port 851,
+// the port the router-facing tests register and address):
 // handle 1 MAIN.nCounter (DINT, writable, 42),
 // handle 2 MAIN.byFlag   (BOOL, writable, true),
 // handle 3 MAIN.roConst  (WORD, read-only, 0x0102).
 func testServer(t *testing.T) *Server {
 	t.Helper()
-	s := NewServer("TESTSERVER")
+	s := NewServer("TESTSERVER", 851)
 	tbl := s.Table()
 	if _, err := tbl.Add("MAIN.nCounter", ads.DTDInt, []byte{42, 0, 0, 0}, true); err != nil {
 		t.Fatalf("Add nCounter: %v", err)
