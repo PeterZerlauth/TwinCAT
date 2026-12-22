@@ -101,11 +101,14 @@ jobs:
           go-version-file: go.mod
 
       # Builds the vendored AdsLib (cmake), the shared mock_server and the
-      # AdsLib clients used by the router/server harnesses.
+      # AdsLib clients used by the router/server harnesses, plus the client
+      # harness's build of the same shared mock_server (plain g++, no
+      # AdsLib) so the C++ mock tests in integration/client actually run.
       - name: Build C++ harnesses
         run: |
           ./integration/router/cxx/build.sh
           ./integration/server/cxx/build.sh
+          ./integration/client/cxx/build.sh
 
       # Everything else already ran in the test job; here the C++-driven
       # integration tests no longer skip themselves.
