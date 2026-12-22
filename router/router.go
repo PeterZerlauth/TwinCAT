@@ -10,6 +10,7 @@ package router
 
 import (
 	"fmt"
+	"log"
 	"net"
 	"sync"
 	"time"
@@ -78,6 +79,17 @@ func newRouter(name string, netId ads.NetId, listenAddr string) *Router {
 // Name returns the router's log label (set by NewRouter; empty for
 // NewRouterWithNetId).
 func (r *Router) Name() string { return r.name }
+
+// logf logs a router-scoped message through the stdlib logger, prefixed
+// with the router's name when it has one (NewRouter sets it from the
+// config; test routers built via NewRouterWithNetId do not).
+func (r *Router) logf(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	if r.name != "" {
+		msg = r.name + ": " + msg
+	}
+	log.Print(msg)
+}
 
 // NetId returns the router's AMS NetId, set at construction by NewRouter
 // and NewRouterWithNetId.

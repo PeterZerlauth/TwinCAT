@@ -1,6 +1,7 @@
 package router
 
 import (
+	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ type route struct {
 	refs    int
 	dialing bool
 	dialCh  chan struct{} // closed when an in-flight dial finishes
+	closed  bool          // set by close(): no further dials are stored
 
 	owner *Router
 }
@@ -33,17 +35,25 @@ type route struct {
 // is incremented. The dial is attempted but a failure is not fatal: the
 // route stays registered and the dispatcher re-dials on first use.
 func (r *Router) AddRoute(netId ads.NetId, gateway string) error {
+	gw := normalizeGateway(gateway)
 	r.mu.Lock()
 	rt, ok := r.routes[netId]
 	if !ok {
 		rt = &route{
 			netId:   netId,
-			gateway: normalizeGateway(gateway),
+			gateway: gw,
 			owner:   r,
 		}
 		r.routes[netId] = rt
 		rt.refs = 1
 	} else {
+		// Match C++ AmsRouter::AddRoute (AmsRouter.cpp): re-adding a route
+		// that already points at a different gateway is an error — the old
+		// route has to be deleted first — not a silent re-point.
+		if rt.gateway != gw {
+			r.mu.Unlock()
+			return fmt.Errorf("route to %v already exists via %s (delete the old route first)", netId, rt.gateway)
+		}
 		rt.refs++
 	}
 	r.mu.Unlock()
@@ -90,6 +100,10 @@ func (r *Router) routeFor(netId ads.NetId) (*route, error) {
 func (rt *route) ensureConn() (*amsConn, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		rt.mu.Lock()
+		if rt.closed {
+			rt.mu.Unlock()
+			return nil, ads.ErrMissingRoute
+		}
 		if rt.conn != nil {
 			c := rt.conn
 			rt.mu.Unlock()
@@ -113,6 +127,14 @@ func (rt *route) ensureConn() (*amsConn, error) {
 		rt.dialing = false
 		close(rt.dialCh)
 		if err == nil {
+			if rt.closed {
+				// DelRoute ran while this dial was in flight: drop the
+				// orphaned conn instead of storing it, so its readLoop
+				// can never outlive the route (conn leak fix).
+				rt.mu.Unlock()
+				conn.Close()
+				return nil, ads.ErrMissingRoute
+			}
 			rt.conn = conn
 			go rt.readLoop()
 		}
@@ -131,12 +153,14 @@ func (rt *route) dial() (*amsConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &amsConn{Conn: c}, nil
+	return &amsConn{Conn: c, isRoute: true}, nil
 }
 
-// close terminates the route's connection, if any.
+// close terminates the route's connection, if any, and marks the route
+// closed so a concurrent or later ensureConn can never store a new one.
 func (rt *route) close() {
 	rt.mu.Lock()
+	rt.closed = true
 	c := rt.conn
 	rt.conn = nil
 	rt.mu.Unlock()
@@ -169,10 +193,15 @@ func (rt *route) readLoop() {
 }
 
 // normalizeGateway appends the default AMS router port when the address
-// carries none ("host" → "host:48898").
+// carries none ("host" → "host:48898"). Bare IPv6 literals are handled
+// correctly ("fe80::1" → "[fe80::1]:48898", bracketed forms stripped first
+// to avoid double brackets); a naive strings.Contains(":") check would
+// misclassify them as already carrying a port.
 func normalizeGateway(addr string) string {
-	if strings.Contains(addr, ":") {
-		return addr
+	if _, _, err := net.SplitHostPort(addr); err == nil {
+		return addr // already host:port or [v6]:port
 	}
-	return addr + ":48898"
+	host := strings.TrimPrefix(addr, "[")
+	host = strings.TrimSuffix(host, "]")
+	return net.JoinHostPort(host, "48898")
 }
