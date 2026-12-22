@@ -10,6 +10,7 @@
 package integration
 
 import (
+	"encoding/binary"
 	"errors"
 	"net"
 	"testing"
@@ -231,6 +232,70 @@ func TestClientRoundTrip(t *testing.T) {
 	// Leave the server in its initial state for any later checks.
 	if err := c.SetState(ads.StateConfig, 0); err != nil {
 		t.Fatalf("restore state: %v", err)
+	}
+}
+
+// TestClientReadWrite exercises CmdReadWrite (0x09) end to end: the atomic
+// write-then-read by handle, the raw name→handle group, and the server's
+// refusal of read-only symbols.
+func TestClientReadWrite(t *testing.T) {
+	netID, err := ads.ParseNetId(routerNetIDStr)
+	if err != nil {
+		t.Fatalf("parse router netid: %v", err)
+	}
+	r := startRouter(t, netID)
+	s := startGoServer(t, r)
+
+	c := newTestClient(t, r)
+
+	handle, err := c.GetHandle("MAIN.nCounter")
+	if err != nil {
+		t.Fatalf("GetHandle: %v", err)
+	}
+
+	// Atomic write-then-read by handle: the response carries the value as
+	// it is after the write, and the server's table confirms it.
+	back, err := c.ReadWriteByHandle(handle, 4, []byte{7, 0, 0, 0})
+	if err != nil {
+		t.Fatalf("ReadWriteByHandle: %v", err)
+	}
+	if len(back) != 4 || back[0] != 7 || back[1] != 0 || back[2] != 0 || back[3] != 0 {
+		t.Errorf("read back = %v, want {7,0,0,0} (post-write value)", back)
+	}
+	sym, err := s.Table().Get("MAIN.nCounter")
+	if err != nil {
+		t.Fatalf("server table Get: %v", err)
+	}
+	if len(sym.Value) != 4 || sym.Value[0] != 7 {
+		t.Errorf("server value = %v, want 7 LE", sym.Value)
+	}
+
+	// A typed read sees the same post-write value.
+	v, err := c.Read("MAIN.nCounter")
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if n, ok := v.(int32); !ok || n != 7 {
+		t.Errorf("Read = %#v, want int32(7)", v)
+	}
+
+	// Raw form on the name→handle group (0xF003): name as write data.
+	hb, err := c.ReadWrite(ads.IGrpSymHndByName, 0, 4, []byte("MAIN.byFlag"))
+	if err != nil {
+		t.Fatalf("ReadWrite 0xF003: %v", err)
+	}
+	if len(hb) != 4 || binary.LittleEndian.Uint32(hb) != 2 {
+		t.Errorf("handle read back = %v, want 2", hb)
+	}
+
+	// Read-only symbols are refused with ErrAccessDenied.
+	if _, err := c.ReadWriteByHandle(3, 2, []byte{1, 2}); !errors.Is(err, ads.ErrAccessDenied) {
+		t.Errorf("read/write read-only = %v, want ErrAccessDenied", err)
+	}
+
+	// An unknown handle reports ErrSymbolNotFound.
+	if _, err := c.ReadWriteByHandle(99, 4, []byte{0}); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("read/write unknown handle = %v, want ErrSymbolNotFound", err)
 	}
 }
 

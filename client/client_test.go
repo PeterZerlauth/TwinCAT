@@ -76,6 +76,20 @@ func parseReadReq(t *testing.T, payload []byte) (group, offset, size uint32, tai
 	return group, offset, size, payload[12:]
 }
 
+// parseReadWriteReq pulls the 16-byte ReadWriteRequest header out of a
+// request payload; the write data follows it.
+func parseReadWriteReq(t *testing.T, payload []byte) (group, offset, readSize, writeSize uint32, writeData []byte) {
+	t.Helper()
+	if len(payload) < 16 {
+		t.Fatalf("read/write request too short: %d", len(payload))
+	}
+	group = binary.LittleEndian.Uint32(payload[0:4])
+	offset = binary.LittleEndian.Uint32(payload[4:8])
+	readSize = binary.LittleEndian.Uint32(payload[8:12])
+	writeSize = binary.LittleEndian.Uint32(payload[12:16])
+	return group, offset, readSize, writeSize, payload[16:]
+}
+
 func TestOpenPort(t *testing.T) {
 	c := newFakeClient(t, time.Second, openPortHandler(testPort))
 	if err := c.OpenPort(); err != nil {

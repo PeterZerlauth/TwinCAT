@@ -306,6 +306,12 @@ func TestOperationsRequireConnect(t *testing.T) {
 	if err := c.WriteGroup(ads.IGrpSymValByHnd, 1, nil); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("WriteGroup unconnected: err = %v, want ErrNotConnected", err)
 	}
+	if _, err := c.ReadWrite(ads.IGrpSymValByHnd, 1, 4, nil); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("ReadWrite unconnected: err = %v, want ErrNotConnected", err)
+	}
+	if _, err := c.ReadWriteByHandle(1, 4, nil); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("ReadWriteByHandle unconnected: err = %v, want ErrNotConnected", err)
+	}
 	if _, err := c.GetState(); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("GetState unconnected: err = %v, want ErrNotConnected", err)
 	}
@@ -903,6 +909,120 @@ func TestWriteAPI(t *testing.T) {
 	}
 	if atomic.LoadInt32(&writes) != 0 {
 		t.Error("WriteByName wrote to the wire despite the failed lookup")
+	}
+}
+
+// --- atomic read/write -------------------------------------------------------
+
+func TestReadWriteAPI(t *testing.T) {
+	// Success path: one CmdReadWrite carries the 16-byte header plus the
+	// write data; the response is the value read back after the write.
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdReadWrite {
+			return nil
+		}
+		group, offset, readSize, writeSize, writeData := parseReadWriteReq(t, payload)
+		if group != ads.IGrpSymValByHnd || offset != 5 || readSize != 4 ||
+			writeSize != 4 || len(writeData) != 4 ||
+			writeData[0] != 9 || writeData[3] != 9 {
+			t.Errorf("read/write = group %#x offset %d read %d write %d data %v, "+
+				"want 0xF005/5/4/4/{9,9,9,9}", group, offset, readSize, writeSize, writeData)
+			return &fakeResp{payload: readErrPayload(uint32(ads.ErrDeviceError.Code))}
+		}
+		return &fakeResp{payload: readDataPayload([]byte{9, 9, 9, 9})}
+	})
+	got, err := c.ReadWriteByHandle(5, 4, []byte{9, 9, 9, 9})
+	if err != nil {
+		t.Fatalf("ReadWriteByHandle: %v", err)
+	}
+	if len(got) != 4 || got[0] != 9 || got[3] != 9 {
+		t.Errorf("read back = %v, want {9,9,9,9}", got)
+	}
+
+	// Raw form against another index group (0xF003: name as write data,
+	// handle as read data).
+	raw := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdReadWrite {
+			return nil
+		}
+		group, _, readSize, writeSize, writeData := parseReadWriteReq(t, payload)
+		if group != ads.IGrpSymHndByName || readSize != 4 ||
+			writeSize != uint32(len("MAIN.x")) || string(writeData) != "MAIN.x" {
+			t.Errorf("raw read/write = group %#x read %d write %q", group, readSize, writeData)
+		}
+		return &fakeResp{payload: readDataPayload(u32LE(7))}
+	})
+	hb, err := raw.ReadWrite(ads.IGrpSymHndByName, 0, 4, []byte("MAIN.x"))
+	if err != nil {
+		t.Fatalf("ReadWrite 0xF003: %v", err)
+	}
+	if len(hb) != 4 || binary.LittleEndian.Uint32(hb) != 7 {
+		t.Errorf("handle read back = %v, want 7", hb)
+	}
+
+	// Error result propagates (read-only symbol, bad size, …).
+	denied := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdReadWrite {
+			return &fakeResp{payload: readErrPayload(uint32(ads.ErrAccessDenied.Code))}
+		}
+		return nil
+	})
+	if _, err := denied.ReadWriteByHandle(1, 4, []byte{0}); !errors.Is(err, ads.ErrAccessDenied) {
+		t.Errorf("read/write denied = %v, want ErrAccessDenied", err)
+	}
+
+	// A response longer than the requested read size is a protocol
+	// violation, rejected like ReadGroup does.
+	over := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdReadWrite {
+			return &fakeResp{payload: readDataPayload([]byte{1, 2, 3, 4, 5})}
+		}
+		return nil
+	})
+	if _, err := over.ReadWriteByHandle(1, 4, []byte{0}); !errors.Is(err, ads.ErrInvalidSize) {
+		t.Errorf("overlong read = %v, want ErrInvalidSize", err)
+	}
+
+	// A short payload (< 8 bytes) fails in the response parser.
+	short := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdReadWrite {
+			return &fakeResp{payload: []byte{0x01, 0x02}}
+		}
+		return nil
+	})
+	if _, err := short.ReadWriteByHandle(1, 4, nil); err == nil {
+		t.Error("short read/write response should fail")
+	}
+}
+
+func TestReadWriteInvalidatesHandle(t *testing.T) {
+	// A by-handle not-found invalidates the cached handle, so the next
+	// lookup goes to the wire again (same stale-handle path as reads).
+	var handleHits int32
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			group, _, _, _ := parseReadReq(t, payload)
+			if group == ads.IGrpSymHndByName {
+				atomic.AddInt32(&handleHits, 1)
+				return &fakeResp{payload: readDataPayload(u32LE(5))}
+			}
+		case ads.CmdReadWrite:
+			return &fakeResp{payload: readErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+		}
+		return nil
+	})
+	if h, err := c.GetHandle("MAIN.x"); err != nil || h != 5 {
+		t.Fatalf("GetHandle = %d, %v", h, err)
+	}
+	if _, err := c.ReadWriteByHandle(5, 4, []byte{1}); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Fatalf("ReadWriteByHandle unknown = %v, want ErrSymbolNotFound", err)
+	}
+	if h, err := c.GetHandle("MAIN.x"); err != nil || h != 5 {
+		t.Fatalf("GetHandle after invalidation = %d, %v", h, err)
+	}
+	if atomic.LoadInt32(&handleHits) != 2 {
+		t.Errorf("handle lookups = %d, want 2 (cache must have been invalidated)", handleHits)
 	}
 }
 

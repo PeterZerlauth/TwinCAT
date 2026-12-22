@@ -210,6 +210,18 @@ err = c.Write("MAIN.byByte", 0xA5)      // typed write (encoded by the symbol ty
   the symbol/handle caches and all live notifications (cached handles would
   silently address the new device's table otherwise).
 
+## Atomic read/write (CmdReadWrite, 0x09)
+
+Implemented in `readwrite.go`: `ReadWrite(group, offset, readSize,
+writeData)` is the raw one-round-trip read+write — the Go counterpart of
+`AdsSyncReadWriteReqEx2`, with the read buffer as the returned slice
+instead of a caller-allocated one — and `ReadWriteByHandle(handle,
+readSize, writeData)` addresses `IGrpSymValByHnd` (0xF005), where the Go
+server applies write-then-read atomically under one table lock. The Go
+client has no typed `ReadWrite` yet: the name-based `Write` stays a plain
+write, so a typed atomic pair would need a read-type/write-type split the
+symbol entry does not carry.
+
 ## Device notifications (phase 2)
 
 Implemented in `notify.go`: `Notifications(name, transMode, cycleTime)

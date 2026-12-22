@@ -70,13 +70,11 @@ in order: **the next steps below**, then Phase 3.
 
 Mirrors the Open list in Task.md, topmost first:
 
-1. **Client `ReadWrite` (atomic read+write, cmdId 0x09).** The server
-   already serves and tests it (`server/handler.go` handleReadWrite:
-   0xF003 name→handle, 0xF004 value-by-name, 0xF005 atomic write-then-read);
-   the client package lacks the method. C++ equivalent:
-   `AdsSyncReadWriteReqEx2` / `AdsDevice::ReadWriteReqEx2`. Deliverables:
-   client method + unit tests (scripted router) + e2e test
-   (integration/client).
+1. ~~**Client `ReadWrite` (atomic read+write, cmdId 0x09).**~~ **Done
+   2026-12-22** — `client/readwrite.go`: `ReadWrite(group, offset,
+   readSize, writeData)` (the Go counterpart of `AdsSyncReadWriteReqEx2`)
+   and `ReadWriteByHandle(handle, readSize, writeData)` (atomic 0xF005
+   write-then-read); unit + e2e tests green.
 2. **Client API parity remainder.** SetState optional data buffer (C++
    `AdsSyncWriteControlReqEx` takes one; ours sends dataLen=0), client-side
    symbol download against the server's 0xF00A (IGrpSymDownload), and
