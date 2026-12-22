@@ -207,8 +207,13 @@ AmsConnection.cpp:303-352):
   payload's Result. Returning a Go error from `HandleFrame` makes the router
   set the header `ErrorCode` for you.
 
-Note: `IGrpSymInfoByName` (0xF007) and `IGrpSymVersion` (0xF008) exist but are
-unused by the C++ client — optional for v1.
+Note (2026-12-22, roadmap M5): `IGrpSymInfoByName` (0xF007) and
+`IGrpSymVersion` (0xF008) are unused by the C++ client but served for full
+symbol parity — 0xF007 answers `{DataType u32, Size u32}`, 0xF008 a single
+`u32` (version 1). `IGrpSymDownload` (0xF00A) is served under CMD_WRITE:
+a blob of `AdsSymbolEntry` structs (the 0xF00B upload encoding) registering
+symbol definitions. See GO-PORT-ANALYSIS.md §15 on the client-notifications
+branch for the detailed wire formats.
 
 Tests (table-driven, one per row above): each cmdId + each IGroup, success
 and error paths; READWRITE atomicity (concurrent read+write sees consistent

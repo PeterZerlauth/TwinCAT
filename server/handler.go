@@ -137,6 +137,37 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 			return nil, err
 		}
 		return clampRead(entry, size), nil
+	case ads.IGrpSymInfoByName:
+		// 0xF007: the symbol's data type and value size as two u32s —
+		// the metadata without the full entry header and strings
+		// (GO-PORT-ANALYSIS §15.1).
+		name, err := symbolName(tail)
+		if err != nil {
+			return nil, err
+		}
+		sym, err := s.table.Get(name)
+		if err != nil {
+			return nil, err
+		}
+		symSize, _ := typeSize(sym.DataType)
+		b := make([]byte, 8)
+		binary.LittleEndian.PutUint32(b[0:4], sym.DataType)
+		binary.LittleEndian.PutUint32(b[4:8], uint32(symSize))
+		return clampRead(b, size), nil
+	case ads.IGrpSymVersion:
+		// 0xF008: the symbol's version as a single u32. v1 has one
+		// symbol revision, so every symbol reports version 1; the name
+		// still has to resolve (GO-PORT-ANALYSIS §15.2).
+		name, err := symbolName(tail)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := s.table.Get(name); err != nil {
+			return nil, err
+		}
+		b := make([]byte, 4)
+		binary.LittleEndian.PutUint32(b, 1)
+		return clampRead(b, size), nil
 	case ads.IGrpSymUpload:
 		blob, err := s.table.UploadBlob()
 		if err != nil {
@@ -204,6 +235,12 @@ func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 		}
 		s.notifyChanged(sym.Name, data)
 		return nil
+	case ads.IGrpSymDownload:
+		// 0xF00A: a blob of AdsSymbolEntry structs (the upload-blob
+		// encoding) registering symbol definitions (GO-PORT-ANALYSIS
+		// §15.3). The wire carries definitions, not values — see
+		// SymbolTable.Download for the registration rules.
+		return s.table.Download(data)
 	case ads.IGrpSymReleaseHnd:
 		// AdsLib puts the handle in the write data with offset 0
 		// (AdsDevice.cpp:48); the roadmap's offset convention is

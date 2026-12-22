@@ -246,6 +246,72 @@ func (t *SymbolTable) InfoByName(name string) ([]byte, error) {
 	return encodeSymbolEntry(s), nil
 }
 
+// Download registers the symbols of a download blob (IGrpSymDownload,
+// 0xF00A — a blob of AdsSymbolEntry structs, the same encoding the upload
+// blob (0xF00B) uses). The wire carries definitions, not values: each new
+// symbol starts zero-initialized at its declared size. A name that already
+// exists is updated in place — the handle stays stable (roadmap S2: no
+// invalidation on re-registration) and the current value survives while
+// the size is unchanged — so downloading the same blob twice is
+// idempotent. The bit 5 (SymFlagReadOnly) of an entry's flags decides
+// writability, normalized to the Symbol.Flags invariant. The blob applies
+// atomically: when any entry is invalid (empty name, unsupported data
+// type, size/type mismatch) nothing is registered.
+func (t *SymbolTable) Download(blob []byte) error {
+	entries, err := ads.ParseSymbolEntries(blob)
+	if err != nil {
+		return symError(ads.ErrDeviceInvalidParam.Code, "download symbol: "+err.Error())
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	// Validate every entry before mutating anything, so a bad blob is a
+	// no-op rather than a partial registration.
+	for _, e := range entries {
+		if e.Name == "" {
+			return symError(ads.ErrDeviceInvalidParam.Code, "download symbol: empty name")
+		}
+		size, ok := typeSize(e.DataType)
+		if !ok {
+			return symError(ads.ErrDeviceInvalidParam.Code,
+				fmt.Sprintf("download symbol %s: unsupported data type 0x%X", strconv.Quote(e.Name), e.DataType))
+		}
+		if int(e.Size) != size {
+			return symError(ads.ErrDeviceInvalidParam.Code,
+				fmt.Sprintf("download symbol %s: entry size %d does not match data type 0x%X (%d bytes)",
+					strconv.Quote(e.Name), e.Size, e.DataType, size))
+		}
+	}
+	for _, e := range entries {
+		writable := e.Flags&ads.SymFlagReadOnly == 0
+		flags := uint32(0)
+		if !writable {
+			flags |= ads.SymFlagReadOnly
+		}
+		if s, ok := t.symbols[e.Name]; ok {
+			// Update in place: the handle is stable; the value survives
+			// while the size does not change.
+			s.DataType = e.DataType
+			s.Writable = writable
+			s.Flags = flags
+			if len(s.Value) != int(e.Size) {
+				s.Value = make([]byte, e.Size)
+			}
+			continue
+		}
+		s := &Symbol{
+			Name:     e.Name,
+			DataType: e.DataType,
+			Value:    make([]byte, e.Size),
+			Writable: writable,
+			Flags:    flags,
+			Handle:   uint32(len(t.order) + 1),
+		}
+		t.symbols[e.Name] = s
+		t.order = append(t.order, s)
+	}
+	return nil
+}
+
 // blobLocked builds the full upload blob. Callers must hold t.mu.
 func (t *SymbolTable) blobLocked() []byte {
 	var blob []byte

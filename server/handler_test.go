@@ -63,6 +63,27 @@ func u32At(b []byte, off int) uint32 { return binary.LittleEndian.Uint32(b[off :
 
 func u16At(b []byte, off int) uint16 { return binary.LittleEndian.Uint16(b[off : off+2]) }
 
+// dlEntry builds one AdsSymbolEntry record for a symbol download blob
+// (the 0xF00A request / 0xF00B upload encoding): a 30-byte header
+// (6 x u32 + 3 x u16) followed by the NUL-terminated name, type and
+// comment strings; the declared lengths exclude the NUL. The buffer's
+// zero fill doubles as the three terminators (comment length stays 0).
+func dlEntry(name, typ string, dataType, size, flags, iOffset uint32) []byte {
+	nb, tb := []byte(name), []byte(typ)
+	b := make([]byte, 30+len(nb)+len(tb)+3)
+	binary.LittleEndian.PutUint32(b[0:4], uint32(len(b)))      // EntryLength
+	binary.LittleEndian.PutUint32(b[4:8], ads.IGrpSymValByHnd) // IGroup
+	binary.LittleEndian.PutUint32(b[8:12], iOffset)            // IOffset
+	binary.LittleEndian.PutUint32(b[12:16], size)              // Size
+	binary.LittleEndian.PutUint32(b[16:20], dataType)          // DataType
+	binary.LittleEndian.PutUint32(b[20:24], flags)             // Flags
+	binary.LittleEndian.PutUint16(b[24:26], uint16(len(nb)))   // name length
+	binary.LittleEndian.PutUint16(b[26:28], uint16(len(tb)))   // type length
+	copy(b[30:], nb)
+	copy(b[30+len(nb)+1:], tb)
+	return b
+}
+
 // reqHeader builds a request header with distinguishable addresses.
 func reqHeader(cmdId uint16) ads.Header {
 	return ads.Header{
@@ -265,6 +286,39 @@ func TestHandleFrameRead(t *testing.T) {
 			// Data checked below via ParseSymbolEntries.
 		},
 		{
+			name:       "symbol info by name",
+			payload:    readPayload(ads.IGrpSymInfoByName, 0, 8, name...),
+			wantResult: 0,
+			wantData:   append(u32Bytes(ads.DTDInt), u32Bytes(4)...), // {DataType, Size}
+		},
+		{
+			name:       "symbol info clamped to requested size",
+			payload:    readPayload(ads.IGrpSymInfoByName, 0, 4, name...),
+			wantResult: 0,
+			wantData:   u32Bytes(ads.DTDInt), // DataType only
+		},
+		{
+			name:       "symbol info, unknown symbol",
+			payload:    readPayload(ads.IGrpSymInfoByName, 0, 8, []byte("MAIN.missing")...),
+			wantResult: ads.ErrSymbolNotFound.Code,
+		},
+		{
+			name:       "symbol info, empty name",
+			payload:    readPayload(ads.IGrpSymInfoByName, 0, 8),
+			wantResult: ads.ErrDeviceInvalidParam.Code,
+		},
+		{
+			name:       "symbol version",
+			payload:    readPayload(ads.IGrpSymVersion, 0, 4, name...),
+			wantResult: 0,
+			wantData:   u32Bytes(1), // v1: every symbol is version 1
+		},
+		{
+			name:       "symbol version, unknown symbol",
+			payload:    readPayload(ads.IGrpSymVersion, 0, 4, []byte("MAIN.missing")...),
+			wantResult: ads.ErrSymbolNotFound.Code,
+		},
+		{
 			name:       "upload info",
 			payload:    readPayload(ads.IGrpSymUploadInfo, 0, 8),
 			wantResult: 0,
@@ -432,7 +486,7 @@ func TestHandleFrameWrite(t *testing.T) {
 		},
 		{
 			name:       "unknown index group",
-			payload:    readPayload(ads.IGrpSymDownload, 0, 1, 0),
+			payload:    readPayload(0xF999, 0, 1, 0),
 			wantResult: ads.ErrInvalidGroup.Code,
 		},
 		{
@@ -463,6 +517,177 @@ func TestHandleFrameWrite(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHandleFrameDownload(t *testing.T) {
+	// Two new symbols: a writable DINT and a read-only WORD. Handles are
+	// assigned in insertion order, so on top of testServer's three they
+	// land on 4 and 5.
+	dlBlob := append(dlEntry("MAIN.dlInt", "DINT", ads.DTDInt, 4, 0, 0),
+		dlEntry("MAIN.dlRO", "WORD", ads.DTWord, 2, ads.SymFlagReadOnly, 0)...)
+
+	// download issues one CMD_WRITE with the blob and checks the result.
+	download := func(t *testing.T, s *Server, blob []byte) uint32 {
+		t.Helper()
+		_, payload := call(t, s, ads.CmdWrite,
+			readPayload(ads.IGrpSymDownload, 0, uint32(len(blob)), blob...))
+		if len(payload) != 4 {
+			t.Fatalf("payload = %d bytes, want 4", len(payload))
+		}
+		return u32At(payload, 0)
+	}
+
+	t.Run("register new symbols", func(t *testing.T) {
+		s := testServer(t)
+		if got := download(t, s, dlBlob); got != 0 {
+			t.Fatalf("result = 0x%X, want 0", got)
+		}
+		sym, err := s.Table().Get("MAIN.dlInt")
+		if err != nil {
+			t.Fatalf("Get dlInt: %v", err)
+		}
+		if sym.Handle != 4 || sym.DataType != ads.DTDInt || !sym.Writable ||
+			sym.Flags != 0 || !bytes.Equal(sym.Value, make([]byte, 4)) {
+			t.Errorf("dlInt = %+v, want handle 4, DINT, writable, zeroed 4 bytes", sym)
+		}
+		sym, err = s.Table().Get("MAIN.dlRO")
+		if err != nil {
+			t.Fatalf("Get dlRO: %v", err)
+		}
+		if sym.Handle != 5 || sym.DataType != ads.DTWord || sym.Writable ||
+			sym.Flags&ads.SymFlagReadOnly == 0 || !bytes.Equal(sym.Value, make([]byte, 2)) {
+			t.Errorf("dlRO = %+v, want handle 5, WORD, read-only, zeroed 2 bytes", sym)
+		}
+
+		// The new symbols are usable through the regular paths: resolve
+		// by name, read by handle, and the upload info grows.
+		_, p := call(t, s, ads.CmdRead, readPayload(ads.IGrpSymHndByName, 0, 4, []byte("MAIN.dlInt")...))
+		if got := u32At(p, 8); got != 4 {
+			t.Errorf("handle by name = %d, want 4", got)
+		}
+		_, p = call(t, s, ads.CmdRead, readPayload(ads.IGrpSymValByHnd, 4, 4))
+		if got := u32At(p, 0); got != 0 {
+			t.Errorf("read by handle result = 0x%X, want 0", got)
+		} else if data := p[8:]; !bytes.Equal(data, make([]byte, 4)) {
+			t.Errorf("read by handle data = %x, want zeroed", data)
+		}
+		_, p = call(t, s, ads.CmdRead, readPayload(ads.IGrpSymUploadInfo, 0, 8))
+		if got := u32At(p, 8); got != 5 {
+			t.Errorf("upload count = %d, want 5", got)
+		}
+	})
+
+	t.Run("re-download is idempotent and keeps values", func(t *testing.T) {
+		s := testServer(t)
+		if got := download(t, s, dlBlob); got != 0 {
+			t.Fatalf("first download: result = 0x%X", got)
+		}
+		// Set a value through the handle, then download the same blob.
+		_, p := call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 4, 4, 7, 0, 0, 0))
+		if got := u32At(p, 0); got != 0 {
+			t.Fatalf("value write: result = 0x%X", got)
+		}
+		if got := download(t, s, dlBlob); got != 0 {
+			t.Fatalf("second download: result = 0x%X", got)
+		}
+		sym, err := s.Table().Get("MAIN.dlInt")
+		if err != nil {
+			t.Fatalf("Get: %v", err)
+		}
+		if sym.Handle != 4 || !bytes.Equal(sym.Value, []byte{7, 0, 0, 0}) {
+			t.Errorf("dlInt = %+v, want handle 4 and the value kept", sym)
+		}
+		_, p = call(t, s, ads.CmdRead, readPayload(ads.IGrpSymUploadInfo, 0, 8))
+		if got := u32At(p, 8); got != 5 {
+			t.Errorf("upload count = %d, want 5 (no duplicate registration)", got)
+		}
+	})
+
+	t.Run("update in place flips writability", func(t *testing.T) {
+		s := testServer(t)
+		ro := dlEntry("MAIN.dlRO", "WORD", ads.DTWord, 2, ads.SymFlagReadOnly, 0)
+		if got := download(t, s, ro); got != 0 {
+			t.Fatalf("result = 0x%X, want 0", got)
+		}
+		rw := dlEntry("MAIN.dlRO", "WORD", ads.DTWord, 2, 0, 0)
+		if got := download(t, s, rw); got != 0 {
+			t.Fatalf("re-download: result = 0x%X", got)
+		}
+		sym, err := s.Table().Get("MAIN.dlRO")
+		if err != nil {
+			t.Fatalf("Get: %v", err)
+		}
+		if sym.Handle != 4 || !sym.Writable || sym.Flags != 0 {
+			t.Errorf("dlRO = %+v, want handle 4, writable, flags cleared", sym)
+		}
+		// And the table invariant holds: a write is now accepted.
+		_, p := call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 4, 2, 1, 0))
+		if got := u32At(p, 0); got != 0 {
+			t.Errorf("write after re-download: result = 0x%X, want 0", got)
+		}
+	})
+
+	t.Run("size change re-zeroes the value", func(t *testing.T) {
+		s := testServer(t)
+		if got := download(t, s, dlEntry("MAIN.dlInt", "DINT", ads.DTDInt, 4, 0, 0)); got != 0 {
+			t.Fatalf("result = 0x%X, want 0", got)
+		}
+		_, p := call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 4, 4, 7, 0, 0, 0))
+		if got := u32At(p, 0); got != 0 {
+			t.Fatalf("value write: result = 0x%X", got)
+		}
+		// Same name, narrower type: the handle stays, the value is
+		// re-zeroed at the new size.
+		if got := download(t, s, dlEntry("MAIN.dlInt", "INT", ads.DTInt, 2, 0, 0)); got != 0 {
+			t.Fatalf("re-download: result = 0x%X", got)
+		}
+		sym, err := s.Table().Get("MAIN.dlInt")
+		if err != nil {
+			t.Fatalf("Get: %v", err)
+		}
+		if sym.Handle != 4 || sym.DataType != ads.DTInt ||
+			!bytes.Equal(sym.Value, make([]byte, 2)) {
+			t.Errorf("dlInt = %+v, want handle 4, INT, re-zeroed 2 bytes", sym)
+		}
+	})
+
+	t.Run("invalid blob registers nothing", func(t *testing.T) {
+		good := dlEntry("MAIN.ok", "DINT", ads.DTDInt, 4, 0, 0)
+		for _, tc := range []struct {
+			name string
+			bad  []byte
+		}{
+			{"unsupported type", dlEntry("MAIN.bad", "STRING", ads.DTString, 7, 0, 0)},
+			{"size mismatch", dlEntry("MAIN.bad", "DINT", ads.DTDInt, 8, 0, 0)},
+			{"empty name", dlEntry("", "", 0, 0, 0, 0)},
+			{"malformed", []byte{1, 2}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				s := testServer(t)
+				// The good entry comes first: the whole blob must be a
+				// no-op, not a partial registration.
+				if got := download(t, s, append(append([]byte{}, good...), tc.bad...)); got != ads.ErrDeviceInvalidParam.Code {
+					t.Fatalf("result = 0x%X, want 0x%X", got, ads.ErrDeviceInvalidParam.Code)
+				}
+				if _, err := s.Table().Get("MAIN.ok"); err == nil {
+					t.Error("MAIN.ok registered despite the failed download")
+				}
+				if _, err := s.Table().Get("MAIN.bad"); err == nil {
+					t.Error("MAIN.bad registered despite the failed download")
+				}
+			})
+		}
+	})
+
+	t.Run("empty blob is a no-op", func(t *testing.T) {
+		s := testServer(t)
+		if got := download(t, s, nil); got != 0 {
+			t.Fatalf("result = 0x%X, want 0", got)
+		}
+		if s.Table().Len() != 3 {
+			t.Errorf("table length = %d, want 3", s.Table().Len())
+		}
+	})
 }
 
 func TestHandleFrameReadWrite(t *testing.T) {

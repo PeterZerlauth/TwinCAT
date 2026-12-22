@@ -89,9 +89,10 @@ timeout), `Read`/`ReadByHandle`/`ReadByName`, `Write`/`WriteByHandle`/
 - **Services:** READ (0x02), WRITE (0x03), READ_WRITE (0x09), READ_STATE
   (0x04), WRITE_CONTROL (0x05), READ_DEVICE_INFO (0x01).
 - **Symbol index groups:** 0xF003 (handle by name), 0xF004 (value by name),
-  0xF005 (value by handle), 0xF006 (release handle), 0xF009 (info by name,
-  extended), 0xF00B (symbol upload), 0xF00C (upload info), 0xF100 (device
-  data). Planned next: 0xF007, 0xF008, 0xF00A (symbol parity).
+  0xF005 (value by handle), 0xF006 (release handle), 0xF007 (info by name),
+  0xF008 (symbol version), 0xF009 (info by name, extended), 0xF00A (symbol
+  download), 0xF00B (symbol upload), 0xF00C (upload info), 0xF100 (device
+  data) — the full 0xF003–0xF00C parity range.
 - **Device notifications:** ADD/DEL/push (0x06/0x07/0x08) for symbol-watch
   changes, server side.
 - **Lifecycle:** `Start`/`Stop` facade (`server/lifecycle.go`) that dials the

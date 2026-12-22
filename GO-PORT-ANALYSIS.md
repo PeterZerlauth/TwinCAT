@@ -807,7 +807,7 @@ This section summarizes the actual state of the Go port relative to the C++ refe
 ### Remaining Gaps (Out of Scope)
 - **Rich Data Types**: Only fixed-size numeric types (INT, DINT, REAL, etc.) and BOOL are supported. `STRING`, `WSTRING`, and `BIGTYPE` (structs/arrays) are currently rejected.
 - **Write-by-Name**: `IGrpSymValByName` (0xF004) is served for reads but rejected for writes, as the reference client always uses handles for writes.
-- **Unused Groups**: Groups `0xF007` (INFOBYNAME), `0xF008` (VERSION), and `0xF00A` (DOWNLOAD) are not served (unused by AdsLib).
+- **Unused Groups**: Groups `0xF007` (INFOBYNAME), `0xF008` (VERSION), and `0xF00A` (DOWNLOAD) are unused by AdsLib, but the Go server serves them for full 0xF003–0xF00C parity (roadmap M5, 2026-12-22): 0xF007 answers `{DataType u32, Size u32}`, 0xF008 a single `u32` version (1), and 0xF00A registers symbols from an upload-format entry blob under CMD_WRITE.
 - **Facade API**: The simplified `Start()`/`Stop()` API proposed in S7/R8 is not yet implemented; the current API requires manual lifecycle management (`Register` $\to$ `Serve`).
 - **Secure ADS**: TLS support is deferred.
 
