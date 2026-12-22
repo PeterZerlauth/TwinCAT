@@ -66,7 +66,6 @@ func TestSymbolTableAddErrors(t *testing.T) {
 		{"duplicate", "ok", ads.DTByte, []byte{2}, ads.ErrDeviceExists},
 		{"empty string", "s", ads.DTString, nil, ads.ErrDeviceInvalidParam},
 		{"odd wstring", "w2", ads.DTWString, []byte{1, 2, 3}, ads.ErrDeviceInvalidParam},
-		{"bigtype", "b", ads.DTBigType, []byte{1, 2}, ads.ErrDeviceInvalidParam},
 		{"void type", "v", ads.DTVoid, nil, ads.ErrDeviceInvalidParam},
 		{"wrong size", "w", ads.DTWord, []byte{1, 2, 3}, ads.ErrDeviceInvalidParam},
 		{"empty value for bool", "e", ads.DTBool, nil, ads.ErrDeviceInvalidParam},
@@ -166,6 +165,94 @@ func TestSymbolTableStrings(t *testing.T) {
 	}
 	if _, err := tbl2.Get("ok"); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("bad download was not atomic: ok registered = %v", err)
+	}
+}
+
+// TestSymbolTableBigType pins the BIGTYPE (struct/array/user-defined)
+// support: the value is the raw little-endian memory image and its length
+// IS the symbol's wire size (any length ≥ 0, like the strings — but with
+// no NUL/even-size constraint, the server never interprets the bytes). The
+// exact-size write rule still applies, the upload blob reports the BIGTYPE
+// type name and buffer size, and a download blob may define BIGTYPE
+// symbols at their declared size.
+func TestSymbolTableBigType(t *testing.T) {
+	tbl := NewSymbolTable()
+	s, err := tbl.Add("MAIN.point", ads.DTBigType, []byte{0x01, 0x02, 0x03, 0x04}, true)
+	if err != nil {
+		t.Fatalf("Add BIGTYPE: %v", err)
+	}
+	if len(s.Value) != 4 || s.Handle != 1 {
+		t.Errorf("BIGTYPE symbol = %+v, want 4-byte value, handle 1", s)
+	}
+
+	// An empty BIGTYPE (zero-sized struct) is a valid definition.
+	if _, err := tbl.Add("MAIN.empty", ads.DTBigType, nil, true); err != nil {
+		t.Errorf("Add empty BIGTYPE: %v", err)
+	}
+
+	// The exact-size write rule still applies.
+	if err := tbl.Set("MAIN.point", []byte{9, 9, 9, 9}); err != nil {
+		t.Errorf("Set same size: %v", err)
+	}
+	got, err := tbl.Get("MAIN.point")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if !bytes.Equal(got.Value, []byte{9, 9, 9, 9}) {
+		t.Errorf("value after Set = %v, want [9 9 9 9]", got.Value)
+	}
+	if err := tbl.Set("MAIN.point", []byte{1, 2, 3}); !errors.Is(err, ads.ErrDeviceInvalidParam) {
+		t.Errorf("Set wrong size: %v, want ErrDeviceInvalidParam", err)
+	}
+
+	// Read-only symbols reject writes like every other type.
+	ro, err := tbl.Add("MAIN.ro", ads.DTBigType, []byte{1, 2}, false)
+	if err != nil {
+		t.Fatalf("Add read-only BIGTYPE: %v", err)
+	}
+	if ro.Writable {
+		t.Error("read-only symbol reports Writable")
+	}
+	if err := tbl.Set("MAIN.ro", []byte{3, 4}); !errors.Is(err, ads.ErrAccessDenied) {
+		t.Errorf("Set read-only: %v, want ErrAccessDenied", err)
+	}
+
+	// The upload blob reports the BIGTYPE type name and buffer sizes.
+	blob, err := tbl.UploadBlob()
+	if err != nil {
+		t.Fatalf("UploadBlob: %v", err)
+	}
+	entries, err := ads.ParseSymbolEntries(blob)
+	if err != nil {
+		t.Fatalf("ParseSymbolEntries: %v", err)
+	}
+	if len(entries) != 3 {
+		t.Fatalf("upload entries = %d, want 3", len(entries))
+	}
+	for _, e := range entries {
+		if e.DataType != ads.DTBigType || e.Type != "BIGTYPE" {
+			t.Errorf("upload entry %+v, want BIGTYPE", e)
+		}
+	}
+	if entries[0].Size != 4 || entries[1].Size != 0 || entries[2].Size != 2 {
+		t.Errorf("upload sizes = %d/%d/%d, want 4/0/2",
+			entries[0].Size, entries[1].Size, entries[2].Size)
+	}
+
+	// A download blob may define BIGTYPE symbols at their declared size.
+	tbl2 := NewSymbolTable()
+	dl := ads.EncodeSymbolEntries([]ads.SymbolEntry{{
+		Name: "MAIN.dl", DataType: ads.DTBigType, Size: 6,
+	}})
+	if err := tbl2.Download(dl); err != nil {
+		t.Fatalf("Download BIGTYPE: %v", err)
+	}
+	d, err := tbl2.Get("MAIN.dl")
+	if err != nil {
+		t.Fatalf("Get downloaded: %v", err)
+	}
+	if len(d.Value) != 6 {
+		t.Errorf("downloaded value = %v, want 6 zero bytes", d.Value)
 	}
 }
 

@@ -90,9 +90,10 @@ func startRouter(t *testing.T, netID ads.NetId) *router.Router {
 //
 // The layout mirrors server testServer (server/handler_test.go) — handle
 // 1 MAIN.nCounter (DINT, writable, 42), handle 2 MAIN.byFlag (BOOL,
-// writable, true), handle 3 MAIN.roConst (WORD, read-only, 0x0102 LE) —
-// because handles are insertion-order and the client's checks assume them.
-// Keep the two in sync.
+// writable, true), handle 3 MAIN.roConst (WORD, read-only, 0x0102 LE),
+// handle 4 MAIN.pt (BIGTYPE, writable, {1,2,3,4}) — because handles are
+// insertion-order and the client's checks assume them. Keep the two in
+// sync.
 //
 // The conn lifecycle belongs to the test (Register/Serve are the exported
 // building blocks): registration completes synchronously before the client
@@ -110,6 +111,11 @@ func startGoServer(t *testing.T, r *router.Router) *server.Server {
 	}
 	if err := s.AddReadOnlySymbol("MAIN.roConst", ads.DTWord, []byte{0x02, 0x01}); err != nil {
 		t.Fatalf("AddReadOnlySymbol MAIN.roConst: %v", err)
+	}
+	// BIGTYPE (struct/array/user-defined): a raw little-endian memory
+	// image; the C++ checks read/write it as opaque bytes (handle 4).
+	if err := s.AddSymbol("MAIN.pt", ads.DTBigType, []byte{1, 2, 3, 4}); err != nil {
+		t.Fatalf("AddSymbol MAIN.pt: %v", err)
 	}
 
 	conn, err := net.Dial("tcp", r.Address())

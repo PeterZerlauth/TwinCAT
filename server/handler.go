@@ -160,10 +160,14 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		if err != nil {
 			return nil, err
 		}
-		symSize, _ := typeSize(sym.DataType)
+		// The value's length IS the wire size for every type the table
+		// accepts (Add/Download enforce it): fixed-size types match
+		// their typeSize, variable-size ones (STRING/WSTRING/BIGTYPE)
+		// carry their buffer length — typeSize alone would report 0
+		// for those.
 		b := make([]byte, 8)
 		binary.LittleEndian.PutUint32(b[0:4], sym.DataType)
-		binary.LittleEndian.PutUint32(b[4:8], uint32(symSize))
+		binary.LittleEndian.PutUint32(b[4:8], uint32(len(sym.Value)))
 		return clampRead(b, size), nil
 	case ads.IGrpSymVersion:
 		// 0xF008: the symbol's version as a single u32. v1 has one

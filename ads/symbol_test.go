@@ -288,8 +288,62 @@ func TestEncodeValueTypeMismatch(t *testing.T) {
 	if _, err := EncodeValue(DTInt, int32(1)); err == nil {
 		t.Errorf("EncodeValue(DTInt, int32): want error")
 	}
+	if _, err := EncodeValue(DTBigType, "not bytes"); err == nil {
+		t.Errorf("EncodeValue(DTBigType, string): want error")
+	}
 	if _, err := EncodeValue(0x99, uint32(1)); err == nil {
 		t.Errorf("EncodeValue(unsupported): want error")
+	}
+}
+
+// TestBigTypeCodec pins the BIGTYPE (struct/array/user-defined) value
+// encoding: the value IS its raw little-endian memory image, passed through
+// as []byte in both directions — with copies at both ends so neither side
+// can alias the other's buffer.
+func TestBigTypeCodec(t *testing.T) {
+	src := []byte{0x01, 0x02, 0xFF, 0x80}
+
+	enc, err := EncodeValue(DTBigType, src)
+	if err != nil {
+		t.Fatalf("EncodeValue: %v", err)
+	}
+	if !bytes.Equal(enc, src) {
+		t.Errorf("EncodeValue = %x, want %x", enc, src)
+	}
+	// The encoded buffer is a copy: mutating the source must not touch it.
+	src[0] = 0xEE
+	if enc[0] != 0x01 {
+		t.Errorf("EncodeValue aliases the input: %x", enc)
+	}
+
+	dec, err := DecodeValue(DTBigType, enc)
+	if err != nil {
+		t.Fatalf("DecodeValue: %v", err)
+	}
+	b, ok := dec.([]byte)
+	if !ok {
+		t.Fatalf("DecodeValue = %T, want []byte", dec)
+	}
+	if !bytes.Equal(b, []byte{0x01, 0x02, 0xFF, 0x80}) {
+		t.Errorf("DecodeValue = %x", b)
+	}
+	// The decoded value is a copy: mutating it must not touch the source.
+	enc[0] = 0xEE
+	if b[0] != 0x01 {
+		t.Errorf("DecodeValue aliases the input: %x", b)
+	}
+
+	// Empty images round-trip (zero-sized struct).
+	enc, err = EncodeValue(DTBigType, []byte{})
+	if err != nil || len(enc) != 0 {
+		t.Errorf("EncodeValue(empty) = %x, %v; want empty, nil", enc, err)
+	}
+	dec, err = DecodeValue(DTBigType, nil)
+	if err != nil {
+		t.Fatalf("DecodeValue(nil): %v", err)
+	}
+	if b, ok := dec.([]byte); !ok || len(b) != 0 {
+		t.Errorf("DecodeValue(nil) = %#v, want empty []byte", dec)
 	}
 }
 

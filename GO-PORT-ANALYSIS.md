@@ -865,7 +865,7 @@ This section summarizes the actual state of the Go port relative to the C++ refe
 - **Handle Stability**: Handles are simple 1-based indices into the symbol table and are not recycled in v1.
 
 ### Remaining Gaps
-- **Rich Data Types**: fixed-size numeric types (INT, DINT, REAL, etc.), BOOL, and — since 2026-12-22 (commit 94615b4) — `STRING`/`WSTRING` (variable-size, NUL-padded wire format) are supported. `BIGTYPE` (structs/arrays/user-defined types) is still rejected; tracked as a roadmap item (roadmap.md user suggestions item 5). Flattened `name.field` symbols work today via per-field AddSymbol.
+- **Rich Data Types**: fixed-size numeric types (INT, DINT, REAL, etc.), BOOL, `STRING`/`WSTRING` (variable-size, NUL-padded wire format, 2026-12-22 commit 94615b4) and — since 2026-12-22 — `BIGTYPE` (structs/arrays/user-defined types: the value is a raw little-endian memory image of any length, moved as-is by READ/WRITE/READ_WRITE; wire parity verified with the C++ AdsLib harness) are all supported. Flattened `name.field` symbols work via per-field AddSymbol. No known gaps remain here.
 - **Write-by-Name**: `IGrpSymValByName` (0xF004) is served for reads but rejected for writes, as the reference client always uses handles for writes. Tracked as a roadmap item (roadmap.md user suggestions item 6).
 - **Unused Groups**: Groups `0xF007` (INFOBYNAME), `0xF008` (VERSION), and `0xF00A` (DOWNLOAD) are unused by AdsLib, but the Go server serves them for full 0xF003–0xF00C parity (roadmap M5, 2026-12-22): 0xF007 answers `{DataType u32, Size u32}`, 0xF008 a single `u32` version (1), and 0xF00A registers symbols from an upload-format entry blob under CMD_WRITE.
 - **RPC**: symbol attributes & `InvokeRpcMethod` deferred to Phase 3 (§16, server/roadmap.md Phase 3).

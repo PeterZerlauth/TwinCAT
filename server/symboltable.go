@@ -10,9 +10,9 @@ import (
 
 // Symbol is one entry of the server's symbol table. Value holds the
 // little-endian wire bytes; fixed-size types have their length fixed by
-// DataType (see typeSize), STRING/WSTRING symbols carry their declared
-// buffer length as the value length (see stringSize). Flags carries the
-// ADS symbol flags;
+// DataType (see typeSize), variable-size types (STRING/WSTRING/BIGTYPE)
+// carry their buffer length as the value length (see variableSize). Flags
+// carries the ADS symbol flags;
 // bit 5 (ads.SymFlagReadOnly) is set exactly when Writable is false.
 // Handle is the 1-based insertion index, assigned at Add time and never
 // reused (roadmap S2: stable handles, no free list).
@@ -56,11 +56,13 @@ func symError(code uint32, op string) error {
 }
 
 // Add registers a new symbol. Fixed-size types must match their wire size
-// exactly; STRING and WSTRING are variable-size — the value is the whole
-// NUL-terminated buffer (no length header on the wire, see
-// ads/plcstring.go), so any sane length is accepted and becomes the
-// symbol's size. BIGTYPE and VOID are rejected (no fixed encoding).
-// Duplicate names are rejected. The returned symbol is a copy.
+// exactly; STRING, WSTRING and BIGTYPE are variable-size — the value is the
+// whole buffer (no length header on the wire), so any sane length is
+// accepted and becomes the symbol's size: for the strings it is the
+// NUL-terminated PLC buffer (see ads/plcstring.go), for BIGTYPE (struct/
+// array/user-defined) the raw little-endian memory image. VOID is rejected
+// (no encoding). Duplicate names are rejected. The returned symbol is a
+// copy.
 func (t *SymbolTable) Add(name string, dataType uint32, value []byte, writable bool) (*Symbol, error) {
 	if name == "" {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code, "add symbol: empty name")
@@ -70,7 +72,7 @@ func (t *SymbolTable) Add(name string, dataType uint32, value []byte, writable b
 	}
 	size, ok := typeSize(dataType)
 	if !ok {
-		size, ok = stringSize(dataType, len(value))
+		size, ok = variableSize(dataType, len(value))
 	}
 	if !ok {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
@@ -277,7 +279,7 @@ func (t *SymbolTable) Download(blob []byte) error {
 		}
 		size, ok := typeSize(e.DataType)
 		if !ok {
-			size, ok = stringSize(e.DataType, int(e.Size))
+			size, ok = variableSize(e.DataType, int(e.Size))
 		}
 		if !ok {
 			return symError(ads.ErrDeviceInvalidParam.Code,
@@ -347,9 +349,9 @@ func encodeSymbolEntry(s *Symbol) []byte {
 	})
 }
 
-// typeSize returns the fixed wire size of a v1 data type. STRING and
-// WSTRING are variable-size (see stringSize); BIGTYPE and VOID have no
-// fixed encoding and are rejected by Add.
+// typeSize returns the fixed wire size of a v1 data type. STRING, WSTRING
+// and BIGTYPE are variable-size (see variableSize); VOID has no encoding
+// and is rejected by Add.
 func typeSize(dataType uint32) (int, bool) {
 	switch dataType {
 	case ads.DTBool, ads.DTSInt, ads.DTByte:
@@ -365,12 +367,14 @@ func typeSize(dataType uint32) (int, bool) {
 	}
 }
 
-// stringSize validates a STRING/WSTRING buffer definition and returns its
-// wire size: for strings the buffer length IS the symbol's size (no length
-// header on the wire — see ads/plcstring.go). STRING needs ≥ 1 byte (at
-// least the NUL terminator), WSTRING an even ≥ 2 (UTF-16 code units + NUL
-// word). Any other data type reports false — strings only.
-func stringSize(dataType uint32, size int) (int, bool) {
+// variableSize validates a variable-size type's definition and returns its
+// wire size: for these types the buffer length IS the symbol's size (no
+// length header on the wire). STRING needs ≥ 1 byte (at least the NUL
+// terminator), WSTRING an even ≥ 2 (UTF-16 code units + NUL word), and
+// BIGTYPE (struct/array/user-defined) any length ≥ 0 — its value is a raw
+// little-endian memory image the server never interprets. Any other data
+// type reports false.
+func variableSize(dataType uint32, size int) (int, bool) {
 	switch dataType {
 	case ads.DTString:
 		if size < 1 {
@@ -381,6 +385,8 @@ func stringSize(dataType uint32, size int) (int, bool) {
 		if size < 2 || size%2 != 0 {
 			return 0, false
 		}
+		return size, true
+	case ads.DTBigType:
 		return size, true
 	}
 	return 0, false

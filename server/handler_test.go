@@ -306,6 +306,14 @@ func TestHandleFrameRead(t *testing.T) {
 			wantData:   u32Bytes(ads.DTDInt), // DataType only
 		},
 		{
+			// Variable-size symbols report their buffer length, not 0:
+			// MAIN.greeting is STRING(6) — a 7-byte NUL-terminated buffer.
+			name:       "symbol info, variable-size STRING reports buffer size",
+			payload:    readPayload(ads.IGrpSymInfoByName, 0, 8, []byte("MAIN.greeting")...),
+			wantResult: 0,
+			wantData:   append(u32Bytes(ads.DTString), u32Bytes(7)...),
+		},
+		{
 			name:       "symbol info, unknown symbol",
 			payload:    readPayload(ads.IGrpSymInfoByName, 0, 8, []byte("MAIN.missing")...),
 			wantResult: ads.ErrSymbolNotFound.Code,
@@ -872,4 +880,129 @@ func TestHandleFrameReadWriteAtomicity(t *testing.T) {
 	if err := <-readErr; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestHandleFrameBigType drives BIGTYPE (struct/array/user-defined)
+// symbols end-to-end through the handler: reads return the raw memory
+// image, writes enforce the exact-size rule, READ_WRITE round-trips the
+// bytes, 0xF007 reports the buffer size, the upload blob carries the
+// BIGTYPE type name, and a download blob may define BIGTYPE symbols. It
+// uses its own fixture — testServer's layout is pinned by the upload-info
+// count assertion above.
+func TestHandleFrameBigType(t *testing.T) {
+	s := NewServer("TESTSERVER", 851)
+	tbl := s.Table()
+	if _, err := tbl.Add("MAIN.pt", ads.DTBigType, []byte{1, 2, 3, 4}, true); err != nil {
+		t.Fatalf("Add pt: %v", err)
+	}
+	if _, err := tbl.Add("MAIN.roPt", ads.DTBigType, []byte{0xAA, 0xBB}, false); err != nil {
+		t.Fatalf("Add roPt: %v", err)
+	}
+	ptName := []byte("MAIN.pt")
+
+	t.Run("read by name and handle", func(t *testing.T) {
+		_, p := call(t, s, ads.CmdRead, readPayload(ads.IGrpSymValByName, 0, 4, ptName...))
+		if got := u32At(p, 0); got != 0 {
+			t.Fatalf("read by name result = 0x%X, want 0", got)
+		}
+		if data := p[8:]; !bytes.Equal(data, []byte{1, 2, 3, 4}) {
+			t.Errorf("read by name data = %x, want 01020304", data)
+		}
+		// Clamped to the requested size.
+		_, p = call(t, s, ads.CmdRead, readPayload(ads.IGrpSymValByName, 0, 2, ptName...))
+		if data := p[8:]; !bytes.Equal(data, []byte{1, 2}) {
+			t.Errorf("clamped data = %x, want 0102", data)
+		}
+		_, p = call(t, s, ads.CmdRead, readPayload(ads.IGrpSymValByHnd, 1, 4))
+		if data := p[8:]; !bytes.Equal(data, []byte{1, 2, 3, 4}) {
+			t.Errorf("read by handle data = %x, want 01020304", data)
+		}
+	})
+
+	t.Run("write enforces exact size and writability", func(t *testing.T) {
+		_, p := call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 1, 4, 5, 6, 7, 8))
+		if got := u32At(p, 0); got != 0 {
+			t.Fatalf("write result = 0x%X, want 0", got)
+		}
+		sym, err := tbl.Get("MAIN.pt")
+		if err != nil {
+			t.Fatalf("Get: %v", err)
+		}
+		if !bytes.Equal(sym.Value, []byte{5, 6, 7, 8}) {
+			t.Errorf("table value = %x, want 05060708", sym.Value)
+		}
+		_, p = call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 1, 3, 1, 2, 3))
+		if got := u32At(p, 0); got != ads.ErrDeviceInvalidParam.Code {
+			t.Errorf("wrong-size write result = 0x%X, want 0x%X", got, ads.ErrDeviceInvalidParam.Code)
+		}
+		_, p = call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 2, 2, 1, 2))
+		if got := u32At(p, 0); got != ads.ErrAccessDenied.Code {
+			t.Errorf("read-only write result = 0x%X, want 0x%X", got, ads.ErrAccessDenied.Code)
+		}
+	})
+
+	t.Run("read-write round-trips the bytes", func(t *testing.T) {
+		_, p := call(t, s, ads.CmdReadWrite, rwPayload(ads.IGrpSymValByHnd, 1, 4, 9, 9, 9, 9))
+		if got := u32At(p, 0); got != 0 {
+			t.Fatalf("read-write result = 0x%X, want 0", got)
+		}
+		if data := p[8:]; !bytes.Equal(data, []byte{9, 9, 9, 9}) {
+			t.Errorf("read-write data = %x, want 09090909 (post-write value)", data)
+		}
+		_, p = call(t, s, ads.CmdReadWrite, rwPayload(ads.IGrpSymValByHnd, 2, 2, 1, 2))
+		if got := u32At(p, 0); got != ads.ErrAccessDenied.Code {
+			t.Errorf("read-only read-write result = 0x%X, want 0x%X", got, ads.ErrAccessDenied.Code)
+		}
+	})
+
+	t.Run("metadata and upload report BIGTYPE", func(t *testing.T) {
+		// 0xF007: data type 0x41 and the buffer size.
+		_, p := call(t, s, ads.CmdRead, readPayload(ads.IGrpSymInfoByName, 0, 8, ptName...))
+		if got := u32At(p, 0); got != 0 {
+			t.Fatalf("info result = 0x%X, want 0", got)
+		}
+		if got := u32At(p, 8); got != ads.DTBigType {
+			t.Errorf("info DataType = 0x%X, want 0x41", got)
+		}
+		if got := u32At(p, 12); got != 4 {
+			t.Errorf("info Size = %d, want 4", got)
+		}
+
+		// The upload blob carries the BIGTYPE entries at their sizes.
+		_, p = call(t, s, ads.CmdRead, readPayload(ads.IGrpSymUploadInfo, 0, 8))
+		count, size := u32At(p, 8), u32At(p, 12)
+		if count != 2 || size == 0 {
+			t.Fatalf("upload info = {%d, %d}, want {2, >0}", count, size)
+		}
+		_, up := call(t, s, ads.CmdRead, readPayload(ads.IGrpSymUpload, 0, size))
+		entries, err := ads.ParseSymbolEntries(up[8:])
+		if err != nil {
+			t.Fatalf("upload blob: %v", err)
+		}
+		if len(entries) != 2 || entries[0].DataType != ads.DTBigType ||
+			entries[0].Type != "BIGTYPE" || entries[0].Size != 4 || entries[1].Size != 2 {
+			t.Errorf("upload entries = %+v, want BIGTYPE 4/2", entries)
+		}
+	})
+
+	t.Run("download defines a BIGTYPE symbol", func(t *testing.T) {
+		blob := dlEntry("MAIN.dlPt", "BIGTYPE", ads.DTBigType, 6, 0, 0)
+		_, p := call(t, s, ads.CmdWrite,
+			readPayload(ads.IGrpSymDownload, 0, uint32(len(blob)), blob...))
+		if got := u32At(p, 0); got != 0 {
+			t.Fatalf("download result = 0x%X, want 0", got)
+		}
+		sym, err := tbl.Get("MAIN.dlPt")
+		if err != nil {
+			t.Fatalf("Get dlPt: %v", err)
+		}
+		if sym.Handle != 3 || sym.DataType != ads.DTBigType || !sym.Writable ||
+			!bytes.Equal(sym.Value, make([]byte, 6)) {
+			t.Errorf("dlPt = %+v, want handle 3, BIGTYPE, writable, zeroed 6 bytes", sym)
+		}
+		_, p = call(t, s, ads.CmdRead, readPayload(ads.IGrpSymValByHnd, 3, 6))
+		if data := p[8:]; !bytes.Equal(data, make([]byte, 6)) {
+			t.Errorf("downloaded read data = %x, want zeroed", data)
+		}
+	})
 }

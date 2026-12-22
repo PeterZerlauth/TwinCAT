@@ -18,9 +18,11 @@
 //
 // Values are parsed and formatted according to the symbol's ADS data type
 // (BOOL, SINT, INT, DINT, LINT, BYTE, WORD, DWORD, LWORD, REAL, LREAL,
-// STRING, WSTRING). PLC strings are fixed-size NUL-terminated buffers:
-// read prints the text up to the NUL, write encodes the text into the
-// symbol's buffer and rejects text that does not fit.
+// STRING, WSTRING, BIGTYPE). PLC strings are fixed-size NUL-terminated
+// buffers: read prints the text up to the NUL, write encodes the text into
+// the symbol's buffer and rejects text that does not fit. BIGTYPE (struct/
+// array/user-defined) values are raw little-endian memory images, given
+// and printed as hex bytes ("01 02 ff").
 //
 // The target device is addressed under the router's own AMS NetId (learned
 // when the local port opens — the identity every server on this machine
@@ -29,10 +31,12 @@
 package main
 
 import (
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/client"
@@ -356,6 +360,25 @@ func parseValue(dt uint32, s string) (any, error) {
 		// encodes it into the symbol's NUL-terminated buffer and rejects
 		// text that does not fit the declared size.
 		return s, nil
+	case ads.DTBigType:
+		// BIGTYPE (struct/array/user-defined): the value IS its raw
+		// little-endian memory image — supply it as hex bytes, e.g.
+		// "01 02 ff" or "0x01,0x02,0xff" (separators optional).
+		var out []byte
+		for _, tok := range strings.FieldsFunc(s, func(r rune) bool {
+			return r == ' ' || r == '\t' || r == ':' || r == ',' || r == '-'
+		}) {
+			tok = strings.TrimPrefix(strings.TrimPrefix(tok, "0x"), "0X")
+			b, err := hex.DecodeString(tok)
+			if err != nil || len(b) == 0 {
+				return nil, fmt.Errorf("parse %q as BIGTYPE: want hex bytes like \"01 02 ff\"", s)
+			}
+			out = append(out, b...)
+		}
+		if len(out) == 0 {
+			return nil, fmt.Errorf("parse %q as BIGTYPE: want at least one hex byte", s)
+		}
+		return out, nil
 	default:
 		return nil, fmt.Errorf("writing %s symbols is not supported", ads.DataTypeName(dt))
 	}
@@ -390,6 +413,10 @@ func formatValue(v any) string {
 		// STRING/WSTRING symbols decode to their text (NUL-terminated
 		// buffer, see ads/plcstring.go) — print it as-is.
 		return n
+	case []byte:
+		// BIGTYPE symbols decode to their raw memory image
+		// (ads.DecodeValue) — print it as hex.
+		return hex.EncodeToString(n)
 	default:
 		return fmt.Sprintf("%v", v)
 	}

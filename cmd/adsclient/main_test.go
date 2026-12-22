@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,16 @@ func TestParseValue(t *testing.T) {
 		{ads.DTLWord, "18446744073709551615", ^uint64(0), false},
 		{ads.DTReal, "3.5", float32(3.5), false},
 		{ads.DTLReal, "2.75", float64(2.75), false},
+		// BIGTYPE: hex bytes, any separators (or none), 0x prefix
+		// optional; at least one byte required.
+		{ads.DTBigType, "01 02 ff", []byte{0x01, 0x02, 0xFF}, false},
+		{ads.DTBigType, "0x01,0x02,0xff", []byte{0x01, 0x02, 0xFF}, false},
+		{ads.DTBigType, "deadbeef", []byte{0xDE, 0xAD, 0xBE, 0xEF}, false},
+		{ads.DTBigType, "ff", []byte{0xFF}, false},
+		{ads.DTBigType, "", nil, true},
+		{ads.DTBigType, "xyz", nil, true},
+		{ads.DTBigType, "01 0", nil, true},
+		{ads.DTBigType, "0x", nil, true},
 		// PLC strings pass through as Go strings; Write encodes them
 		// into the symbol's NUL-terminated buffer (size checked there).
 		// VOID is not writable: rejected up front.
@@ -92,7 +103,8 @@ func TestParseValue(t *testing.T) {
 			t.Errorf("parseValue(0x%02X, %q): %v", tc.dt, tc.in, err)
 			continue
 		}
-		if got != tc.want {
+		// DeepEqual: BIGTYPE values are []byte (uncomparable with ==).
+		if !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("parseValue(0x%02X, %q) = %v (%T), want %v (%T)",
 				tc.dt, tc.in, got, got, tc.want, tc.want)
 		}
@@ -117,6 +129,9 @@ func TestFormatValue(t *testing.T) {
 		{float32(3.5), "3.5"},
 		{float64(2.75), "2.75"},
 		{"raw", "raw"},
+		// BIGTYPE: the raw memory image prints as hex.
+		{[]byte{0x01, 0x02, 0xFF}, "0102ff"},
+		{[]byte{}, ""},
 	} {
 		if got := formatValue(tc.in); got != tc.want {
 			t.Errorf("formatValue(%v (%T)) = %q, want %q", tc.in, tc.in, got, tc.want)

@@ -12,7 +12,9 @@ import (
 // STRING/WSTRING buffers are NUL-terminated and fixed-size (see
 // plcstring.go): DecodeValue handles them, EncodeValue cannot (the buffer
 // size is not derivable from the value — use EncodePlcString/EncodePlcWString
-// with the symbol's wire size). BIGTYPE and VOID carry no fixed encoding.
+// with the symbol's wire size). BIGTYPE (struct/array/user-defined) carries
+// its value as the raw little-endian memory image — EncodeValue/DecodeValue
+// pass []byte through. VOID has no encoding.
 const (
 	DTVoid    uint32 = 0x00
 	DTInt     uint32 = 0x02 // INT16
@@ -341,6 +343,15 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) {
 		out := make([]byte, 8)
 		binary.LittleEndian.PutUint64(out, l)
 		return out, nil
+	case DTBigType:
+		// A struct/array/user-defined value IS its raw little-endian
+		// memory image: the bytes are the value (unlike the PLC strings
+		// below, whose buffer size the value cannot carry).
+		b, ok := v.([]byte)
+		if !ok {
+			return nil, fmt.Errorf("ads: encode bigtype: got %T, want []byte", v)
+		}
+		return append(make([]byte, 0, len(b)), b...), nil
 	case DTString, DTWString:
 		// A PLC string buffer's size is the symbol's declared wire size,
 		// not derivable from the value alone — the caller must supply it.
@@ -408,6 +419,10 @@ func DecodeValue(dataType uint32, b []byte) (any, error) {
 			return nil, fmt.Errorf("ads: decode lword: need 8 bytes, got %d", len(b))
 		}
 		return binary.LittleEndian.Uint64(b), nil
+	case DTBigType:
+		// The raw memory image is the value; copy it so the caller never
+		// aliases the buffer it was decoded from.
+		return append(make([]byte, 0, len(b)), b...), nil
 	case DTString:
 		s, err := DecodePlcString(b)
 		if err != nil {

@@ -21,8 +21,8 @@
 // The symbol layout the checks assume is created by the Go harness
 // (integration/server/cpp_server_test.go, mirroring server testServer):
 // handle 1 MAIN.nCounter (DINT, writable, 42), handle 2 MAIN.byFlag (BOOL,
-// writable, true), handle 3 MAIN.roConst (WORD, read-only, 0x0102). Keep
-// the two in sync.
+// writable, true), handle 3 MAIN.roConst (WORD, read-only, 0x0102),
+// handle 4 MAIN.pt (BIGTYPE, writable, {1,2,3,4}). Keep the two in sync.
 //
 // Usage:
 //
@@ -363,6 +363,70 @@ int main(int argc, char **argv)
 		checkEq(res, 0, "atomic READ_WRITE 0xF005");
 		check(bytesRead == sizeof(readVal), "READ_WRITE byte count");
 		check(readVal == writeVal, "READ_WRITE returns the post-write value");
+	}
+
+	// ---- BIGTYPE (struct/array/user-defined) symbol ----------------------
+	// The Go server stores BIGTYPE as a raw little-endian memory image of
+	// any length and moves the bytes as-is on the wire (handle 4 MAIN.pt,
+	// 4 bytes, writable — cpp_server_test.go). AdsLib sees opaque bytes.
+	{
+		const uint8_t initial[4] = {1, 2, 3, 4};
+		uint8_t value[4]{};
+		uint32_t bytesRead = 0;
+		const long readRes = AdsSyncReadReqEx2(port, &addr, kIdxGrpSymValByHnd,
+						   4, sizeof(value), value, &bytesRead);
+		checkEq(readRes, 0, "read MAIN.pt by handle (CMD_READ 0xF005)");
+		check(bytesRead == sizeof(value) &&
+		      std::memcmp(value, initial, sizeof(value)) == 0,
+		      "MAIN.pt reads back the initial memory image");
+
+		// Read by name through READ_WRITE 0xF004 (name as write data).
+		const std::string name = "MAIN.pt";
+		uint8_t byName[4]{};
+		bytesRead = 0;
+		const long nameRes = AdsSyncReadWriteReqEx2(port, &addr, kIdxGrpSymValByName,
+							  0, sizeof(byName), byName,
+							  uint32_t(name.size()), name.data(),
+							  &bytesRead);
+		checkEq(nameRes, 0, "read MAIN.pt by name (READ_WRITE 0xF004)");
+		check(bytesRead == sizeof(byName) &&
+		      std::memcmp(byName, initial, sizeof(byName)) == 0,
+		      "MAIN.pt by-name read matches the memory image");
+
+		// Write the exact size, read back.
+		const uint8_t updated[4] = {5, 6, 7, 8};
+		const long writeRes = AdsSyncWriteReqEx(port, &addr, kIdxGrpSymValByHnd,
+							4, sizeof(updated), updated);
+		checkEq(writeRes, 0, "write MAIN.pt by handle (CMD_WRITE 0xF005)");
+		std::memset(value, 0, sizeof(value));
+		bytesRead = 0;
+		const long readBackRes = AdsSyncReadReqEx2(port, &addr, kIdxGrpSymValByHnd,
+							   4, sizeof(value), value, &bytesRead);
+		checkEq(readBackRes, 0, "read MAIN.pt after write");
+		check(bytesRead == sizeof(value) &&
+		      std::memcmp(value, updated, sizeof(value)) == 0,
+		      "MAIN.pt read-back equals the written image");
+
+		// Wrong size: the Go server's exact-size rule rejects it with
+		// ADSERR_DEVICE_INVALIDPARM.
+		const uint8_t shortImg[3] = {1, 2, 3};
+		const long badRes = AdsSyncWriteReqEx(port, &addr, kIdxGrpSymValByHnd,
+						      4, sizeof(shortImg), shortImg);
+		checkEq(badRes, ADSERR_DEVICE_INVALIDPARM,
+			"wrong-size MAIN.pt write rejected (ADSERR_DEVICE_INVALIDPARM)");
+
+		// Atomic write+read in one frame (CMD_READ_WRITE 0xF005).
+		const uint8_t atomicWrite[4] = {9, 9, 9, 9};
+		uint8_t atomicRead[4]{};
+		bytesRead = 0;
+		const long rwRes = AdsSyncReadWriteReqEx2(port, &addr, kIdxGrpSymValByHnd,
+							  4, sizeof(atomicRead), atomicRead,
+							  sizeof(atomicWrite), atomicWrite,
+							  &bytesRead);
+		checkEq(rwRes, 0, "atomic READ_WRITE on MAIN.pt");
+		check(bytesRead == sizeof(atomicRead) &&
+		      std::memcmp(atomicRead, atomicWrite, sizeof(atomicWrite)) == 0,
+		      "atomic READ_WRITE returns the post-write image");
 	}
 
 	// ---- device notifications (phase 2: 0x06 / 0x07 / push 0x08) ---------

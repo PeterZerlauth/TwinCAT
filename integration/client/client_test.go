@@ -406,6 +406,113 @@ func TestClientStringSymbols(t *testing.T) {
 	}
 }
 
+// TestClientBigTypeSymbols drives BIGTYPE (struct/array/user-defined)
+// symbols end-to-end: the typed Read returns the raw memory image as a
+// []byte, the typed Write passes []byte through with the client-side
+// exact-size check, read-only symbols reject writes, and the upload blob
+// reports the BIGTYPE type name and buffer sizes. It uses its own server
+// fixture — the shared startGoServer layout (five symbols) is pinned by
+// the ListSymbols count assertions in the other tests.
+func TestClientBigTypeSymbols(t *testing.T) {
+	netID, err := ads.ParseNetId(routerNetIDStr)
+	if err != nil {
+		t.Fatalf("parse router netid: %v", err)
+	}
+	r := startRouter(t, netID)
+
+	s := server.NewServer(serverName, serverPort)
+	tbl := s.Table()
+	if _, err := tbl.Add("MAIN.pt", ads.DTBigType, []byte{1, 2, 3, 4}, true); err != nil {
+		t.Fatalf("Add MAIN.pt: %v", err)
+	}
+	if _, err := tbl.Add("MAIN.roPt", ads.DTBigType, []byte{0xAA, 0xBB}, false); err != nil {
+		t.Fatalf("Add MAIN.roPt: %v", err)
+	}
+	conn, err := net.Dial("tcp", r.Address())
+	if err != nil {
+		t.Fatalf("dial router: %v", err)
+	}
+	conn.SetDeadline(time.Now().Add(60 * time.Second))
+	t.Cleanup(func() { conn.Close() })
+	if err := s.Register(conn); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	go func() { _ = s.Serve(conn) }()
+
+	c := newTestClient(t, r)
+
+	// The typed Read decodes to the raw memory image.
+	v, err := c.Read("MAIN.pt")
+	if err != nil {
+		t.Fatalf("Read BIGTYPE: %v", err)
+	}
+	b, ok := v.([]byte)
+	if !ok {
+		t.Fatalf("Read BIGTYPE = %T, want []byte", v)
+	}
+	if !bytes.Equal(b, []byte{1, 2, 3, 4}) {
+		t.Errorf("Read BIGTYPE = %x, want 01020304", b)
+	}
+
+	// The raw read path returns the same bytes.
+	data, err := c.ReadByName("MAIN.pt", 4)
+	if err != nil {
+		t.Fatalf("ReadByName BIGTYPE: %v", err)
+	}
+	if !bytes.Equal(data, []byte{1, 2, 3, 4}) {
+		t.Errorf("ReadByName BIGTYPE = %x, want 01020304", data)
+	}
+
+	// The typed Write passes the image through; the server table holds
+	// the exact wire bytes and a re-read sees them.
+	if err := c.Write("MAIN.pt", []byte{5, 6, 7, 8}); err != nil {
+		t.Fatalf("Write BIGTYPE: %v", err)
+	}
+	sym, err := s.Table().Get("MAIN.pt")
+	if err != nil {
+		t.Fatalf("table Get: %v", err)
+	}
+	if !bytes.Equal(sym.Value, []byte{5, 6, 7, 8}) {
+		t.Errorf("server BIGTYPE value = %x, want 05060708", sym.Value)
+	}
+	v, err = c.Read("MAIN.pt")
+	if err != nil {
+		t.Fatalf("re-read BIGTYPE: %v", err)
+	}
+	if b, ok := v.([]byte); !ok || !bytes.Equal(b, []byte{5, 6, 7, 8}) {
+		t.Errorf("re-read BIGTYPE = %#v, want [5 6 7 8]", v)
+	}
+
+	// An image whose length differs from the declared symbol size fails
+	// before the wire (the client-side exact-size check).
+	if err := c.Write("MAIN.pt", []byte{1, 2}); err == nil {
+		t.Error("Write of a short BIGTYPE image should fail")
+	}
+
+	// Read-only BIGTYPE symbols reject writes.
+	if err := c.Write("MAIN.roPt", []byte{1, 2}); !errors.Is(err, ads.ErrAccessDenied) {
+		t.Errorf("Write read-only BIGTYPE: err = %v, want ErrAccessDenied", err)
+	}
+
+	// The upload blob reports the BIGTYPE type names and buffer sizes.
+	entries, err := c.ListSymbols()
+	if err != nil {
+		t.Fatalf("ListSymbols: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("ListSymbols = %d entries, want 2", len(entries))
+	}
+	for _, e := range entries {
+		if e.DataType != ads.DTBigType || e.Type != "BIGTYPE" {
+			t.Errorf("entry %+v, want BIGTYPE", e)
+		}
+	}
+	if entries[0].Name != "MAIN.pt" || entries[0].Size != 4 ||
+		entries[1].Name != "MAIN.roPt" || entries[1].Size != 2 {
+		t.Errorf("entries = %+v, want MAIN.pt(4)/MAIN.roPt(2)", entries)
+	}
+}
+
 func TestClientErrorPropagation(t *testing.T) {
 	netID, err := ads.ParseNetId(routerNetIDStr)
 	if err != nil {

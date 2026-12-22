@@ -13,7 +13,9 @@ import (
 // STRING and WSTRING symbols take a Go string and encode it into the
 // symbol's fixed NUL-terminated buffer (ads.EncodePlcString /
 // EncodePlcWString); text longer than the declared buffer is an error.
-// It is the typed counterpart of the C++ AdsVariable<T>::operator=.
+// BIGTYPE (struct/array/user-defined) symbols take the raw []byte memory
+// image and reject images whose length differs from the declared symbol
+// size. It is the typed counterpart of the C++ AdsVariable<T>::operator=.
 func (c *Client) Write(name string, v any) error {
 	entry, err := c.symInfoFor(name)
 	if err != nil {
@@ -33,6 +35,19 @@ func (c *Client) Write(name string, v any) error {
 			return fmt.Errorf("client.Write: %s is a WSTRING, got %T", name, v)
 		}
 		data, err = ads.EncodePlcWString(s, int(entry.Size))
+	case ads.DTBigType:
+		// The raw memory image: pass it through, but check the length
+		// against the declared symbol size up front — the server would
+		// reject a mismatch anyway (exact-size write rule).
+		b, ok := v.([]byte)
+		if !ok {
+			return fmt.Errorf("client.Write: %s is a BIGTYPE, got %T", name, v)
+		}
+		if len(b) != int(entry.Size) {
+			return fmt.Errorf("client.Write: %s is a BIGTYPE of %d bytes, got %d",
+				name, entry.Size, len(b))
+		}
+		data, err = ads.EncodeValue(entry.DataType, v)
 	default:
 		data, err = ads.EncodeValue(entry.DataType, v)
 	}

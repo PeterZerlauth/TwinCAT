@@ -1077,6 +1077,80 @@ func TestStringTypedIO(t *testing.T) {
 	}
 }
 
+// TestBigTypeTypedIO drives BIGTYPE (struct/array/user-defined) symbols
+// through the typed Read/Write: the read returns the raw []byte memory
+// image, the write passes []byte through with an exact-size check against
+// the declared symbol size (wrong length or wrong Go type fail before the
+// wire).
+func TestBigTypeTypedIO(t *testing.T) {
+	value := []byte{0x01, 0x02, 0x03, 0x04}
+	entry := symEntryBlob("MAIN.pt", "BIGTYPE", 1, 4, ads.DTBigType)
+
+	var writeHits int32
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			group, _, _, _ := parseReadReq(t, payload)
+			switch group {
+			case ads.IGrpSymHndByName:
+				return &fakeResp{payload: readDataPayload(u32LE(1))}
+			case ads.IGrpSymInfoByNameEx:
+				return &fakeResp{payload: readDataPayload(entry)}
+			case ads.IGrpSymValByHnd:
+				return &fakeResp{payload: readDataPayload(value)}
+			}
+		case ads.CmdWrite:
+			group, offset, _, data := parseReadReq(t, payload)
+			if group != ads.IGrpSymValByHnd {
+				t.Errorf("write = group %#x, want 0xF005", group)
+				return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
+			}
+			atomic.AddInt32(&writeHits, 1)
+			if offset != 1 {
+				t.Errorf("write offset = %d, want handle 1", offset)
+			}
+			if !bytes.Equal(data, []byte{5, 6, 7, 8}) {
+				t.Errorf("BIGTYPE write data = %x, want 05060708", data)
+			}
+			return &fakeResp{payload: okResult4()}
+		}
+		return nil
+	})
+
+	// Read decodes to the raw memory image.
+	v, err := c.Read("MAIN.pt")
+	if err != nil {
+		t.Fatalf("Read BIGTYPE: %v", err)
+	}
+	b, ok := v.([]byte)
+	if !ok {
+		t.Fatalf("Read BIGTYPE = %T, want []byte", v)
+	}
+	if !bytes.Equal(b, value) {
+		t.Errorf("Read BIGTYPE = %x, want %x", b, value)
+	}
+
+	// Write passes the raw image through, exact size.
+	if err := c.Write("MAIN.pt", []byte{5, 6, 7, 8}); err != nil {
+		t.Fatalf("Write BIGTYPE: %v", err)
+	}
+	if atomic.LoadInt32(&writeHits) != 1 {
+		t.Errorf("Write wire hits = %d, want 1", writeHits)
+	}
+
+	// Wrong length for the declared symbol size, and wrong Go type:
+	// both fail before the wire.
+	if err := c.Write("MAIN.pt", []byte{1, 2}); err == nil {
+		t.Error("Write of a short BIGTYPE image should fail")
+	}
+	if err := c.Write("MAIN.pt", int32(1)); err == nil {
+		t.Error("Write of an int to a BIGTYPE should fail")
+	}
+	if atomic.LoadInt32(&writeHits) != 1 {
+		t.Errorf("failed writes hit the wire (hits = %d, want 1)", writeHits)
+	}
+}
+
 // --- symbol download ---------------------------------------------------------
 
 func TestDownloadSymbolsAPI(t *testing.T) {

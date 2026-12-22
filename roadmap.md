@@ -126,7 +126,14 @@ Recorded from the user on 2026-12-22:
     load from small to big, so the port's performance vs. C++ is measured
     rather than assumed. All benchmark tests live in a dedicated
     top-level `benchmark/` folder. Plan and design: Phase 4 below.
-5. **BIGTYPE (struct/array) symbol support.** The user asked whether
+5. ~~**BIGTYPE (struct/array) symbol support.**~~ **Done 2026-12-22** —
+   `DTBigType` is now accepted as a raw little-endian memory image of any
+   length ≥ 0 (`variableSize`), the `ads` codec passes `[]byte` through
+   (typed client `Read`/`Write` work; `Write` checks the length against
+   the declared symbol size), the CLI formats BIGTYPE as hex bytes, 0xF007
+   reports the value length (also fixing STRING/WSTRING), and wire parity
+   is verified with the vendored C++ AdsLib harness. The plan below is
+   kept for the record. The user asked whether
     `server.AddSymbol` supports structs — it does not: `DTBigType`
     (0x41, "struct / array / user-defined type") is explicitly rejected
     by `SymbolTable.Add` ("BIGTYPE and VOID are rejected (no fixed
@@ -211,10 +218,11 @@ Mirrors the Open list in Task.md, topmost first:
    files behind a `//go:build cxx` tag (the default jobs exclude them —
    no skips, no annotations) and make the cxx job fail if any C++ test
    skips. See the user suggestions above.
-6. **BIGTYPE (struct/array) symbol support (user suggestion).** Accept
-   `DTBigType` symbols as raw little-endian memory images; closes the
-   "rich data types" gap (STRING/WSTRING already landed). See the user
-   suggestions above.
+6. ~~**BIGTYPE (struct/array) symbol support (user suggestion).**~~
+   **Done 2026-12-22** — `DTBigType` symbols are accepted as raw
+   little-endian memory images (any length), closing the "rich data
+   types" gap (STRING/WSTRING already landed). See the user suggestions
+   above.
 7. **Write-by-name (0xF004) (GO-PORT-ANALYSIS.md §17 gap).** Serve
    name-based writes server-side (today they are rejected; reads work).
    See the user suggestions above.
