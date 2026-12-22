@@ -43,6 +43,7 @@ func TestDispatchLocalInProcess(t *testing.T) {
 	r := newTestRouter()
 	h := &fakeHandler{respPay: []byte("pong")}
 	ac, pc := newPipeConn()
+	ac.port = 30000 // inbound conns always carry a pool port
 
 	r.mu.Lock()
 	err := r.bindPort(851, kindServer, ac, h)
@@ -84,6 +85,7 @@ func TestDispatchLocalHandlerError(t *testing.T) {
 	r := newTestRouter()
 	h := &fakeHandler{respErr: &ads.Error{Code: ads.ErrSymbolNotFound.Code}}
 	ac, pc := newPipeConn()
+	ac.port = 30000
 
 	r.mu.Lock()
 	_ = r.bindPort(851, kindServer, ac, h)
@@ -106,6 +108,7 @@ func TestDispatchLocalHandlerError(t *testing.T) {
 func TestDispatchUnknownPort(t *testing.T) {
 	r := newTestRouter()
 	ac, pc := newPipeConn()
+	ac.port = 30000
 
 	req := requestHeader(ads.CmdRead, 1, testNetId, 851, 30000, nil)
 	r.handleFrame(ac, req, nil)
@@ -128,7 +131,9 @@ func TestDispatchClientPortNotServed(t *testing.T) {
 
 	// The client's conn owns port 30000; a separate conn sends the request.
 	cliAc, cliPc := newPipeConn()
+	cliAc.port = 30000
 	reqAc, reqPc := newPipeConn()
+	reqAc.port = 30001
 
 	r.mu.Lock()
 	_ = r.bindPort(30000, kindClient, cliAc, nil)
@@ -160,6 +165,7 @@ func TestDispatchClientPortNotServed(t *testing.T) {
 func TestDispatchRemoteNoRoute(t *testing.T) {
 	r := newTestRouter()
 	ac, pc := newPipeConn()
+	ac.port = 30000
 
 	req := requestHeader(ads.CmdRead, 1, remoteNetId, 851, 30000, nil)
 	r.handleFrame(ac, req, nil)
@@ -265,6 +271,7 @@ func TestDeliverResponseRestoresClientPort(t *testing.T) {
 	cliAc.port = 30001 // internal port, as serveConn would allocate
 
 	srvAc, srvPc := newPipeConn()
+	srvAc.port = 30000
 	r.mu.Lock()
 	_ = r.bindPort(851, kindServer, srvAc, nil)
 	r.mu.Unlock()
@@ -326,6 +333,7 @@ func TestDeliverPushRestoresClientPort(t *testing.T) {
 	r.mu.Unlock()
 
 	srvAc, srvPc := newPipeConn()
+	srvAc.port = 30000
 	r.mu.Lock()
 	_ = r.bindPort(851, kindServer, srvAc, nil)
 	r.mu.Unlock()
@@ -425,6 +433,7 @@ func TestDeliverPushDropsNonClientTarget(t *testing.T) {
 	r.mu.Unlock()
 
 	srvAc, srvPc := newPipeConn()
+	srvAc.port = 30000
 	r.mu.Lock()
 	_ = r.bindPort(851, kindServer, srvAc, nil)
 	r.mu.Unlock()
@@ -660,6 +669,7 @@ func TestDeliverPushRejectsForeignNetId(t *testing.T) {
 	// Valid server source: owns a kindServer port, so the source-role check
 	// passes and only the TargetNetId check can drop the push.
 	srvAc, _ := newPipeConn()
+	srvAc.port = 30000
 	r.mu.Lock()
 	_ = r.bindPort(851, kindServer, srvAc, nil)
 	r.mu.Unlock()
@@ -693,5 +703,100 @@ func TestDeliverPushRejectsForeignNetId(t *testing.T) {
 	gotHdr, _ := victimPc.nextFrame(t)
 	if gotHdr.CmdId != ads.CmdDevNote || gotHdr.TargetPort != 30002 {
 		t.Fatalf("delivered push = %+v, want 0x08 to port 30002", gotHdr)
+	}
+}
+
+// TestHandleFrameRejectsPortZeroConn checks the port-0 data-frame guard:
+// after CmdClosePort cleared the conn's port identity, a data frame from
+// that conn is rejected with port-not-registered instead of being
+// dispatched — where its pendingKey{port:0, invokeId} could otherwise
+// cross-deliver with another port-0 conn's pending entries.
+func TestHandleFrameRejectsPortZeroConn(t *testing.T) {
+	r := newTestRouter()
+
+	ac, pc := newPipeConn()
+	r.mu.Lock()
+	// serveConn would have bound a pool port for the conn; emulate it so
+	// the open/close control plane works as it does for real conns.
+	_ = r.bindPort(30000, kindClient, ac, nil)
+	ac.port = 30000
+	r.mu.Unlock()
+
+	// CmdClosePort releases the port and clears the conn's port identity.
+	closePay := ads.ClosePortRequest{Port: 30000}.Encode()
+	r.handleControlFrame(ac, requestHeader(ads.CmdClosePort, 1, testNetId, 0, 0, closePay),
+		closePay)
+	_, resp := pc.nextFrame(t)
+	rr, err := ads.ParseResultResponse(resp)
+	if err != nil || rr.Result != 0 {
+		t.Fatalf("close result = %+v, %v; want {0}", rr, err)
+	}
+
+	// A data frame from the now-port-0 conn must be rejected, not
+	// dispatched: the error response carries the request's source port.
+	req := requestHeader(ads.CmdRead, 2, testNetId, 851, 30000, nil)
+	r.handleFrame(ac, req, nil)
+
+	hdr, _ := pc.nextFrame(t)
+	if hdr.ErrorCode != ads.ErrPortNotRegistered.Code {
+		t.Fatalf("data frame after close: error code = 0x%04X, want 0x%04X",
+			hdr.ErrorCode, ads.ErrPortNotRegistered.Code)
+	}
+	if hdr.TargetPort != 30000 || hdr.InvokeId != 2 {
+		t.Fatalf("error response = %+v, want target 30000 invoke 2", hdr)
+	}
+}
+
+// TestHandleFrameRouteConnExempt checks the guard's exemption side: a route
+// conn (isRoute, port 0) is not rejected — its response frames still reach
+// the pending table and are delivered to the local client conn. Without the
+// exemption, forwarded responses arriving on route conns would be dropped.
+func TestHandleFrameRouteConnExempt(t *testing.T) {
+	r := newTestRouter()
+
+	cliAc, cliPc := newPipeConn()
+	cliAc.port = 30001
+	cliAc.claimedPort = 30000
+
+	// A pending forwarded request keyed on the route conn's internal port
+	// (0), as dispatchRemote would have recorded it.
+	r.mu.Lock()
+	r.pending[pendingKey{port: 0, invokeId: 6}] = &pendingReq{
+		conn:       cliAc,
+		clientPort: 30000,
+		deadline:   time.Now().Add(time.Minute),
+	}
+	r.mu.Unlock()
+
+	routeAc, routePc := newPipeConn()
+	routeAc.isRoute = true // route conns run port 0
+
+	resp := ads.Header{
+		TargetNetId: testNetId,
+		TargetPort:  0,
+		SourceNetId: remoteNetId,
+		SourcePort:  851,
+		CmdId:       ads.CmdRead,
+		StateFlags:  ads.StateFlagResponse,
+		InvokeId:    6,
+		Length:      4, // len("pong"): deliverResponse re-addresses but does
+		// not rewrite Length, so the frame must be self-consistent.
+	}
+	r.handleFrame(routeAc, resp, []byte("pong"))
+
+	// The client receives the reply re-addressed to its claimed port; the
+	// route conn itself gets no error frame.
+	hdr, payload := cliPc.nextFrame(t)
+	if hdr.TargetPort != 30000 || hdr.InvokeId != 6 {
+		t.Fatalf("delivered = %+v, want re-addressed to 30000 invoke 6", hdr)
+	}
+	if string(payload) != "pong" {
+		t.Fatalf("delivered payload = %q, want pong", payload)
+	}
+	routePc.mu.Lock()
+	n := len(routePc.writes)
+	routePc.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("route conn received %d frames, want 0 (guard must not reject it)", n)
 	}
 }

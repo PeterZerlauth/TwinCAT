@@ -115,12 +115,23 @@ func TestLoadRoutes(t *testing.T) {
 	}
 }
 
-// TestNormalizeGateway checks the default-port append behaviour.
+// TestNormalizeGateway checks the default-port append behaviour, including
+// bare and bracketed IPv6 literals: the old strings.Contains(":") check
+// misclassified "fe80::1" as already carrying a port.
 func TestNormalizeGateway(t *testing.T) {
-	if got := normalizeGateway("host"); got != "host:48898" {
-		t.Fatalf("normalizeGateway(host) = %q", got)
+	tests := []struct{ in, want string }{
+		{"host", "host:48898"},
+		{"host:1234", "host:1234"},
+		{"192.168.1.5", "192.168.1.5:48898"},
+		{"192.168.1.5:1234", "192.168.1.5:1234"},
+		{"fe80::1", "[fe80::1]:48898"},
+		{"[fe80::1]", "[fe80::1]:48898"},
+		{"[fe80::1]:48898", "[fe80::1]:48898"},
+		{"[2001:db8::1]", "[2001:db8::1]:48898"},
 	}
-	if got := normalizeGateway("host:1234"); got != "host:1234" {
-		t.Fatalf("normalizeGateway(host:1234) = %q", got)
+	for _, tc := range tests {
+		if got := normalizeGateway(tc.in); got != tc.want {
+			t.Errorf("normalizeGateway(%q) = %q, want %q", tc.in, got, tc.want)
+		}
 	}
 }

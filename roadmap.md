@@ -153,7 +153,7 @@ github.com/PeterZerlauth/TwinCAT
 
 Findings from the code review of `a6ad47a..907f411` (ads, router,
 integration). Nothing blocks the current milestones; verify/fix in a later
-pass.
+pass. **All six resolved (2026-12-22)** — see each item's "Resolved" note.
 
 1. **[router] `DelRoute` vs. in-flight dial — conn leak** (`router/route.go`).
    C++ `AmsRouter::DelRoute` waits for in-flight connection attempts
@@ -165,11 +165,23 @@ pass.
    `ensureConn` before storing the conn. Verify: concurrent
    AddRoute/DelRoute test under `-race`.
 
+   Resolved (2026-12-22): `route` carries a `closed` flag; `close()` sets
+   it, and `ensureConn` rejects at the loop top and drops the orphaned conn
+   dialed after `DelRoute` (chosen over waiting on `dialCh`, which could
+   return a conn `DelRoute` is about to close). Verified by
+   `TestDelRouteDuringDialDropsOrphanConn`, `TestEnsureConnAfterRouteClose`
+   and `TestAddDelRouteConcurrent` under `-race` (`router/route_test.go`).
+
 2. **[router] `AddRoute` silently ignores a different gateway for an existing route**
    (`router/route.go`). C++ returns `ROUTERERR_PORTALREADYINUSE` when the
    existing route points elsewhere (AmsRouter.cpp:54-63); Go just does `rt.refs++`
    and keeps the old gateway. Decide: match C++ (error) or keep lenient reuse
    and document it. Verify: unit test re-pointing a route.
+
+   Resolved (2026-12-22): matches C++ — `AddRoute` now errors ("route to
+   %v already exists via %s (delete the old route first)") when an existing
+   route points at a different gateway, without incrementing refs. Verified
+   by `TestAddRouteGatewayMismatch` (`router/route_test.go`).
 
 3. **[router] data frames after `CmdClosePort` dispatch with `src.port = 0`**
    (`router/register.go`). `closePort` clears `conn.port` but nothing rejects
@@ -179,17 +191,42 @@ pass.
    `sendError(ErrPortNotRegistered)`. Verify: unit test sending a data frame
    after close.
 
+   Resolved (2026-12-22): `handleFrame` rejects data frames from non-route
+   conns with `src.port == 0` via `ErrPortNotRegistered` (route conns, which
+   legitimately run port 0, are exempt via the new `amsConn.isRoute` flag);
+   `deliverPush`'s H4 source check is now `isRoute`-based, closing the
+   cleared-port loophole. Verified by `TestHandleFrameRejectsPortZeroConn`
+   and `TestHandleFrameRouteConnExempt` (`router/dispatch_test.go`).
+
 4. **[router] port-pool exhaustion closes the conn silently**
    (`router/listener.go`). Client sees a bare TCP close instead of 0x0508;
    the lazy-alloc 0x0508 path in `openPort` is unreachable for real inbound
    conns (eager allocation at accept). → Document as a known limitation here
-   + log the rejection. Verify: unit launt test filling the pool.
+   + log the rejection. Verify: unit test filling the pool.
+
+   Resolved (2026-12-22): `serveConn` logs the rejection through the new
+   `Router.logf` helper and documents the known limitation (bare TCP close,
+   not 0x0508) in its doc comment. Verified by `TestServeConnPoolExhaustion`
+   (`router/port_test.go`).
 
 5. **[trivial]** `router.isClosing` is dead code; `normalizeGateway`
    (`router/route.go`) misclassifies IPv6 literals (`fe80::1`). One-line
    fixes when convenient.
 
+   Resolved (2026-12-22): `isClosing` was already removed in an earlier
+   pass; `normalizeGateway` now uses `net.SplitHostPort` (stripping
+   surrounding brackets) so IPv6 literals normalize to `[fe80::1]:48898`.
+   Verified by the extended `TestNormalizeGateway` (`router/config_test.go`).
+
 6. **[integration, informational]** `cxx/mock_server.cpp`: `readFrame` does
    not skip leftover bytes of a too-short frame (unreachable from the Go
    router); `handleRead` `data.resize(want)` can `bad_alloc` on a hostile
    length; `m_NetIdStr` unused. Test-double only — fix opportunistically.
+
+   Resolved (2026-12-22): `readFrame` consumes the leftover bytes of a
+   too-short frame (best-effort resync) and rejects frames above 10 MiB
+   instead of allocating them; `handleRead` clamps hostile read lengths to
+   10 MiB; `handleWrite`'s length check is overflow-safe
+   (`len <= payload.size() - 12`); `m_NetIdStr` is used in the startup log.
+   Verified: `g++ -std=c++14 -Wall -Wextra` compile plus a wire smoke test
+   (too-short-frame resync followed by a READ_DEVICE_INFO round-trip).

@@ -14,6 +14,9 @@ type amsConn struct {
 	net.Conn
 	writeMu sync.Mutex
 	port    uint16 // router-allocated internal port
+	isRoute bool   // true for route (outbound) conns: they forward requests
+	// and legitimately run port 0, so they are exempt from the port-0
+	// data-frame guard in handleFrame.
 
 	// claimedPort is the port the client claimed on the ADD (0x06) it
 	// last forwarded (hdr.SourcePort of that request), used to restore
@@ -35,6 +38,12 @@ func writeFrame(c *amsConn, hdr ads.Header, payload []byte) error {
 // serveConn is the single reader goroutine for one inbound connection
 // (client, server or remote router). On close it releases everything the
 // conn owns.
+//
+// Known limitation: when the client port pool (30000–30127) is exhausted,
+// the inbound conn gets a bare TCP close here instead of the 0x0508
+// (ErrNoMoreQueues) error that openPort would return lazily — the client
+// cannot distinguish "no ports" from a network drop. The rejection is
+// logged so it is at least observable server-side.
 func (r *Router) serveConn(c net.Conn) {
 	ac := &amsConn{Conn: c}
 	defer func() {
@@ -46,6 +55,7 @@ func (r *Router) serveConn(c net.Conn) {
 	p, err := r.allocatePort()
 	if err != nil {
 		r.mu.Unlock()
+		r.logf("port pool exhausted (%v); closing inbound connection", err)
 		return
 	}
 	_ = r.bindPort(p, kindClient, ac, nil)
@@ -91,6 +101,16 @@ func (r *Router) cleanupConn(ac *amsConn) {
 //     delivered to the local client conn that sent the original request;
 //   - Request frames are dispatched (local port, error, or remote route).
 func (r *Router) handleFrame(src *amsConn, hdr ads.Header, payload []byte) {
+	// A data frame from a conn with no internal port can only come from a
+	// route conn (route conns forward requests/responses and legitimately
+	// run port 0). Any other port-0 frame — e.g. data sent after
+	// CmdClosePort cleared conn.port — is rejected: dispatching it would
+	// let two port-0 conns collide on pendingKey{port:0, invokeId} and
+	// cross-deliver each other's responses.
+	if src.port == 0 && !src.isRoute {
+		r.sendError(src, hdr, ads.ErrPortNotRegistered)
+		return
+	}
 	if hdr.CmdId == ads.CmdDevNote {
 		r.deliverPush(src, hdr, payload)
 		return

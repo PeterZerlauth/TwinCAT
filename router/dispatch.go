@@ -243,12 +243,16 @@ func (r *Router) deliverResponse(hdr ads.Header, payload []byte) {
 func (r *Router) deliverPush(src *amsConn, hdr ads.Header, payload []byte) {
 	r.mu.Lock()
 	// Source validation (H4): only server or route connections may push.
-	// A route conn is not bound in the port table (src.port == 0). A
-	// server conn owns a registered kindServer port — its src.port is
-	// still the pool port serveConn bound as kindClient, so the port
-	// table, not src.port, is what identifies it. A local client conn
-	// owns only a pool port and is rejected: it cannot push notifications.
-	if src.port != 0 && !r.ownsServerPort(src) {
+	// A route conn is flagged isRoute and runs port 0. A server conn owns
+	// a registered kindServer port — its src.port is still the pool port
+	// serveConn bound as kindClient, so the port table, not src.port, is
+	// what identifies it. A local client conn owns only a pool port and
+	// is rejected: it cannot push notifications. Testing on !isRoute
+	// (rather than src.port != 0) also closes the loophole where a client
+	// conn whose port was cleared by CmdClosePort would pass the old
+	// check; handleFrame's port-0 guard already rejects such frames
+	// earlier, this is belt-and-suspenders.
+	if !src.isRoute && !r.ownsServerPort(src) {
 		r.mu.Unlock()
 		return // Drop: local clients cannot push
 	}
