@@ -197,6 +197,75 @@ dispatcher dials `Address:48898` on first use for that NetId.
 CLI (in `cmd/adsrouter`): just `--config <file>`. No `--netid`/`--route`
 flags — everything comes from the config file.
 
+## R8. Simpler construction & start API (PROPOSED 2026-12-22)
+
+**Request (2026-12-22, inline notes in router.go):** simpler usage —
+`router.NewRouter(name, port)` + `Start()` instead of the current
+NetId-and-address constructor plus `ListenAndServe`/`Addr`/`Close`.
+Not implemented yet; this section records the proposal and its grounding.
+
+Current vs proposed:
+```go
+// current (explicit identity + address, blocking serve):
+r := router.NewRouter(netId, "127.0.0.1:48898") // caller parses the NetId
+go r.ListenAndServe()
+addr := r.Addr()
+r.Close()
+
+// proposed (name + TCP port; identity derived):
+r := router.NewRouter("MyRouter", 48898)
+if err := r.Start(); err != nil { ... } // binds synchronously, serves in background
+addr := r.Address()
+r.Stop()
+```
+
+Grounding:
+- **NetId is optional in C++.** `AmsRouter(AmsNetId netId = AmsNetId{})`
+  (AmsRouter.h:13); when unset it is *derived from the local IP* —
+  "in case no local AmsNetId was set previously, we derive one",
+  `localAddr = AmsNetId{conn->ownIp}` (AmsRouter.cpp:102-105).
+- **Derivation formula:** `AmsNetId(ipv4)` = the four IP bytes followed by
+  `.1.1` (AmsNetId.cpp:10-18) — the TwinCAT convention; e.g.
+  192.168.100.10 → "192.168.100.10.1.1" (the NetId the test suite uses).
+- **Start/Stop shape** matches the inline notes and `net/http`'s
+  `Server.Serve`/`Shutdown` (serve in background, separate stop handle);
+  Go's own `ListenAndServe` blocks, hence the semantics decision below.
+
+Decisions to make when implementing:
+1. **Constructors.** `NewRouter(name string, port int) *Router` becomes the
+   simple entry point: name is the log label only (the router config's
+   `AmsRouter.Name`), the NetId derives from the first non-loopback IPv4
+   + `.1.1`. The explicit form is kept under a new name for the
+   config-driven `cmd/adsrouter` (NetId comes from the file) and for
+   tests: `NewRouterWithNetId(netId ads.NetId, listenAddr string)
+   *Router`. Derivation failure (no suitable IPv4) must surface as an
+   error from Start — never a silent zero NetId.
+2. **Start semantics.** The sketch `err := r.Start(); if err == nil` implies
+   *non-blocking*: bind synchronously (bind errors surface at the call
+   site) and run the accept loop in an internal goroutine — the router
+   already runs one goroutine per connection, so this fits the concurrency
+   model. `Stop() error` shuts down; a `Wait()`/done channel joins.
+   Alternative: also keep a blocking `Run() error` for the main-goroutine
+   case (`cmd/adsrouter` currently does `return r.ListenAndServe()` after
+   wiring its signal handler).
+3. **Renames** (inline notes): `ListenAndServe` folded into Start/Run,
+   `Addr` → `Address`, `Close` → `Stop`. Mechanical, ~8 files (test
+   harnesses + cmd/adsrouter); `net.Listener.Addr()` and `conn.Close()`
+   stay untouched.
+4. **The "router is a client" note is not actionable** (investigated
+   2026-12-22): the router is a TCP *server* on 48898 that clients and
+   servers both dial — C++ `AmsRouter.cpp` binds/accepts and never dials a
+   local server, and the integration test's C++ client dials the Go
+   router. The C++ `AmsRouter` class is a *client-side* routing emulation
+   (top-of-file note), the likely source of the confusion. No behaviour
+   change — renames only.
+
+Migration:
+- `cmd/adsrouter`: config NetId → `NewRouterWithNetId`; signal handler
+  calls `Stop`; main blocks on `Run`/`Wait`.
+- Tests: `NewRouter(name, 0)` for a random port + `Address()` to read it
+  back; `t.Cleanup` calls `Stop`.
+
 ---
 
 ## Concurrency model
