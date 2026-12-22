@@ -47,11 +47,24 @@ const (
 var defaultRouterAddr = net.JoinHostPort("127.0.0.1", strconv.Itoa(ads.RouterPort))
 
 func main() {
+	// keep it all in a simple main function, not to complicated, just use port 25000 for tests port:= 25000 ....
 	port := flag.Int("port", defaultPort,
 		"AMS port to register (25000-25999 CUSTOMER, 26000-26999 CUSTOMERPRIVATE; "+
 			"below 25000 is reserved for Beckhoff's own servers)")
 	name := flag.String("name", defaultName, "device name reported via READ_DEVICE_INFO")
 	flag.Parse()
+
+
+	// initialise server here server:= server.NewServer("GoAdsServer", 25000) thats enough
+	
+	// we need then to do something like server.AddSymbol{"MAIN.byByte", ads.DTByte, []byte{42})  // 42
+	// we need then to do something like server.AddSymbol{"MAIN.byWord", ads.DTWord, []byte{0x02, 0x01}) // 0x0102
+
+	// symbols:= server.Symbols() should return a map with all server symbols, 
+	// then we can use sybmols["MAIN.byByte"] .....
+	
+	// then do something like server.Start() ....
+	
 
 	if err := run(*port, *name); err != nil {
 		fmt.Fprintln(os.Stderr, "adsserver:", err)
