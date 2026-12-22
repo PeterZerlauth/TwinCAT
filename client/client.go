@@ -1,0 +1,275 @@
+// Package client implements a synchronous ADS client (roadmap C1–C7): it
+// dials a router, opens a local AMS port through the router's private
+// control plane, and issues blocking READ / WRITE / READ_STATE /
+// WRITE_CONTROL / READ_DEVICE_INFO requests against a remote server port.
+//
+// Concurrency model (roadmap C1): one outstanding request per client. Every
+// public method serializes on reqMu, so a request is written, its response
+// awaited, and only then is the next one sent. Two smaller mutexes keep the
+// bookkeeping safe: stateMu guards port/netId/invokeId/closed briefly, and
+// the readLoop goroutine owns the response channel. Close never blocks
+// behind an in-flight request — it marks the client closed and drops the
+// connection; a blocked request wakes on the closed channel.
+//
+// Response matching follows the C++ reference (AmsConnection.cpp): a
+// response whose InvokeId does not match the waiter's is a stale frame —
+// the waiter discards it and keeps waiting until its deadline
+// (ads.ErrSyncTimeout). A stale response is never an immediate error.
+//
+// Error precedence: the AoE header's ErrorCode is checked first (router
+// errors — unregistered port, missing route, tcp send — arrive there with
+// an empty payload); only when it is zero is the payload's Result parsed
+// and checked by the operation helpers (server data errors arrive in the
+// payload; the server leaves the header ErrorCode at 0).
+package client
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
+)
+
+// DefaultTimeout is the per-request deadline used by Dial (mirrors the C++
+// tmms default).
+const DefaultTimeout = 5 * time.Second
+
+// ErrClosed is returned by every operation once Close has been called.
+var ErrClosed = errors.New("client: closed")
+
+// Client is a synchronous ADS client connected to one router.
+//
+// The zero value is not usable; create one with Dial.
+type Client struct {
+	conn net.Conn
+
+	// reqMu serializes whole requests: one outstanding request per client.
+	// It is held while a request is in flight; Close does not need it.
+	reqMu sync.Mutex
+
+	// stateMu guards the fields below; held only for brief reads/writes.
+	stateMu sync.Mutex
+	port    uint16 // local AMS port (0 = no port open)
+	netId   ads.NetId
+	closed  bool
+
+	// invokeId is monotonic and skips 0 (like the C++ GetInvokeId).
+	invokeId uint32
+
+	// Symbol caches (roadmap C3), guarded by cacheMu:
+	//   handles    — symbol name -> handle
+	//   handleName — handle -> name (reverse map, for invalidation when a
+	//                handle-keyed op reports ErrSymbolNotFound)
+	//   symInfo    — handle -> symbol info (dataType/size/flags, for typed
+	//                reads/writes; populated by SymbolInfo/ListSymbols)
+	// All are cleared when the port closes (handles are port-scoped).
+	cacheMu    sync.Mutex
+	handles    map[string]uint32
+	handleName map[uint32]string
+	symInfo    map[uint32]*ads.SymbolEntry
+
+	// timeout is the per-request deadline.
+	timeout time.Duration
+
+	// resp carries decoded response frames from the readLoop. Buffered so
+	// a frame that races a timeout never blocks the reader.
+	resp chan adsFrame
+
+	// closedCh wakes blocked requests and the readLoop when Close is called.
+	closedCh  chan struct{}
+	closeOnce sync.Once
+}
+
+// adsFrame is one decoded frame as delivered to waiters.
+type adsFrame struct {
+	hdr     ads.Header
+	payload []byte
+}
+
+// Dial connects to the router at gateway ("host" or "host:port"; the port
+// defaults to ads.RouterPort), opens a client AMS port through the router
+// and starts the response reader. The returned client is ready for
+// requests; call Close when done.
+func Dial(gateway string) (*Client, error) {
+	return DialTimeout(gateway, DefaultTimeout)
+}
+
+// DialTimeout is Dial with an explicit per-request timeout.
+func DialTimeout(gateway string, timeout time.Duration) (*Client, error) {
+	if gateway == "" {
+		gateway = "127.0.0.1"
+	}
+	addr := gateway
+	if _, _, err := net.SplitHostPort(gateway); err != nil {
+		addr = net.JoinHostPort(gateway, fmt.Sprint(ads.RouterPort))
+	}
+
+	conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	if err != nil {
+		return nil, fmt.Errorf("client: dial %s: %w", addr, err)
+	}
+
+	c := newClient(conn, timeout)
+	if err := c.OpenPort(); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+// newClient wires a connected transport into a Client and starts the
+// response reader. Dial uses it after connecting; tests drive it with a
+// scripted fake router.
+func newClient(conn net.Conn, timeout time.Duration) *Client {
+	c := &Client{
+		conn:       conn,
+		timeout:    timeout,
+		resp:       make(chan adsFrame, 16),
+		closedCh:   make(chan struct{}),
+		handles:    make(map[string]uint32),
+		handleName: make(map[uint32]string),
+		symInfo:    make(map[uint32]*ads.SymbolEntry),
+	}
+	go c.readLoop()
+	return c
+}
+
+// LocalAddr returns the client's AMS address as seen by remote servers:
+// the router's NetId (learned from the OpenPort response) and the
+// router-allocated port. It is meaningful while the port is open.
+func (c *Client) LocalAddr() ads.Addr {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	return ads.Addr{NetId: c.netId, Port: c.port}
+}
+
+// Close closes the connection and fails any in-flight or future request.
+// It is safe to call multiple times and never blocks behind a request.
+// The router frees the client port when the connection dies, so no
+// ClosePort round-trip is needed here.
+func (c *Client) Close() error {
+	c.closeOnce.Do(func() {
+		c.stateMu.Lock()
+		c.closed = true
+		c.stateMu.Unlock()
+		close(c.closedCh)
+		c.clearCaches()
+		_ = c.conn.Close()
+	})
+	return nil
+}
+
+// isClosed reports whether Close has been called.
+func (c *Client) isClosed() bool {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	return c.closed
+}
+
+// readLoop decodes frames until the connection dies or Close is called.
+// Every frame is pushed to resp; waiters discard frames whose InvokeId
+// does not match theirs (stale frames from timed-out requests), so the
+// matching logic lives in request, not here.
+func (c *Client) readLoop() {
+	for {
+		hdr, payload, err := ads.DecodeFrame(c.conn)
+		if err != nil {
+			return
+		}
+		select {
+		case c.resp <- adsFrame{hdr: hdr, payload: payload}:
+		case <-c.closedCh:
+			return
+		}
+	}
+}
+
+// nextInvokeId returns the next request invokeId, skipping 0.
+func (c *Client) nextInvokeId() uint32 {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	c.invokeId++
+	if c.invokeId == 0 {
+		c.invokeId++
+	}
+	return c.invokeId
+}
+
+// isControlCmd reports whether cmd is one of the router's private
+// control-plane commands, which bypass the open-port requirement.
+func isControlCmd(cmd uint16) bool {
+	return cmd == ads.CmdOpenPort || cmd == ads.CmdClosePort
+}
+
+// request sends one request frame addressed to dst and waits for its
+// response. It enforces the one-outstanding-per-client rule via reqMu.
+//
+// The header carries SourcePort = the client's open port (0 for the
+// OpenPort request, which learns its port from the response payload);
+// data commands require an open port and fail with ads.ErrPortNotOpen
+// otherwise (roadmap C1).
+//
+// Response handling: frames whose InvokeId does not match are stale and
+// discarded (the waiter keeps waiting, C++ reference behavior). A matched
+// frame with StateFlags != Response is an ads.ErrSyncResInvalid error; a
+// nonzero header ErrorCode is returned as an *ads.Error (router errors).
+// Otherwise the caller receives the frame and parses the payload Result
+// itself.
+func (c *Client) request(dst ads.Addr, cmd uint16, payload []byte) (ads.Header, []byte, error) {
+	c.reqMu.Lock()
+	defer c.reqMu.Unlock()
+
+	if c.isClosed() {
+		return ads.Header{}, nil, ErrClosed
+	}
+
+	c.stateMu.Lock()
+	port := c.port
+	c.stateMu.Unlock()
+
+	if port == 0 && !isControlCmd(cmd) {
+		return ads.Header{}, nil, ads.Check(ads.ErrPortNotOpen.Code, "client.request")
+	}
+
+	hdr := ads.Header{
+		TargetNetId: dst.NetId,
+		TargetPort:  dst.Port,
+		SourcePort:  port,
+		CmdId:       cmd,
+		StateFlags:  ads.StateFlagRequest,
+		Length:      uint32(len(payload)),
+		InvokeId:    c.nextInvokeId(),
+	}
+
+	frame := ads.EncodeFrame(hdr, payload)
+	_ = c.conn.SetWriteDeadline(time.Now().Add(c.timeout))
+	if _, err := c.conn.Write(frame); err != nil {
+		return ads.Header{}, nil, fmt.Errorf("client: write: %w", err)
+	}
+
+	deadline := time.After(c.timeout)
+	for {
+		select {
+		case f := <-c.resp:
+			if f.hdr.InvokeId != hdr.InvokeId {
+				// Stale frame from an earlier, timed-out request:
+				// discard and keep waiting (C++ AmsConnection).
+				continue
+			}
+			if f.hdr.StateFlags != ads.StateFlagResponse {
+				return ads.Header{}, nil, ads.Check(ads.ErrSyncResInvalid.Code, "client.request")
+			}
+			if f.hdr.ErrorCode != 0 {
+				return ads.Header{}, nil, ads.Check(f.hdr.ErrorCode, "client.request")
+			}
+			return f.hdr, f.payload, nil
+		case <-deadline:
+			return ads.Header{}, nil, ads.Check(ads.ErrSyncTimeout.Code, "client.request")
+		case <-c.closedCh:
+			return ads.Header{}, nil, ErrClosed
+		}
+	}
+}
