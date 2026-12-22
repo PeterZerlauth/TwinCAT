@@ -10,6 +10,8 @@ Format (kept inside this comment so the watcher ignores it):
 
 ## Open
 
+- [ ] Review the comments I have recently modified, identify the suggested improvements, and implement the necessary changes. Test the changes and commit and push the completed work.
+
 ## Done
 
 - [x] example finished task — result: one-line note of what happened (delete this line)
