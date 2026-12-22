@@ -95,6 +95,14 @@ func (s *Server) AddSymbol(name string, dataType uint32, value []byte) error {
 	return err
 }
 
+// AddReadOnlySymbol adds a symbol that rejects WRITE / WRITE_CONTROL with
+// ADSERR_DEVICE_ACCESS_DENIED, like a const or readonly PLC variable. Same
+// errors as AddSymbol.
+func (s *Server) AddReadOnlySymbol(name string, dataType uint32, value []byte) error {
+	_, err := s.table.Add(name, dataType, value, false)
+	return err
+}
+
 // Symbols returns a snapshot of the symbol table keyed by symbol name. The
 // values are copies — mutating them never touches table state.
 func (s *Server) Symbols() map[string]Symbol {

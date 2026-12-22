@@ -100,15 +100,15 @@ func startGoServer(t *testing.T, r *router.Router) *server.Server {
 	t.Helper()
 
 	s := server.NewServer(serverName, serverPort)
-	tbl := s.Table()
-	add := func(name string, dataType uint32, value []byte, writable bool) {
-		if _, err := tbl.Add(name, dataType, value, writable); err != nil {
-			t.Fatalf("Add %s: %v", name, err)
-		}
+	if err := s.AddSymbol("MAIN.nCounter", ads.DTDInt, []byte{42, 0, 0, 0}); err != nil {
+		t.Fatalf("AddSymbol MAIN.nCounter: %v", err)
 	}
-	add("MAIN.nCounter", ads.DTDInt, []byte{42, 0, 0, 0}, true)
-	add("MAIN.byFlag", ads.DTBool, []byte{1}, true)
-	add("MAIN.roConst", ads.DTWord, []byte{0x02, 0x01}, false)
+	if err := s.AddSymbol("MAIN.byFlag", ads.DTBool, []byte{1}); err != nil {
+		t.Fatalf("AddSymbol MAIN.byFlag: %v", err)
+	}
+	if err := s.AddReadOnlySymbol("MAIN.roConst", ads.DTWord, []byte{0x02, 0x01}); err != nil {
+		t.Fatalf("AddReadOnlySymbol MAIN.roConst: %v", err)
+	}
 
 	conn, err := net.Dial("tcp", r.Address())
 	if err != nil {

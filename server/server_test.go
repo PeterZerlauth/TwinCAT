@@ -93,10 +93,17 @@ func TestServerAddSymbolAndSymbols(t *testing.T) {
 	if err := s.AddSymbol("MAIN.byByte", ads.DTByte, []byte{1}); err == nil {
 		t.Fatal("duplicate AddSymbol should fail")
 	}
+	if err := s.AddReadOnlySymbol("MAIN.roWord", ads.DTWord, []byte{0x02, 0x01}); err != nil {
+		t.Fatal(err)
+	}
+	// AddReadOnlySymbol's errors pass through too (duplicate name here).
+	if err := s.AddReadOnlySymbol("MAIN.roWord", ads.DTWord, []byte{0}); err == nil {
+		t.Fatal("duplicate AddReadOnlySymbol should fail")
+	}
 
 	syms := s.Symbols()
-	if len(syms) != 2 {
-		t.Fatalf("Symbols() = %d entries, want 2", len(syms))
+	if len(syms) != 3 {
+		t.Fatalf("Symbols() = %d entries, want 3", len(syms))
 	}
 	got, ok := syms["MAIN.byByte"]
 	if !ok {
@@ -104,6 +111,13 @@ func TestServerAddSymbolAndSymbols(t *testing.T) {
 	}
 	if got.DataType != ads.DTByte || !got.Writable || len(got.Value) != 1 || got.Value[0] != 42 {
 		t.Fatalf("MAIN.byByte = %+v", got)
+	}
+	ro, ok := syms["MAIN.roWord"]
+	if !ok {
+		t.Fatal("MAIN.roWord missing from Symbols()")
+	}
+	if ro.Writable || ro.Flags&ads.SymFlagReadOnly == 0 || ro.DataType != ads.DTWord {
+		t.Fatalf("MAIN.roWord = %+v, want read-only WORD", ro)
 	}
 
 	// Snapshot semantics: deleting from the returned map must not touch
