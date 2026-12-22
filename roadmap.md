@@ -129,6 +129,26 @@ Mirrors the Open list in Task.md, topmost first:
    `AdsVariable<T>`-style helpers are **subsumed** by the redesigned
    target-bound `Read`/`Write` (done 2026-12-22) and no longer pending.
 
+## CI / release pipeline (2026-12-22)
+
+Added `.github/workflows/ci.yml` and `.github/workflows/release.yml`:
+
+- **ci.yml** runs on pushes to `main`, on pull requests, and as a reusable
+  workflow (`workflow_call`). Job `test` runs the full gate on a
+  `ubuntu-latest` + `windows-latest` matrix: gofmt and staticcheck (Linux
+  only), `go vet`, `go build`, and `go test -race -count=1 ./...`. Job
+  `cxx` (Linux) builds the vendored AdsLib via cmake plus the mock_server /
+  AdsLib clients (`integration/router/cxx/build.sh`,
+  `integration/server/cxx/build.sh`) and re-runs `./integration/...` so the
+  C++-driven harnesses no longer skip themselves. The Windows matrix covers
+  the Go suite only (the C++ harnesses are bash/g++ scripts).
+- **release.yml** triggers on `v*` tags: it runs the whole CI gate via
+  `workflow_call` and only when green builds `adsclient`, `adsrouter` and
+  `adsserver` for `linux/amd64`, `linux/arm64` and `windows/amd64`
+  (`CGO_ENABLED=0`), packages them per platform (tar.gz / zip), and creates
+  the GitHub release with generated notes (`gh release create`). First
+  release: `git tag v0.1.0 && git push origin v0.1.0`.
+
 ### Milestone 1 — `ads/` protocol package
 Steps A1–A7 in [ads/roadmap.md](ads/roadmap.md). Pure functions + unit tests
 (NetId, headers, frame codec, symbol blob). No networking yet.

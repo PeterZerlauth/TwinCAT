@@ -1,0 +1,80 @@
+# CI gate: the full Go test suite on Linux and Windows, plus the formatting
+# and vet checks, staticcheck, and the C++ AdsLib integration harnesses on
+# Linux. Also usable as a reusable workflow (workflow_call) — the release
+# pipeline runs it as the test gate before publishing anything.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Go tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "gofmt needs formatting:"
+            echo "$out"
+            exit 1
+          fi
+
+      - name: staticcheck
+        if: runner.os == 'Linux'
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          "$(go env GOPATH)/bin/staticcheck" ./...
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go build
+        run: go build ./...
+
+      # The C++ integration harnesses skip themselves when their binaries are
+      # absent, so this plain pass covers everything that needs no toolchain.
+      - name: go test
+        shell: bash
+        run: go test -race -count=1 ./...
+
+  cxx:
+    name: C++ harness (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # Builds the vendored AdsLib (cmake), the shared mock_server and the
+      # AdsLib clients used by the router/server harnesses.
+      - name: Build C++ harnesses
+        run: |
+          ./integration/router/cxx/build.sh
+          ./integration/server/cxx/build.sh
+
+      # Everything else already ran in the test job; here the C++-driven
+      # integration tests no longer skip themselves.
+      - name: go test (integration with C++ harnesses)
+        shell: bash
+        run: go test -race -count=1 ./integration/...
