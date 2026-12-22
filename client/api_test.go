@@ -220,17 +220,31 @@ func TestDialAndDialTimeout(t *testing.T) {
 }
 
 func TestNewClient(t *testing.T) {
-	// NewClient dials 127.0.0.1:48898 (the conventional router port);
-	// startTCPRouter skips when something else holds it.
-	startTCPRouter(t, "127.0.0.1:48898", 30001, false)
-
-	c, err := NewClient()
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
+	// NewClient returns a ready struct without dialling: no router
+	// connection exists until Connect runs, and closing a client that
+	// never dialled is a no-op, not a panic.
+	idle := NewClient()
+	if got := idle.LocalAddr(); got.Port != 0 || got.NetId != (ads.NetId{}) {
+		t.Errorf("LocalAddr before Connect = %+v, want the zero value", got)
 	}
+	if err := idle.Close(); err != nil {
+		t.Errorf("Close without dial: %v", err)
+	}
+
+	// The first Connect dials the conventional router address
+	// (127.0.0.1:48898), opens the client port and binds the target. An
+	// empty NetId binds the router's own NetId — learned from the
+	// OpenPort response, where local servers register. startTCPRouter
+	// skips when something else holds that port.
+	startTCPRouter(t, "127.0.0.1:48898", 30001, false)
+	c := NewClient()
 	defer c.Close()
-	if got := c.LocalAddr(); got.Port != 30001 {
-		t.Errorf("NewClient LocalAddr port = %d, want 30001", got.Port)
+	if err := c.Connect("", 851); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	want := mustTestNetId(t)
+	if got := c.LocalAddr(); got.Port != 30001 || got.NetId != want {
+		t.Errorf("LocalAddr = %+v, want port 30001 netId %v", got, want)
 	}
 }
 
@@ -316,7 +330,7 @@ func TestOperationsRequireConnect(t *testing.T) {
 	if _, err := c.GetState(); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("GetState unconnected: err = %v, want ErrNotConnected", err)
 	}
-	if err := c.SetState(ads.StateRun, 0); !errors.Is(err, ErrNotConnected) {
+	if err := c.SetState(State{AdsState: ads.StateRun}); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("SetState unconnected: err = %v, want ErrNotConnected", err)
 	}
 	if err := c.DownloadSymbols(nil); !errors.Is(err, ErrNotConnected) {
@@ -484,7 +498,7 @@ func TestStateAPI(t *testing.T) {
 	if st.AdsState != ads.StateRun || st.DevState != 0 {
 		t.Errorf("state = %+v, want {Run, 0}", st)
 	}
-	if err := c.SetState(ads.StateStop, 0); err != nil {
+	if err := c.SetState(State{AdsState: ads.StateStop}); err != nil {
 		t.Fatalf("SetState: %v", err)
 	}
 
@@ -503,7 +517,7 @@ func TestStateAPI(t *testing.T) {
 	if _, err := c2.GetState(); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("GetState error = %v, want ErrDeviceError", err)
 	}
-	if err := c2.SetState(ads.StateRun, 0); !errors.Is(err, ads.ErrDeviceError) {
+	if err := c2.SetState(State{AdsState: ads.StateRun}); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("SetState error = %v, want ErrDeviceError", err)
 	}
 
@@ -531,7 +545,7 @@ func TestSetStateWithData(t *testing.T) {
 		return nil
 	})
 	data := []byte{1, 2, 3, 4, 5}
-	if err := c.SetState(ads.StateInit, 0, data...); err != nil {
+	if err := c.SetState(State{AdsState: ads.StateInit}, data...); err != nil {
 		t.Fatalf("SetState with data: %v", err)
 	}
 	if len(got) != 8+len(data) {
@@ -546,7 +560,7 @@ func TestSetStateWithData(t *testing.T) {
 
 	// Without data the wire shape stays the 8-byte header with dataLen=0.
 	got = nil
-	if err := c.SetState(ads.StateStop, 0); err != nil {
+	if err := c.SetState(State{AdsState: ads.StateStop}); err != nil {
 		t.Fatalf("SetState without data: %v", err)
 	}
 	if len(got) != 8 || binary.LittleEndian.Uint32(got[4:8]) != 0 {
@@ -560,7 +574,7 @@ func TestSetStateWithData(t *testing.T) {
 		}
 		return nil
 	})
-	if err := c2.SetState(ads.StateStop, 0, 0xFF); !errors.Is(err, ads.ErrDeviceError) {
+	if err := c2.SetState(State{AdsState: ads.StateStop}, 0xFF); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("SetState error = %v, want ErrDeviceError", err)
 	}
 }
@@ -896,6 +910,170 @@ func TestSymbolInfoAndTypedIO(t *testing.T) {
 	})
 	if _, err := emptyInfo.SymbolInfo("MAIN.x"); err == nil {
 		t.Error("SymbolInfo with an empty blob should fail")
+	}
+}
+
+// --- data type discovery -------------------------------------------------------
+
+func TestDataTypeAPI(t *testing.T) {
+	// Three symbols, two distinct types plus a duplicate: DataTypes must
+	// report the sorted, deduplicated codes (DINT 0x03 < STRING 0x1E).
+	blob := append(symEntryBlob("MAIN.a", "DINT", 1, 4, ads.DTDInt),
+		append(symEntryBlob("MAIN.b", "STRING", 2, 7, ads.DTString),
+			symEntryBlob("MAIN.c", "DINT", 3, 4, ads.DTDInt)...)...)
+
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		switch group {
+		case ads.IGrpSymUploadInfo:
+			info := make([]byte, 8)
+			binary.LittleEndian.PutUint32(info[0:4], 3) // count
+			binary.LittleEndian.PutUint32(info[4:8], uint32(len(blob)))
+			return &fakeResp{payload: readDataPayload(info)}
+		case ads.IGrpSymUpload:
+			return &fakeResp{payload: readDataPayload(blob)}
+		}
+		return nil
+	})
+
+	got, err := c.DataTypes()
+	if err != nil {
+		t.Fatalf("DataTypes: %v", err)
+	}
+	if len(got) != 2 || got[0] != ads.DTDInt || got[1] != ads.DTString {
+		t.Errorf("DataTypes = %#x, want [DINT STRING]", got)
+	}
+
+	// Empty table: no symbols, no types.
+	empty := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		if group != ads.IGrpSymUploadInfo {
+			return nil
+		}
+		return &fakeResp{payload: readDataPayload(make([]byte, 8))} // count 0
+	})
+	types, err := empty.DataTypes()
+	if err != nil || len(types) != 0 {
+		t.Errorf("DataTypes empty = %v, %v; want [], nil", types, err)
+	}
+
+	// Wire error propagates.
+	bad := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		if group != ads.IGrpSymUploadInfo {
+			return nil
+		}
+		return &fakeResp{payload: readErrPayload(uint32(ads.ErrDeviceError.Code))}
+	})
+	if _, err := bad.DataTypes(); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("DataTypes error = %v, want ErrDeviceError", err)
+	}
+}
+
+// --- PLC string typed I/O ------------------------------------------------------
+
+func TestStringTypedIO(t *testing.T) {
+	greeting := []byte("hello\x00\x00") // "hello" + NUL + padding
+	name := []byte{0x68, 0x00, 0x69, 0x00, 0x00, 0x00}
+	greetingEntry := symEntryBlob("MAIN.greeting", "STRING", 1, 7, ads.DTString)
+	nameEntry := symEntryBlob("MAIN.name", "WSTRING", 2, 6, ads.DTWString)
+
+	var writeHits int32
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			group, _, _, tail := parseReadReq(t, payload)
+			switch group {
+			case ads.IGrpSymHndByName:
+				// The name follows the 12-byte header, un-NUL-terminated.
+				if string(tail) == "MAIN.name" {
+					return &fakeResp{payload: readDataPayload(u32LE(2))}
+				}
+				return &fakeResp{payload: readDataPayload(u32LE(1))}
+			case ads.IGrpSymInfoByNameEx:
+				// The server answers with the one entry for the name.
+				if string(tail) == "MAIN.name" {
+					return &fakeResp{payload: readDataPayload(nameEntry)}
+				}
+				return &fakeResp{payload: readDataPayload(greetingEntry)}
+			case ads.IGrpSymValByHnd:
+				_, offset, _, _ := parseReadReq(t, payload)
+				if offset == 2 { // handle 2 → WSTRING value
+					return &fakeResp{payload: readDataPayload(name)}
+				}
+				return &fakeResp{payload: readDataPayload(greeting)}
+			}
+		case ads.CmdWrite:
+			group, offset, _, data := parseReadReq(t, payload)
+			if group != ads.IGrpSymValByHnd {
+				t.Errorf("write = group %#x, want 0xF005", group)
+				return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
+			}
+			atomic.AddInt32(&writeHits, 1)
+			switch offset {
+			case 1: // STRING buffer: "bye" + NUL + padding = 7 bytes
+				if len(data) != 7 || string(data[:3]) != "bye" || data[3] != 0 {
+					t.Errorf("STRING write data = %v, want \"bye\"+NUL+pad (7 bytes)", data)
+				}
+			case 2: // WSTRING buffer: "hi" UTF-16LE + NUL word = 6 bytes
+				want := []byte{0x68, 0x00, 0x69, 0x00, 0x00, 0x00}
+				if len(data) != 6 || !bytes.Equal(data, want) {
+					t.Errorf("WSTRING write data = %v, want %v", data, want)
+				}
+			default:
+				t.Errorf("write offset = %d, want handle 1 or 2", offset)
+			}
+			return &fakeResp{payload: okResult4()}
+		}
+		return nil
+	})
+
+	// Read decodes the NUL-terminated buffers to Go strings.
+	v, err := c.Read("MAIN.greeting")
+	if err != nil {
+		t.Fatalf("Read STRING: %v", err)
+	}
+	if s, ok := v.(string); !ok || s != "hello" {
+		t.Errorf("Read STRING = %#v, want \"hello\"", v)
+	}
+	v, err = c.Read("MAIN.name")
+	if err != nil {
+		t.Fatalf("Read WSTRING: %v", err)
+	}
+	if s, ok := v.(string); !ok || s != "hi" {
+		t.Errorf("Read WSTRING = %#v, want \"hi\"", v)
+	}
+
+	// Write encodes into the symbol's fixed buffer, exact size.
+	if err := c.Write("MAIN.greeting", "bye"); err != nil {
+		t.Fatalf("Write STRING: %v", err)
+	}
+	if err := c.Write("MAIN.name", "hi"); err != nil {
+		t.Fatalf("Write WSTRING: %v", err)
+	}
+	if atomic.LoadInt32(&writeHits) != 2 {
+		t.Errorf("Write wire hits = %d, want 2", writeHits)
+	}
+
+	// Text longer than the declared buffer: encode error, no write.
+	if err := c.Write("MAIN.greeting", "toolong!"); err == nil {
+		t.Error("Write of an over-long STRING should fail")
+	}
+	// Wrong Go type for a string symbol: type-assert error, no write.
+	if err := c.Write("MAIN.name", int32(1)); err == nil {
+		t.Error("Write of an int to a WSTRING should fail")
+	}
+	if atomic.LoadInt32(&writeHits) != 2 {
+		t.Errorf("failed writes hit the wire (hits = %d, want 2)", writeHits)
 	}
 }
 
@@ -1570,7 +1748,7 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if err := s1.SetState(ads.StateRun, 0); !errors.Is(err, ads.ErrDeviceError) {
+	if err := s1.SetState(State{AdsState: ads.StateRun}); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("SetState transport error = %v, want ErrDeviceError", err)
 	}
 	s2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
@@ -1579,7 +1757,7 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if err := s2.SetState(ads.StateRun, 0); err == nil {
+	if err := s2.SetState(State{AdsState: ads.StateRun}); err == nil {
 		t.Error("SetState with a short response should fail")
 	}
 

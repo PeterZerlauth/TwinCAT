@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -370,5 +371,76 @@ func TestDecodeValueErrors(t *testing.T) {
 	}
 	if v != uint16(0x0201) {
 		t.Errorf("DecodeValue = %#v", v)
+	}
+}
+
+func TestDataTypeName(t *testing.T) {
+	for _, tc := range []struct {
+		dt   uint32
+		want string
+	}{
+		{DTVoid, "VOID"},
+		{DTInt, "INT"},
+		{DTDInt, "DINT"},
+		{DTReal, "REAL"},
+		{DTLReal, "LREAL"},
+		{DTSInt, "SINT"},
+		{DTByte, "BYTE"},
+		{DTWord, "WORD"},
+		{DTDWord, "DWORD"},
+		{DTLInt, "LINT"},
+		{DTLWord, "LWORD"},
+		{DTString, "STRING"},
+		{DTWString, "WSTRING"},
+		{DTBool, "BOOL"},
+		{DTBigType, "BIGTYPE"},
+		{0xFF, "0xFF"},
+	} {
+		if got := DataTypeName(tc.dt); got != tc.want {
+			t.Errorf("DataTypeName(0x%02X) = %q, want %q", tc.dt, got, tc.want)
+		}
+	}
+}
+
+// TestStringDecodeValue checks the DecodeValue string cases: a PLC string
+// buffer (however it was produced) decodes to its Go string.
+func TestStringDecodeValue(t *testing.T) {
+	for _, tc := range []struct {
+		dataType uint32
+		buf      []byte
+		want     string
+	}{
+		{DTString, []byte{'h', 'i', 0, 0}, "hi"},
+		{DTString, []byte{'a', 'b', 'c'}, "abc"}, // unterminated
+		{DTWString, []byte{'h', 0, 'i', 0, 0, 0}, "hi"},
+	} {
+		got, err := DecodeValue(tc.dataType, tc.buf)
+		if err != nil {
+			t.Fatalf("DecodeValue(0x%X, %v): %v", tc.dataType, tc.buf, err)
+		}
+		if got != tc.want {
+			t.Errorf("DecodeValue(0x%X, %v) = %q, want %q", tc.dataType, tc.buf, got, tc.want)
+		}
+	}
+	if _, err := DecodeValue(DTString, nil); err == nil {
+		t.Errorf("DecodeValue(DTString, nil): want error")
+	}
+	if _, err := DecodeValue(DTWString, []byte{1}); err == nil {
+		t.Errorf("DecodeValue(DTWString, odd): want error")
+	}
+}
+
+// TestEncodeValueStringNeedsSize checks that EncodeValue refuses the
+// string types (the buffer size is not derivable from the value) and
+// points at the size-aware codecs.
+func TestEncodeValueStringNeedsSize(t *testing.T) {
+	for _, dt := range []uint32{DTString, DTWString} {
+		_, err := EncodeValue(dt, "hello")
+		if err == nil {
+			t.Fatalf("EncodeValue(0x%X, %q): want error", dt, "hello")
+		}
+		if !strings.Contains(err.Error(), "EncodePlcString") {
+			t.Errorf("EncodeValue(0x%X) error = %q, want pointer to EncodePlcString", dt, err)
+		}
 	}
 }

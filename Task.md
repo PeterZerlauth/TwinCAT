@@ -17,6 +17,7 @@ Format (kept inside this comment so the watcher ignores it):
 - [ ] CLI client suggestions (user, high priority): implement the three suggestions recorded as comments in cmd/adsclient/main.go — (1) the client misses symbol/type discovery: add Symbols()/DataTypes() accessors ("i miss client.DataTypes()"), (2) SetState should take a state struct: c.SetState(st), (3) PLC string[80]/string[1024] values are NUL-terminated on the wire and need explicit handling. The file's edits arrived broken; repaired minimally so it builds (comments kept at the spots they apply to). Verify (gofmt -l, go vet, staticcheck ./..., go test -race -count=1 ./...).
 - [ ] Secure ADS (TLS) (phase 2): TlsConfig/TlsSocket semantics documented in GO-PORT-ANALYSIS.md §10.
 - [ ] Phase 2 remainder: more index groups (beyond 0xF003–0xF00C), file access (AdsFile/SysServAccess equivalent).
+- [ ] Phase 4 — Benchmarks (user suggestion, 2026-12-22): benchmark the Go stack against the vendored C++ AdsLib across every ADS command (device info, state, write control, read/write/read+write, symbol groups 0xF003–0xF00C, notifications) under load from small to big (payload sizes 1 B → 1 MiB, concurrency 1 → 64); all benchmark tests live in a dedicated top-level benchmark/ folder (Go client vs AdsLib C++ client against a shared server), results table checked in; plus in-process testing.B microbenchmarks there too. Benchmarks stay opt-in, never part of the default go test gate. Design: roadmap.md Phase 4.
 
 ## Done
 

@@ -119,6 +119,14 @@ Recorded from the user on 2026-12-22:
    work, the latter through the `s.Table()` escape hatch. Details and
    tests: server/roadmap.md S10.
 
+4. **Benchmark tests (2026-12-22).** The user wants benchmark tests that
+    put the Go stack against the vendored C++ AdsLib reference: every ADS
+    command (device info, state, write control, read, write, read+write,
+    the symbol index groups 0xF003–0xF00C, notifications) driven under
+    load from small to big, so the port's performance vs. C++ is measured
+    rather than assumed. All benchmark tests live in a dedicated
+    top-level `benchmark/` folder. Plan and design: Phase 4 below.
+
 ## Next steps (2026-12-22)
 
 Mirrors the Open list in Task.md, topmost first:
@@ -157,6 +165,8 @@ Mirrors the Open list in Task.md, topmost first:
 7. **Phase 3.** RPC method invocation (see Phase 3 below). The typed
    `AdsVariable<T>`-style helpers are **subsumed** by the redesigned
    target-bound `Read`/`Write` (done 2026-12-22) and no longer pending.
+8. **Phase 4 — Benchmarks (user suggestion).** Go vs. C++ AdsLib across
+    every ADS command, small-to-big load (see Phase 4 below).
 
 ## CI / release pipeline (2026-12-22)
 
@@ -275,6 +285,38 @@ tests.
   are subsumed by the redesigned target-bound `Read`/`Write`, done
   2026-12-22.)
 
+### Phase 4 — Benchmarks (Go vs C++ AdsLib)
+
+Benchmark the Go stack against the vendored C++ AdsLib reference
+(`third_party/ADS/`) across the full ADS command set, sweeping load from
+small to big, and record the numbers. Purpose: measure where the port
+stands vs. C++ and catch performance regressions.
+
+- **Location:** a dedicated top-level `benchmark/` folder — all benchmark
+  tests live there, nothing benchmark-related in the default test gate.
+- **Harness:** `benchmark/` — one shared symbol table and one server (the
+  Go `server` package; the C++ mock_server for wire-level parity checks),
+  driven by two clients from the same script: the Go client (`client`
+  package) and an AdsLib-based C++ client (built like the existing
+  harnesses — cmake + vendored AdsLib). Same machine, same payloads, same
+  command sequence; results land in a checked-in table (ops/s + latency
+  p50/p99 per command per load step).
+- **Commands:** everything the server serves — READ_DEVICE_INFO,
+  READ_STATE, WRITE_CONTROL, READ, WRITE, READ_WRITE, the symbol groups
+  0xF003–0xF00C (read/write by name and handle, symbol info/version,
+  download) and notification ADD/DEL + DEVICENOTE push throughput.
+- **Load sweep (small → big):** payload sizes 1 B → 64 B → 1 KiB →
+  64 KiB → 1 MiB per request, and client concurrency 1 → 4 → 16 → 64
+  with a request-rate sweep at each step; warmup runs excluded, fixed
+  measured window, `-race` off (benchmarks are separate from the
+  correctness gate).
+- **In-process Go benchmarks too:** `testing.B` microbenchmarks (frame
+  encode/decode, symbol lookup, router dispatch, handler paths) for
+  micro-level regressions, also under `benchmark/` — these can run in CI
+  as an opt-in job.
+- **Exit:** harness scripts + a results table checked in; benchmark runs
+  stay opt-in (never part of the default `go test ./...` gate).
+
 ## Design decisions (RESOLVED 2026-12-21, amended 2026-12-22)
 1. **Port registration** (router R6 / server S5): **statically declared.**
    The router is configured from a JSON file (format below); the server's AMS
@@ -333,6 +375,7 @@ github.com/PeterZerlauth/TwinCAT
 ├─ router/                 (router service + roadmap.md)
 ├─ client/                 (sync client + roadmap.md)
 ├─ server/                 (ADS server + roadmap.md)
+├─ benchmark/              (Phase 4 — Go vs C++ AdsLib benchmark tests)
 ├─ cmd/
 │  ├─ adsrouter/main.go
 │  ├─ adsserver/main.go

@@ -10,9 +10,9 @@
 // device every operation addresses, so no method takes an address
 // parameter. The primary surface is typed and name-based —
 //
-//	c, err := client.NewClient()      // dial the local router, open a port
+//	c := client.NewClient()           // unconnected client (no dial yet)
 //	defer c.Close()
-//	err = c.Connect("127.0.0.1.1.1", 25000) // bind the target device
+//	err := c.Connect("127.0.0.1.1.1", 25000) // dial the router, bind the target
 //	v, err := c.Read("MAIN.byByte")   // typed read  (native Go value)
 //	err = c.Write("MAIN.byByte", 0xA5) // typed write (encoded by the symbol type)
 //
@@ -67,13 +67,21 @@ var ErrNotConnected = errors.New("client: not connected")
 
 // Client is a synchronous ADS client connected to one router.
 //
-// The zero value is not usable; create one with Dial.
+// Create one with NewClient (no dial; Connect dials the local router
+// lazily) or Dial/DialTimeout (connects to a specific router right away).
+// The zero value is not usable.
 type Client struct {
 	conn net.Conn
 
 	// reqMu serializes whole requests: one outstanding request per client.
 	// It is held while a request is in flight; Close does not need it.
 	reqMu sync.Mutex
+
+	// dialMu serializes the lazy router dial that Connect performs for a
+	// NewClient client, so two concurrent Connects dial the router once.
+	// Held only across the network dial + OpenPort, never while stateMu is
+	// held (the two are always taken in the order dialMu → stateMu).
+	dialMu sync.Mutex
 
 	// stateMu guards the fields below; held only for brief reads/writes.
 	stateMu    sync.Mutex
@@ -132,14 +140,29 @@ func Dial(gateway string) (*Client, error) {
 	return DialTimeout(gateway, DefaultTimeout)
 }
 
-// NewClient connects to the AMS router on localhost (127.0.0.1, the
-// conventional place for it) with the default per-request timeout, like the
-// C++ AdsLib client does when no gateway is given. Use Dial/DialTimeout to
-// reach a router elsewhere or with a custom timeout.
-func NewClient() (*Client, error) { // with new i just wan to return the Struct Client..... as you do it already with new client,
-	// starting the dial to the router i want in the connect(.....) function, lets iprove that, the gateway is always 127.0.0.1 dont care
-	// timeout you can take 5s its the default ads timeout
-	return Dial("")
+// NewClient returns an unconnected client: the struct is ready, but no
+// router connection exists yet. The first Connect dials the AMS router on
+// localhost (127.0.0.1:48898, the conventional place for it) and opens the
+// client port, then binds the target device. Use Dial/DialTimeout instead to
+// connect to a specific router up front or with a custom timeout. Call Close
+// when done.
+func NewClient() *Client {
+	return newClientStruct(DefaultTimeout)
+}
+
+// newClientStruct returns a Client with all bookkeeping initialized but no
+// router connection; the response reader is not started. NewClient uses it,
+// and newClient/Dial fill in the connection.
+func newClientStruct(timeout time.Duration) *Client {
+	return &Client{
+		timeout:    timeout,
+		resp:       make(chan adsFrame, 16),
+		closedCh:   make(chan struct{}),
+		handles:    make(map[string]uint32),
+		handleName: make(map[uint32]string),
+		symInfo:    make(map[uint32]*ads.SymbolEntry),
+		notifies:   make(map[uint32]chan ads.Sample),
+	}
 }
 
 // DialTimeout is Dial with an explicit per-request timeout.
@@ -169,18 +192,60 @@ func DialTimeout(gateway string, timeout time.Duration) (*Client, error) {
 // response reader. Dial uses it after connecting; tests drive it with a
 // scripted fake router.
 func newClient(conn net.Conn, timeout time.Duration) *Client {
-	c := &Client{
-		conn:       conn,
-		timeout:    timeout,
-		resp:       make(chan adsFrame, 16),
-		closedCh:   make(chan struct{}),
-		handles:    make(map[string]uint32),
-		handleName: make(map[uint32]string),
-		symInfo:    make(map[uint32]*ads.SymbolEntry),
-		notifies:   make(map[uint32]chan ads.Sample),
-	}
-	go c.readLoop()
+	c := newClientStruct(timeout)
+	c.conn = conn
+	go c.readLoop(conn)
 	return c
+}
+
+// ensureRouter dials the local AMS router (127.0.0.1:ads.RouterPort) and
+// opens the client port if the client is not connected to a router yet. It
+// is a no-op once a connection exists, so it is safe to call on a client
+// that came from Dial or a scripted fake. Connect calls it, which is what
+// lets a NewClient client work without an explicit Dial.
+func (c *Client) ensureRouter() error {
+	c.stateMu.Lock()
+	closed, dialed := c.closed, c.conn != nil
+	c.stateMu.Unlock()
+	if closed {
+		return ErrClosed
+	}
+	if dialed {
+		return nil
+	}
+
+	c.dialMu.Lock()
+	defer c.dialMu.Unlock()
+
+	// Re-check under dialMu: a concurrent Connect may have dialed already.
+	c.stateMu.Lock()
+	closed, dialed = c.closed, c.conn != nil
+	c.stateMu.Unlock()
+	if closed {
+		return ErrClosed
+	}
+	if dialed {
+		return nil
+	}
+
+	addr := net.JoinHostPort("127.0.0.1", fmt.Sprint(ads.RouterPort))
+	conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	if err != nil {
+		return fmt.Errorf("client: dial %s: %w", addr, err)
+	}
+	c.stateMu.Lock()
+	c.conn = conn
+	c.stateMu.Unlock()
+	go c.readLoop(conn)
+
+	if err := c.OpenPort(); err != nil {
+		_ = conn.Close()
+		c.stateMu.Lock()
+		c.conn = nil
+		c.stateMu.Unlock()
+		return err
+	}
+	return nil
 }
 
 // Timeout returns the per-request deadline currently in effect (the
@@ -215,7 +280,14 @@ func (c *Client) SetTimeout(d time.Duration) error {
 // notification calls) addresses the device at netId:port from then on.
 // netId is the dotted-quad AMS NetId ("127.0.0.1.1.1"), port the device's
 // AMS port (851 for a TwinCAT 3 PLC runtime, 801 for TwinCAT 2, 25000+
-// for a custom server).
+// for a custom server). An empty netId addresses a server on the router's
+// own machine: the target becomes the router's NetId (learned from the
+// OpenPort response), which is where local servers register.
+//
+// On a NewClient client Connect first dials the local AMS router
+// (127.0.0.1:48898) and opens the client port; on a client that already has
+// a router connection (Dial/DialTimeout, or a second Connect) it only binds
+// the target.
 //
 // Connect may be called again to switch targets; the symbol caches and
 // live notifications belong to the old target and are dropped (cached
@@ -224,15 +296,29 @@ func (c *Client) SetTimeout(d time.Duration) error {
 //
 // Typical use:
 //
-//	c, err := client.NewClient() // dial the local router, open a port
-//	if err != nil { ... }
+//	c := client.NewClient() // no dial yet; Connect dials the router
 //	defer c.Close()
 //	if err := c.Connect("127.0.0.1.1.1", 25000); err != nil { ... }
 //	v, err := c.Read("MAIN.byByte")
 func (c *Client) Connect(netId string, port uint16) error {
-	nid, err := ads.ParseNetId(netId)
-	if err != nil {
-		return fmt.Errorf("client: Connect: %w", err)
+	var nid ads.NetId
+	if netId != "" {
+		var err error
+		nid, err = ads.ParseNetId(netId)
+		if err != nil {
+			return fmt.Errorf("client: Connect: %w", err)
+		}
+	}
+	// A NewClient client has no router connection yet; dial the local
+	// router and open the port before binding the target.
+	if err := c.ensureRouter(); err != nil {
+		return err
+	}
+	if netId == "" {
+		// No NetId given: address a server on the router's own machine.
+		c.stateMu.Lock()
+		nid = c.netId
+		c.stateMu.Unlock()
 	}
 	c.stateMu.Lock()
 	if c.closed {
@@ -281,11 +367,14 @@ func (c *Client) Close() error {
 	c.closeOnce.Do(func() {
 		c.stateMu.Lock()
 		c.closed = true
+		conn := c.conn
 		c.stateMu.Unlock()
 		close(c.closedCh)
 		c.clearCaches()
 		c.closeNotifications()
-		_ = c.conn.Close()
+		if conn != nil { // a NewClient client may never have dialled
+			_ = conn.Close()
+		}
 	})
 	return nil
 }
@@ -305,9 +394,9 @@ func (c *Client) isClosed() bool {
 // resp; waiters discard frames whose InvokeId does not match theirs (stale
 // frames from timed-out requests), so the matching logic lives in request,
 // not here.
-func (c *Client) readLoop() {
+func (c *Client) readLoop(conn net.Conn) {
 	for {
-		hdr, payload, err := ads.DecodeFrame(c.conn)
+		hdr, payload, err := ads.DecodeFrame(conn)
 		if err != nil {
 			return
 		}
@@ -365,8 +454,13 @@ func (c *Client) request(dst ads.Addr, cmd uint16, payload []byte) (ads.Header, 
 	c.stateMu.Lock()
 	port := c.port
 	timeout := c.timeout
+	conn := c.conn
 	c.stateMu.Unlock()
 
+	if conn == nil {
+		// A NewClient client that never dialled: Connect (or Dial) first.
+		return ads.Header{}, nil, ErrNotConnected
+	}
 	if port == 0 && !isControlCmd(cmd) {
 		return ads.Header{}, nil, ads.Check(ads.ErrPortNotOpen.Code, "client.request")
 	}
@@ -382,8 +476,8 @@ func (c *Client) request(dst ads.Addr, cmd uint16, payload []byte) (ads.Header, 
 	}
 
 	frame := ads.EncodeFrame(hdr, payload)
-	_ = c.conn.SetWriteDeadline(time.Now().Add(timeout))
-	if _, err := c.conn.Write(frame); err != nil {
+	_ = conn.SetWriteDeadline(time.Now().Add(timeout))
+	if _, err := conn.Write(frame); err != nil {
 		return ads.Header{}, nil, fmt.Errorf("client: write: %w", err)
 	}
 

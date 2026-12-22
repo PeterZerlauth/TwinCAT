@@ -53,13 +53,13 @@ func TestClientFullAPIMatrix(t *testing.T) {
 	if st.AdsState != ads.StateRun {
 		t.Errorf("state = %+v, want AdsState %d", st, ads.StateRun)
 	}
-	if err := c.SetState(ads.StateStop, 0); err != nil {
+	if err := c.SetState(client.State{AdsState: ads.StateStop}); err != nil {
 		t.Fatalf("SetState: %v", err)
 	}
 	if got := s.State(); got.AdsState != ads.StateStop {
 		t.Errorf("server state = %+v, want AdsState %d", got, ads.StateStop)
 	}
-	if err := c.SetState(ads.StateRun, 0); err != nil {
+	if err := c.SetState(client.State{AdsState: ads.StateRun}); err != nil {
 		t.Fatalf("restore state: %v", err)
 	}
 
@@ -172,8 +172,8 @@ func TestClientFullAPIMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListSymbols: %v", err)
 	}
-	if len(entries) != 3 {
-		t.Fatalf("ListSymbols = %d entries, want 3", len(entries))
+	if len(entries) != 5 {
+		t.Fatalf("ListSymbols = %d entries, want 5", len(entries))
 	}
 	table := s.Symbols()
 	for _, e := range entries {

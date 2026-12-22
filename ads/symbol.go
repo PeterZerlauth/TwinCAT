@@ -9,8 +9,10 @@ import (
 // Symbol data type codes, per the official ADSDATATYPEID table (TwinCAT 2
 // ADS manual §4.7.1, TwinCAT 3 Tc2_Utilities, TwinCAT.Ads AdsDatatypeId —
 // all identical). Note: BOOL is ADST_BIT = 0x21; there is no type code 0x01.
-// STRING/WSTRING/BIGTYPE are declared for completeness but have no
-// EncodeValue/DecodeValue support yet (wire semantics need a design pass).
+// STRING/WSTRING buffers are NUL-terminated and fixed-size (see
+// plcstring.go): DecodeValue handles them, EncodeValue cannot (the buffer
+// size is not derivable from the value — use EncodePlcString/EncodePlcWString
+// with the symbol's wire size). BIGTYPE and VOID carry no fixed encoding.
 const (
 	DTVoid    uint32 = 0x00
 	DTInt     uint32 = 0x02 // INT16
@@ -28,6 +30,45 @@ const (
 	DTBool    uint32 = 0x21 // BOOL (ADST_BIT)
 	DTBigType uint32 = 0x41 // struct / array / user-defined type
 )
+
+// DataTypeName renders a data type code as its TwinCAT type name (the PLC
+// type column of the ADSDATATYPEID table). Unknown codes render as 0x%02X.
+func DataTypeName(dt uint32) string {
+	switch dt {
+	case DTVoid:
+		return "VOID"
+	case DTInt:
+		return "INT"
+	case DTDInt:
+		return "DINT"
+	case DTReal:
+		return "REAL"
+	case DTLReal:
+		return "LREAL"
+	case DTSInt:
+		return "SINT"
+	case DTByte:
+		return "BYTE"
+	case DTWord:
+		return "WORD"
+	case DTDWord:
+		return "DWORD"
+	case DTLInt:
+		return "LINT"
+	case DTLWord:
+		return "LWORD"
+	case DTString:
+		return "STRING"
+	case DTWString:
+		return "WSTRING"
+	case DTBool:
+		return "BOOL"
+	case DTBigType:
+		return "BIGTYPE"
+	default:
+		return fmt.Sprintf("0x%02X", dt)
+	}
+}
 
 // symHeaderSize is the size of the AdsSymbolEntry header: 6 x u32 + 3 x u16.
 const symHeaderSize = 30
@@ -300,6 +341,10 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) {
 		out := make([]byte, 8)
 		binary.LittleEndian.PutUint64(out, l)
 		return out, nil
+	case DTString, DTWString:
+		// A PLC string buffer's size is the symbol's declared wire size,
+		// not derivable from the value alone — the caller must supply it.
+		return nil, fmt.Errorf("ads: encode %s: buffer size unknown; use ads.EncodePlcString/EncodePlcWString with the symbol's wire size", DataTypeName(dataType))
 	default:
 		return nil, fmt.Errorf("ads: unsupported data type 0x%X", dataType)
 	}
@@ -363,6 +408,18 @@ func DecodeValue(dataType uint32, b []byte) (any, error) {
 			return nil, fmt.Errorf("ads: decode lword: need 8 bytes, got %d", len(b))
 		}
 		return binary.LittleEndian.Uint64(b), nil
+	case DTString:
+		s, err := DecodePlcString(b)
+		if err != nil {
+			return nil, err
+		}
+		return s, nil
+	case DTWString:
+		s, err := DecodePlcWString(b)
+		if err != nil {
+			return nil, err
+		}
+		return s, nil
 	default:
 		return nil, fmt.Errorf("ads: unsupported data type 0x%X", dataType)
 	}

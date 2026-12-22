@@ -64,7 +64,8 @@ func TestSymbolTableAddErrors(t *testing.T) {
 	}{
 		{"empty name", "", ads.DTByte, []byte{1}, ads.ErrDeviceInvalidParam},
 		{"duplicate", "ok", ads.DTByte, []byte{2}, ads.ErrDeviceExists},
-		{"string type", "s", ads.DTString, []byte{1}, ads.ErrDeviceInvalidParam},
+		{"empty string", "s", ads.DTString, nil, ads.ErrDeviceInvalidParam},
+		{"odd wstring", "w2", ads.DTWString, []byte{1, 2, 3}, ads.ErrDeviceInvalidParam},
 		{"bigtype", "b", ads.DTBigType, []byte{1, 2}, ads.ErrDeviceInvalidParam},
 		{"void type", "v", ads.DTVoid, nil, ads.ErrDeviceInvalidParam},
 		{"wrong size", "w", ads.DTWord, []byte{1, 2, 3}, ads.ErrDeviceInvalidParam},
@@ -88,6 +89,83 @@ func TestSymbolTableGetErrors(t *testing.T) {
 	}
 	if _, err := tbl.GetByHandle(99); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("GetByHandle(99): %v", err)
+	}
+}
+
+// TestSymbolTableStrings pins the STRING/WSTRING support: the buffer the
+// caller supplies IS the symbol's wire size (no length header on the
+// wire), the exact-size write rule still applies, the upload blob carries
+// the PLC type names, and a download blob may define string symbols.
+func TestSymbolTableStrings(t *testing.T) {
+	tbl := NewSymbolTable()
+	s, err := tbl.Add("MAIN.greeting", ads.DTString, []byte("hello\x00\x00"), true)
+	if err != nil {
+		t.Fatalf("Add STRING: %v", err)
+	}
+	if len(s.Value) != 7 || s.Handle != 1 {
+		t.Errorf("STRING symbol = %+v, want 7-byte buffer, handle 1", s)
+	}
+	if _, err := tbl.Add("MAIN.name", ads.DTWString, []byte{'h', 0, 'i', 0, 0, 0}, true); err != nil {
+		t.Fatalf("Add WSTRING: %v", err)
+	}
+
+	// The exact-size write rule still applies to strings.
+	if err := tbl.Set("MAIN.greeting", []byte("bye\x00\x00\x00\x00")); err != nil {
+		t.Errorf("Set STRING same size: %v", err)
+	}
+	if err := tbl.Set("MAIN.greeting", []byte("bye\x00\x00\x00")); err == nil {
+		t.Errorf("Set STRING wrong size: want error")
+	}
+	got, err := tbl.Get("MAIN.greeting")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if !bytes.Equal(got.Value, []byte("bye\x00\x00\x00\x00")) {
+		t.Errorf("value after Set = %v, want %q", got.Value, "bye\x00\x00\x00\x00")
+	}
+
+	// The upload blob reports the PLC type names and buffer sizes.
+	blob, err := tbl.UploadBlob()
+	if err != nil {
+		t.Fatalf("UploadBlob: %v", err)
+	}
+	entries, err := ads.ParseSymbolEntries(blob)
+	if err != nil {
+		t.Fatalf("ParseSymbolEntries: %v", err)
+	}
+	if len(entries) != 2 || entries[0].Type != "STRING" || entries[1].Type != "WSTRING" {
+		t.Errorf("upload entries = %+v, want STRING/WSTRING type names", entries)
+	}
+	if entries[0].Size != 7 || entries[1].Size != 6 {
+		t.Errorf("upload sizes = %d/%d, want 7/6", entries[0].Size, entries[1].Size)
+	}
+
+	// A download blob may define string symbols at their declared size.
+	tbl2 := NewSymbolTable()
+	dl := ads.EncodeSymbolEntries([]ads.SymbolEntry{{
+		Name: "MAIN.dl", DataType: ads.DTString, Size: 5,
+	}})
+	if err := tbl2.Download(dl); err != nil {
+		t.Fatalf("Download STRING: %v", err)
+	}
+	d, err := tbl2.Get("MAIN.dl")
+	if err != nil {
+		t.Fatalf("Get downloaded: %v", err)
+	}
+	if len(d.Value) != 5 {
+		t.Errorf("downloaded value = %v, want 5 zero bytes", d.Value)
+	}
+
+	// A blob with an odd-sized WSTRING entry is rejected atomically.
+	bad := ads.EncodeSymbolEntries([]ads.SymbolEntry{
+		{Name: "ok", DataType: ads.DTByte, Size: 1},
+		{Name: "bad", DataType: ads.DTWString, Size: 3},
+	})
+	if err := tbl2.Download(bad); err == nil {
+		t.Errorf("Download odd WSTRING: want error")
+	}
+	if _, err := tbl2.Get("ok"); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("bad download was not atomic: ok registered = %v", err)
 	}
 }
 

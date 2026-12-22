@@ -3,6 +3,7 @@ package client
 import (
 	"encoding/binary"
 	"fmt"
+	"sort"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
@@ -153,6 +154,29 @@ func (c *Client) ListSymbols() ([]ads.SymbolEntry, error) {
 	}
 	c.cacheMu.Unlock()
 	return entries, nil
+}
+
+// DataTypes returns the distinct data type codes of every symbol on the
+// target, sorted ascending. There is no standard index group that lists
+// the protocol's data types, so this is derived from the symbol table
+// (one upload round-trip, same as ListSymbols): it answers "which types
+// occur on this device", not "which types the protocol defines" — use
+// ads.DataTypeName to render the codes.
+func (c *Client) DataTypes() ([]uint32, error) {
+	entries, err := c.ListSymbols()
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[uint32]bool, len(entries))
+	out := make([]uint32, 0, len(entries))
+	for _, e := range entries {
+		if !seen[e.DataType] {
+			seen[e.DataType] = true
+			out = append(out, e.DataType)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out, nil
 }
 
 // SymbolInfo returns the info entry for one symbol (index group 0xF009,

@@ -54,9 +54,10 @@ func startRouter(t *testing.T, netID ads.NetId) *router.Router {
 //
 // The layout mirrors server testServer (server/handler_test.go) — handle 1
 // MAIN.nCounter (DINT, writable, 42), handle 2 MAIN.byFlag (BOOL, writable,
-// true), handle 3 MAIN.roConst (WORD, read-only, 0x0102 LE) — because
-// handles are insertion-order and the tests assume them. Keep the two in
-// sync.
+// true), handle 3 MAIN.roConst (WORD, read-only, 0x0102 LE), handle 4
+// MAIN.greeting (STRING(6), writable, "hello"), handle 5 MAIN.wname
+// (WSTRING(2), writable, "hi") — because handles are insertion-order and
+// the tests assume them. Keep the two in sync.
 func startGoServer(t *testing.T, r *router.Router) *server.Server {
 	t.Helper()
 
@@ -70,6 +71,8 @@ func startGoServer(t *testing.T, r *router.Router) *server.Server {
 	add("MAIN.nCounter", ads.DTDInt, []byte{42, 0, 0, 0}, true)
 	add("MAIN.byFlag", ads.DTBool, []byte{1}, true)
 	add("MAIN.roConst", ads.DTWord, []byte{0x02, 0x01}, false)
+	add("MAIN.greeting", ads.DTString, []byte("hello\x00\x00"), true)
+	add("MAIN.wname", ads.DTWString, []byte{0x68, 0x00, 0x69, 0x00, 0x00, 0x00}, true)
 
 	conn, err := net.Dial("tcp", r.Address())
 	if err != nil {
@@ -204,8 +207,8 @@ func TestClientRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListSymbols: %v", err)
 	}
-	if len(entries) != 3 {
-		t.Errorf("ListSymbols returned %d entries, want 3", len(entries))
+	if len(entries) != 5 {
+		t.Errorf("ListSymbols returned %d entries, want 5", len(entries))
 	}
 	entry, err := c.SymbolInfo("MAIN.roConst")
 	if err != nil {
@@ -221,7 +224,7 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	// State change round-trips.
-	if err := c.SetState(ads.StateRun, 0); err != nil {
+	if err := c.SetState(client.State{AdsState: ads.StateRun}); err != nil {
 		t.Fatalf("SetState: %v", err)
 	}
 	st, err = c.GetState()
@@ -232,7 +235,7 @@ func TestClientRoundTrip(t *testing.T) {
 		t.Errorf("state after SetState = %+v, want AdsState %d", st, ads.StateRun)
 	}
 	// Leave the server in its initial state for any later checks.
-	if err := c.SetState(ads.StateConfig, 0); err != nil {
+	if err := c.SetState(client.State{AdsState: ads.StateConfig}); err != nil {
 		t.Fatalf("restore state: %v", err)
 	}
 }
@@ -298,6 +301,98 @@ func TestClientReadWrite(t *testing.T) {
 	// An unknown handle reports ErrSymbolNotFound.
 	if _, err := c.ReadWriteByHandle(99, 4, []byte{0}); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("read/write unknown handle = %v, want ErrSymbolNotFound", err)
+	}
+}
+
+// TestClientStringSymbols drives STRING/WSTRING symbols end-to-end: the
+// typed Read decodes the NUL-terminated PLC buffers to Go strings, the
+// typed Write encodes back into the symbol's fixed buffer (exact size —
+// the server enforces it), and the upload blob reports the PLC type names.
+func TestClientStringSymbols(t *testing.T) {
+	netID, err := ads.ParseNetId(routerNetIDStr)
+	if err != nil {
+		t.Fatalf("parse router netid: %v", err)
+	}
+	r := startRouter(t, netID)
+	s := startGoServer(t, r)
+
+	c := newTestClient(t, r)
+
+	// Reads decode to Go strings (text up to the first NUL).
+	v, err := c.Read("MAIN.greeting")
+	if err != nil {
+		t.Fatalf("Read STRING: %v", err)
+	}
+	if str, ok := v.(string); !ok || str != "hello" {
+		t.Errorf("Read STRING = %#v, want \"hello\"", v)
+	}
+	v, err = c.Read("MAIN.wname")
+	if err != nil {
+		t.Fatalf("Read WSTRING: %v", err)
+	}
+	if str, ok := v.(string); !ok || str != "hi" {
+		t.Errorf("Read WSTRING = %#v, want \"hi\"", v)
+	}
+
+	// Typed writes encode into the fixed buffer; the server table holds
+	// the exact wire bytes and a re-read sees the new text.
+	if err := c.Write("MAIN.greeting", "bye"); err != nil {
+		t.Fatalf("Write STRING: %v", err)
+	}
+	sym, err := s.Table().Get("MAIN.greeting")
+	if err != nil {
+		t.Fatalf("table Get: %v", err)
+	}
+	if want := []byte("bye\x00\x00\x00\x00"); !bytes.Equal(sym.Value, want) {
+		t.Errorf("server STRING value = %v, want %q", sym.Value, want)
+	}
+	v, err = c.Read("MAIN.greeting")
+	if err != nil {
+		t.Fatalf("re-read STRING: %v", err)
+	}
+	if str, ok := v.(string); !ok || str != "bye" {
+		t.Errorf("re-read STRING = %#v, want \"bye\"", v)
+	}
+
+	if err := c.Write("MAIN.wname", "ho"); err != nil {
+		t.Fatalf("Write WSTRING: %v", err)
+	}
+	sym, err = s.Table().Get("MAIN.wname")
+	if err != nil {
+		t.Fatalf("table Get: %v", err)
+	}
+	if want := []byte{0x68, 0x00, 0x6F, 0x00, 0x00, 0x00}; !bytes.Equal(sym.Value, want) {
+		t.Errorf("server WSTRING value = %v, want %v (\"ho\" UTF-16LE + NUL)", sym.Value, want)
+	}
+	v, err = c.Read("MAIN.wname")
+	if err != nil {
+		t.Fatalf("re-read WSTRING: %v", err)
+	}
+	if str, ok := v.(string); !ok || str != "ho" {
+		t.Errorf("re-read WSTRING = %#v, want \"ho\"", v)
+	}
+
+	// Text longer than the declared buffer is rejected before the wire.
+	if err := c.Write("MAIN.greeting", "toolong!"); err == nil {
+		t.Error("Write of an over-long STRING should fail")
+	}
+
+	// The upload blob carries the PLC type names and buffer sizes.
+	entries, err := c.ListSymbols()
+	if err != nil {
+		t.Fatalf("ListSymbols: %v", err)
+	}
+	for _, e := range entries {
+		switch e.Name {
+		case "MAIN.greeting":
+			if e.DataType != ads.DTString || e.Type != "STRING" || e.Size != 7 {
+				t.Errorf("greeting entry = %+v, want STRING size 7", e)
+			}
+		case "MAIN.wname":
+			if e.DataType != ads.DTWString || e.Type != "WSTRING" || e.Size != 6 {
+				t.Errorf("wname entry = %+v, want WSTRING size 6", e)
+			}
+		}
 	}
 }
 
@@ -604,7 +699,7 @@ func TestClientSetStateWithData(t *testing.T) {
 	// along after the 8-byte header; the server accepts it and stores
 	// only the state pair.
 	ctrl := []byte{0xDE, 0xAD, 0xBE, 0xEF}
-	if err := c.SetState(ads.StateInit, 0, ctrl...); err != nil {
+	if err := c.SetState(client.State{AdsState: ads.StateInit}, ctrl...); err != nil {
 		t.Fatalf("SetState with data: %v", err)
 	}
 	st, err := c.GetState()

@@ -2,6 +2,7 @@ package client
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
@@ -9,13 +10,32 @@ import (
 // Write encodes v with the symbol's data type (from the cache or one
 // SymbolInfo round-trip) and writes the whole value by handle. The encoded
 // size always matches the type, satisfying the server's exact-size rule.
+// STRING and WSTRING symbols take a Go string and encode it into the
+// symbol's fixed NUL-terminated buffer (ads.EncodePlcString /
+// EncodePlcWString); text longer than the declared buffer is an error.
 // It is the typed counterpart of the C++ AdsVariable<T>::operator=.
 func (c *Client) Write(name string, v any) error {
 	entry, err := c.symInfoFor(name)
 	if err != nil {
 		return err
 	}
-	data, err := ads.EncodeValue(entry.DataType, v)
+	var data []byte
+	switch entry.DataType {
+	case ads.DTString:
+		s, ok := v.(string)
+		if !ok {
+			return fmt.Errorf("client.Write: %s is a STRING, got %T", name, v)
+		}
+		data, err = ads.EncodePlcString(s, int(entry.Size))
+	case ads.DTWString:
+		s, ok := v.(string)
+		if !ok {
+			return fmt.Errorf("client.Write: %s is a WSTRING, got %T", name, v)
+		}
+		data, err = ads.EncodePlcWString(s, int(entry.Size))
+	default:
+		data, err = ads.EncodeValue(entry.DataType, v)
+	}
 	if err != nil {
 		return err
 	}

@@ -74,10 +74,11 @@ func TestParseValue(t *testing.T) {
 		{ads.DTLWord, "18446744073709551615", ^uint64(0), false},
 		{ads.DTReal, "3.5", float32(3.5), false},
 		{ads.DTLReal, "2.75", float64(2.75), false},
-		// String families have no wire encoder yet, and VOID is not
-		// writable: all rejected up front.
-		{ads.DTString, "hello", nil, true},
-		{ads.DTWString, "hello", nil, true},
+		// PLC strings pass through as Go strings; Write encodes them
+		// into the symbol's NUL-terminated buffer (size checked there).
+		// VOID is not writable: rejected up front.
+		{ads.DTString, "hello", "hello", false},
+		{ads.DTWString, "héllo", "héllo", false},
 		{ads.DTVoid, "x", nil, true},
 	} {
 		got, err := parseValue(tc.dt, tc.in)
@@ -123,34 +124,6 @@ func TestFormatValue(t *testing.T) {
 	}
 }
 
-func TestDataTypeName(t *testing.T) {
-	for _, tc := range []struct {
-		dt   uint32
-		want string
-	}{
-		{ads.DTVoid, "VOID"},
-		{ads.DTInt, "INT"},
-		{ads.DTDInt, "DINT"},
-		{ads.DTReal, "REAL"},
-		{ads.DTLReal, "LREAL"},
-		{ads.DTSInt, "SINT"},
-		{ads.DTByte, "BYTE"},
-		{ads.DTWord, "WORD"},
-		{ads.DTDWord, "DWORD"},
-		{ads.DTLInt, "LINT"},
-		{ads.DTLWord, "LWORD"},
-		{ads.DTString, "STRING"},
-		{ads.DTWString, "WSTRING"},
-		{ads.DTBool, "BOOL"},
-		{ads.DTBigType, "BIGTYPE"},
-		{0xFF, "0xFF"},
-	} {
-		if got := dataTypeName(tc.dt); got != tc.want {
-			t.Errorf("dataTypeName(0x%02X) = %q, want %q", tc.dt, got, tc.want)
-		}
-	}
-}
-
 func TestResolveCommand(t *testing.T) {
 	// Unknown commands and wrong argument counts fail before any dial.
 	for _, tc := range []struct {
@@ -164,6 +137,7 @@ func TestResolveCommand(t *testing.T) {
 		{"write", []string{"a"}, "write takes a symbol name and a value"},
 		{"info", nil, "info takes exactly one symbol name"},
 		{"list", []string{"x"}, "list takes no arguments"},
+		{"datatypes", []string{"x"}, "datatypes takes no arguments"},
 		{"state", []string{"x"}, "state takes no arguments"},
 		{"setstate", []string{"5"}, "setstate takes an ADS state and a device state"},
 		{"setstate", []string{"abc", "0"}, `parse ADS state "abc"`},

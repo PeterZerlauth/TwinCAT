@@ -11,13 +11,16 @@
 //	adsclient write NAME VALUE       write a value to a symbol
 //	adsclient info NAME              print symbol details (type, size, handle)
 //	adsclient list                   list every symbol on the target
+//	adsclient datatypes              list the data types the symbols use
 //	adsclient state                  print the target's ADS/device state
 //	adsclient setstate ADS DEV       set the target's state
 //	adsclient deviceinfo             print the target's name and version
 //
 // Values are parsed and formatted according to the symbol's ADS data type
-// (BOOL, SINT, INT, DINT, LINT, BYTE, WORD, DWORD, LWORD, REAL, LREAL);
-// writing STRING/WSTRING symbols is not supported yet (no wire encoder).
+// (BOOL, SINT, INT, DINT, LINT, BYTE, WORD, DWORD, LWORD, REAL, LREAL,
+// STRING, WSTRING). PLC strings are fixed-size NUL-terminated buffers:
+// read prints the text up to the NUL, write encodes the text into the
+// symbol's buffer and rejects text that does not fit.
 //
 // The target device is addressed under the router's own AMS NetId (learned
 // when the local port opens — the identity every server on this machine
@@ -67,6 +70,7 @@ Commands:
   write NAME VALUE       write a value to a symbol (typed by the symbol's data type)
   info NAME              print symbol details (type, size, handle)
   list                   list every symbol on the target
+  datatypes              list the distinct data types the symbols use
   state                  print the target's ADS/device state
   setstate ADS DEV       set the target's state (both values 0-19)
   deviceinfo             print the target's device name and version
@@ -75,9 +79,9 @@ Commands:
 	flag.PrintDefaults()
 }
 
-// mainRun dials the localhost router (NewClient opens a local port
-// automatically and learns the router's NetId), binds the target device at
-// that NetId plus the requested port, and runs one command against it.
+// mainRun creates an unconnected client and binds the target device through
+// the localhost router (Connect dials it, opens a local port and learns the
+// router's NetId), then runs one command against the device.
 func mainRun(port int, cmd string, args []string) error {
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("port out of range: %d", port)
@@ -89,15 +93,13 @@ func mainRun(port int, cmd string, args []string) error {
 	if err != nil {
 		return err
 	}
-	c, err := client.NewClient()
-	if err != nil {
-		return fmt.Errorf("dial router: %w", err)
-	}
+	c := client.NewClient()
 	defer c.Close()
-	// Local servers register under the router's own NetId, so the target
-	// address is that NetId plus the requested port — the router forwards
-	// the frame to whichever server registered the port.
-	if err := c.Connect(c.LocalAddr().NetId.String(), uint16(port)); err != nil {
+	// Connect dials the local router (127.0.0.1:48898) and opens a client
+	// port. The empty NetId binds the target to the router's own NetId —
+	// where local servers register — plus the requested port; the router
+	// forwards the frame to whichever server registered that port.
+	if err := c.Connect("", uint16(port)); err != nil {
 		return fmt.Errorf("connect target: %w", err)
 	}
 	return execute(c)
@@ -129,6 +131,11 @@ func resolveCommand(cmd string, args []string) (func(*client.Client) error, erro
 			return nil, fmt.Errorf("list takes no arguments")
 		}
 		return func(c *client.Client) error { return cmdList(c) }, nil
+	case "datatypes":
+		if len(args) != 0 {
+			return nil, fmt.Errorf("datatypes takes no arguments")
+		}
+		return func(c *client.Client) error { return cmdDataTypes(c) }, nil
 	case "state":
 		if len(args) != 0 {
 			return nil, fmt.Errorf("state takes no arguments")
@@ -146,7 +153,8 @@ func resolveCommand(cmd string, args []string) (func(*client.Client) error, erro
 		if err != nil {
 			return nil, err
 		}
-		return func(c *client.Client) error { return cmdSetState(c, a, d) }, nil
+		st := client.State{AdsState: a, DevState: d}
+		return func(c *client.Client) error { return cmdSetState(c, st) }, nil
 	case "deviceinfo":
 		if len(args) != 0 {
 			return nil, fmt.Errorf("deviceinfo takes no arguments")
@@ -210,19 +218,32 @@ func cmdInfo(c *client.Client, name string) error {
 	}
 	fmt.Printf("name:   %s\n", entry.Name)
 	fmt.Printf("handle: %d\n", entry.IOffset)
-	fmt.Printf("type:   %s (0x%02X)\n", dataTypeName(entry.DataType), entry.DataType)
+	fmt.Printf("type:   %s (0x%02X)\n", ads.DataTypeName(entry.DataType), entry.DataType)
 	fmt.Printf("size:   %d\n", entry.Size)
 	return nil
 }
 
 // cmdList prints one line per symbol: handle, name, type, size.
 func cmdList(c *client.Client) error {
-	entries, err := c.ListSymbols() // i miss client.DataTypes()
+	entries, err := c.ListSymbols()
 	if err != nil {
 		return err
 	}
 	for _, e := range entries {
-		fmt.Printf("%6d  %-24s  %-6s  %d\n", e.IOffset, e.Name, dataTypeName(e.DataType), e.Size)
+		fmt.Printf("%6d  %-24s  %-6s  %d\n", e.IOffset, e.Name, ads.DataTypeName(e.DataType), e.Size)
+	}
+	return nil
+}
+
+// cmdDataTypes prints the distinct data type codes the target's symbol
+// table uses, with their TwinCAT type names.
+func cmdDataTypes(c *client.Client) error {
+	types, err := c.DataTypes()
+	if err != nil {
+		return err
+	}
+	for _, dt := range types {
+		fmt.Printf("0x%02X  %s\n", dt, ads.DataTypeName(dt))
 	}
 	return nil
 }
@@ -240,12 +261,11 @@ func cmdState(c *client.Client) error {
 
 // cmdSetState stores a new state pair on the target. Both values were
 // validated by parseState (0-19) before the dial.
-func cmdSetState(c *client.Client, adsState, devState uint16) error {
-	// User suggestion (pending): take a State struct — c.SetState(st).
-	if err := c.SetState(adsState, devState); err != nil {
+func cmdSetState(c *client.Client, st client.State) error {
+	if err := c.SetState(st); err != nil {
 		return err
 	}
-	fmt.Printf("state set to %d/%d\n", adsState, devState)
+	fmt.Printf("state set to %d/%d\n", st.AdsState, st.DevState)
 	return nil
 }
 
@@ -260,44 +280,6 @@ func cmdDeviceInfo(c *client.Client) error {
 	fmt.Printf("build:   %d\n", info.Build)
 	return nil
 }
-
-// dataTypeName renders an ADS data type code as the TwinCAT type name.
-func dataTypeName(dt uint32) string {
-	switch dt {
-	case ads.DTVoid:
-		return "VOID"
-	case ads.DTInt:
-		return "INT"
-	case ads.DTDInt:
-		return "DINT"
-	case ads.DTReal:
-		return "REAL"
-	case ads.DTLReal:
-		return "LREAL"
-	case ads.DTSInt:
-		return "SINT"
-	case ads.DTByte:
-		return "BYTE"
-	case ads.DTWord:
-		return "WORD"
-	case ads.DTDWord:
-		return "DWORD"
-	case ads.DTLInt:
-		return "LINT"
-	case ads.DTLWord:
-		return "LWORD"
-	case ads.DTString:
-		return "STRING"
-	case ads.DTWString:
-		return "WSTRING"
-	case ads.DTBool:
-		return "BOOL"
-	case ads.DTBigType:
-		return "BIGTYPE"
-	default:
-		return fmt.Sprintf("0x%02X", dt)
-	}
-} // we need to take care in the plc are string[80] or string[1024] and plc strings are null terminated
 
 // parseValue converts a command-line value string into the Go value that
 // ads.EncodeValue expects for the given ADS data type.
@@ -369,8 +351,13 @@ func parseValue(dt uint32, s string) (any, error) {
 			return nil, fmt.Errorf("parse %q as LREAL: %w", s, err)
 		}
 		return f, nil
+	case ads.DTString, ads.DTWString:
+		// PLC strings: the text goes through as a Go string; Write
+		// encodes it into the symbol's NUL-terminated buffer and rejects
+		// text that does not fit the declared size.
+		return s, nil
 	default:
-		return nil, fmt.Errorf("writing %s symbols is not supported", dataTypeName(dt))
+		return nil, fmt.Errorf("writing %s symbols is not supported", ads.DataTypeName(dt))
 	}
 }
 
@@ -399,6 +386,10 @@ func formatValue(v any) string {
 		return strconv.FormatFloat(float64(n), 'g', -1, 32)
 	case float64:
 		return strconv.FormatFloat(n, 'g', -1, 64)
+	case string:
+		// STRING/WSTRING symbols decode to their text (NUL-terminated
+		// buffer, see ads/plcstring.go) — print it as-is.
+		return n
 	default:
 		return fmt.Sprintf("%v", v)
 	}

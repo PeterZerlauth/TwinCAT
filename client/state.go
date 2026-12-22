@@ -37,12 +37,12 @@ func (c *Client) GetState() (State, error) {
 // optional data buffer — some state transitions carry control data (the C++
 // AdsSyncWriteControlReq takes none, AdsSyncWriteControlReqEx a buffer);
 // any state value below 20 is accepted by a conforming server.
-func (c *Client) SetState(adsState, devState uint16, data ...byte) error {
+func (c *Client) SetState(st State, data ...byte) error {
 	dst, err := c.target()
 	if err != nil {
 		return err
 	}
-	req := ads.WriteControlRequest{AdsState: adsState, DevState: devState, Data: data}
+	req := ads.WriteControlRequest{AdsState: st.AdsState, DevState: st.DevState, Data: data}
 	_, respPayload, err := c.request(dst, ads.CmdWriteControl, req.Encode())
 	if err != nil {
 		return err
