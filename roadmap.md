@@ -66,6 +66,22 @@ client API redesigned to the target-bound shape (`Connect` + dst-free
 operations — see the redesign section in client/roadmap.md). Remaining work
 in order: **the next steps below**, then Phase 3.
 
+## User suggestions (high priority)
+
+Recorded from the user on 2026-12-22:
+
+1. ~~Name the raw group/offset read/write methods `ReadRaw` / `WriteRaw`~~
+   — **Done**: the user looked for `client.ReadRaw(indexGroup,
+   indexOffset, ...)`; `ReadGroup`/`WriteGroup` were renamed
+   `ReadRaw(indexGroup, indexOffset, size)` /
+   `WriteRaw(indexGroup, indexOffset, data)` (parameter names follow the
+   C++ AdsLib convention), all call sites, tests and docs updated.
+2. Further suggestions were to be added to the CLI file (the user wrote
+   "/cmd/client/main.go"; the actual path is `cmd/adsclient/main.go`) —
+   **pending**: the file on disk was never re-saved (mtime unchanged), so
+   only the verbally communicated item 1 is recorded. Pick up the rest as
+   soon as they land.
+
 ## Next steps (2026-12-22)
 
 Mirrors the Open list in Task.md, topmost first:

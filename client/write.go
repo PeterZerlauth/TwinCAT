@@ -22,19 +22,19 @@ func (c *Client) Write(name string, v any) error {
 	return c.WriteByHandle(entry.IOffset, data)
 }
 
-// WriteGroup writes data to an arbitrary index group (CmdWrite): the
+// WriteRaw writes data to an arbitrary index group (CmdWrite): the
 // 12-byte request header {group, offset, len(data)} followed by the data.
 // A nonzero response Result is returned as an *ads.Error.
-func (c *Client) WriteGroup(group, offset uint32, data []byte) error {
+func (c *Client) WriteRaw(indexGroup, indexOffset uint32, data []byte) error {
 	dst, err := c.target()
 	if err != nil {
 		return err
 	}
-	req := ads.WriteRequest{IGroup: group, IOffset: offset, Size: uint32(len(data)), Data: data}
+	req := ads.WriteRequest{IGroup: indexGroup, IOffset: indexOffset, Size: uint32(len(data)), Data: data}
 	_, respPayload, err := c.request(dst, ads.CmdWrite, req.Encode())
 	if err != nil {
-		if group == ads.IGrpSymValByHnd && errors.Is(err, ads.ErrSymbolNotFound) {
-			c.invalidateHandle(offset)
+		if indexGroup == ads.IGrpSymValByHnd && errors.Is(err, ads.ErrSymbolNotFound) {
+			c.invalidateHandle(indexOffset)
 		}
 		return err
 	}
@@ -43,10 +43,10 @@ func (c *Client) WriteGroup(group, offset uint32, data []byte) error {
 		return err
 	}
 	if wr.Result != 0 {
-		if group == ads.IGrpSymValByHnd && wr.Result == uint32(ads.ErrSymbolNotFound.Code) {
-			c.invalidateHandle(offset)
+		if indexGroup == ads.IGrpSymValByHnd && wr.Result == uint32(ads.ErrSymbolNotFound.Code) {
+			c.invalidateHandle(indexOffset)
 		}
-		return ads.Check(wr.Result, "client.WriteGroup")
+		return ads.Check(wr.Result, "client.WriteRaw")
 	}
 	return nil
 }
@@ -56,7 +56,7 @@ func (c *Client) WriteGroup(group, offset uint32, data []byte) error {
 // size exactly and refuses read-only symbols; a missing handle invalidates
 // its cache entries.
 func (c *Client) WriteByHandle(handle uint32, data []byte) error {
-	return c.WriteGroup(ads.IGrpSymValByHnd, handle, data)
+	return c.WriteRaw(ads.IGrpSymValByHnd, handle, data)
 }
 
 // WriteByName writes data to the value behind name. The server rejects

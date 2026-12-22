@@ -82,8 +82,8 @@ err = c.Write("MAIN.iInt", int16(-7))
 ```
 
 Other entry points: `client.Dial` / `DialTimeout` (remote router or custom
-timeout), the raw group/offset and name/handle variants (`ReadGroup`,
-`ReadByHandle`, `ReadByName`, `WriteGroup`, `WriteByHandle`,
+timeout), the raw group/offset and name/handle variants (`ReadRaw`,
+`ReadByHandle`, `ReadByName`, `WriteRaw`, `WriteByHandle`,
 `WriteByName`), `GetState`/`SetState`, `ReadDeviceInfo`, `GetHandle`/
 `ReleaseHandle`/`ListSymbols`/`SymbolInfo`, and device notifications
 (`Notifications`/`DelNotification`).

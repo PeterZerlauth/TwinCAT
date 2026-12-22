@@ -300,11 +300,11 @@ func TestOperationsRequireConnect(t *testing.T) {
 	if _, err := c.ReadByHandle(1, 4); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("ReadByHandle unconnected: err = %v, want ErrNotConnected", err)
 	}
-	if _, err := c.ReadGroup(ads.IGrpSymValByHnd, 1, 4); !errors.Is(err, ErrNotConnected) {
-		t.Errorf("ReadGroup unconnected: err = %v, want ErrNotConnected", err)
+	if _, err := c.ReadRaw(ads.IGrpSymValByHnd, 1, 4); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("ReadRaw unconnected: err = %v, want ErrNotConnected", err)
 	}
-	if err := c.WriteGroup(ads.IGrpSymValByHnd, 1, nil); !errors.Is(err, ErrNotConnected) {
-		t.Errorf("WriteGroup unconnected: err = %v, want ErrNotConnected", err)
+	if err := c.WriteRaw(ads.IGrpSymValByHnd, 1, nil); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("WriteRaw unconnected: err = %v, want ErrNotConnected", err)
 	}
 	if _, err := c.ReadWrite(ads.IGrpSymValByHnd, 1, 4, nil); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("ReadWrite unconnected: err = %v, want ErrNotConnected", err)
@@ -870,7 +870,7 @@ func TestWriteAPI(t *testing.T) {
 	})
 
 	// Raw write, write by handle, write by name (resolves via 0xF003).
-	if err := c.WriteGroup(ads.IGrpSymValByHnd, 5, []byte{1}); err != nil {
+	if err := c.WriteRaw(ads.IGrpSymValByHnd, 5, []byte{1}); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 	if err := c.WriteByHandle(5, []byte{1}); err != nil {
@@ -887,7 +887,7 @@ func TestWriteAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if err := denied.WriteGroup(ads.IGrpSymValByHnd, 1, []byte{0}); !errors.Is(err, ads.ErrAccessDenied) {
+	if err := denied.WriteRaw(ads.IGrpSymValByHnd, 1, []byte{0}); !errors.Is(err, ads.ErrAccessDenied) {
 		t.Errorf("Write denied = %v, want ErrAccessDenied", err)
 	}
 
@@ -972,7 +972,7 @@ func TestReadWriteAPI(t *testing.T) {
 	}
 
 	// A response longer than the requested read size is a protocol
-	// violation, rejected like ReadGroup does.
+	// violation, rejected like ReadRaw does.
 	over := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdReadWrite {
 			return &fakeResp{payload: readDataPayload([]byte{1, 2, 3, 4, 5})}
@@ -1053,7 +1053,7 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := short.ReadGroup(ads.IGrpSymValByHnd, 1, 4); err == nil {
+	if _, err := short.ReadRaw(ads.IGrpSymValByHnd, 1, 4); err == nil {
 		t.Error("Read with a short response should fail")
 	}
 
@@ -1064,7 +1064,7 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := big.ReadGroup(ads.IGrpSymValByHnd, 1, 4); !errors.Is(err, ads.ErrInvalidSize) {
+	if _, err := big.ReadRaw(ads.IGrpSymValByHnd, 1, 4); !errors.Is(err, ads.ErrInvalidSize) {
 		t.Errorf("Read oversized = %v, want ErrInvalidSize", err)
 	}
 

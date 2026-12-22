@@ -216,12 +216,12 @@ func TestCppMockRoundTrip(t *testing.T) {
 
 	t.Run("write then read round trip", func(t *testing.T) {
 		want := []byte{0xDE, 0xAD, 0xBE, 0xEF}
-		if err := c.WriteGroup(0xF003, 100, want); err != nil {
-			t.Fatalf("WriteGroup: %v", err)
+		if err := c.WriteRaw(0xF003, 100, want); err != nil {
+			t.Fatalf("WriteRaw: %v", err)
 		}
-		got, err := c.ReadGroup(0xF003, 100, 4)
+		got, err := c.ReadRaw(0xF003, 100, 4)
 		if err != nil {
-			t.Fatalf("ReadGroup: %v", err)
+			t.Fatalf("ReadRaw: %v", err)
 		}
 		if !bytes.Equal(got, want) {
 			t.Errorf("read = %X, want %X", got, want)
@@ -229,9 +229,9 @@ func TestCppMockRoundTrip(t *testing.T) {
 	})
 
 	t.Run("read clamps to requested size", func(t *testing.T) {
-		got, err := c.ReadGroup(0xF003, 100, 2)
+		got, err := c.ReadRaw(0xF003, 100, 2)
 		if err != nil {
-			t.Fatalf("ReadGroup: %v", err)
+			t.Fatalf("ReadRaw: %v", err)
 		}
 		if want := []byte{0xDE, 0xAD}; !bytes.Equal(got, want) {
 			t.Errorf("read = %X, want %X", got, want)
@@ -241,12 +241,12 @@ func TestCppMockRoundTrip(t *testing.T) {
 	t.Run("overwrite stores new bytes", func(t *testing.T) {
 		// The mock stores exactly what was written; the read returns the
 		// stored length, not the previously stored 4 bytes.
-		if err := c.WriteGroup(0xF003, 100, []byte{0x01}); err != nil {
-			t.Fatalf("WriteGroup: %v", err)
+		if err := c.WriteRaw(0xF003, 100, []byte{0x01}); err != nil {
+			t.Fatalf("WriteRaw: %v", err)
 		}
-		got, err := c.ReadGroup(0xF003, 100, 4)
+		got, err := c.ReadRaw(0xF003, 100, 4)
 		if err != nil {
-			t.Fatalf("ReadGroup: %v", err)
+			t.Fatalf("ReadRaw: %v", err)
 		}
 		if want := []byte{0x01}; !bytes.Equal(got, want) {
 			t.Errorf("read = %X, want %X", got, want)
@@ -254,9 +254,9 @@ func TestCppMockRoundTrip(t *testing.T) {
 	})
 
 	t.Run("pattern fallback for unstored keys", func(t *testing.T) {
-		got, err := c.ReadGroup(0xF001, 200, 4)
+		got, err := c.ReadRaw(0xF001, 200, 4)
 		if err != nil {
-			t.Fatalf("ReadGroup: %v", err)
+			t.Fatalf("ReadRaw: %v", err)
 		}
 		want := []byte{0xA0, 0xA1, 0xA2, 0xA3}
 		if !bytes.Equal(got, want) {
@@ -265,9 +265,9 @@ func TestCppMockRoundTrip(t *testing.T) {
 	})
 
 	t.Run("zero-length read", func(t *testing.T) {
-		got, err := c.ReadGroup(0xF001, 201, 0)
+		got, err := c.ReadRaw(0xF001, 201, 0)
 		if err != nil {
-			t.Fatalf("ReadGroup: %v", err)
+			t.Fatalf("ReadRaw: %v", err)
 		}
 		if len(got) != 0 {
 			t.Errorf("read = %X, want empty", got)
@@ -291,7 +291,7 @@ func TestCppMockMissingRoute(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := c.ReadGroup(0xF003, 0, 4)
+		_, err := c.ReadRaw(0xF003, 0, 4)
 		errCh <- err
 	}()
 

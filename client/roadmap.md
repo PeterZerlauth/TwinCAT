@@ -181,7 +181,7 @@ code differs from the sketches above:
 7. **`Read(name)` / `Write(name, v)`** (C4/C5) take a symbol *name* and
    resolve handle and data type internally (through the symbol-info cache);
    the sketch's raw group/offset variants remain available as
-   `ReadGroup`/`WriteGroup`/`ReadByHandle`/`WriteByHandle`. (The typed pair
+   `ReadRaw`/`WriteRaw`/`ReadByHandle`/`WriteByHandle`. (The typed pair
    was named `ReadTyped`/`WriteValue` until the target-binding redesign
    below.)
 
@@ -203,7 +203,11 @@ err = c.Write("MAIN.byByte", 0xA5)      // typed write (encoded by the symbol ty
 ```
 
 - `ReadTyped`/`WriteValue` became `Read`/`Write`; the sketch's raw
-  group/offset methods became `ReadGroup`/`WriteGroup`.
+  group/offset methods became `ReadRaw`/`WriteRaw`.
+- The raw pair was renamed `ReadGroup`/`WriteGroup` → `ReadRaw`/`WriteRaw`
+  on 2026-12-22 (user suggestion, high priority — roadmap.md), with
+  `indexGroup`/`indexOffset` parameter names matching the C++ AdsLib
+  convention.
 - Device operations fail with `ErrNotConnected` until `Connect` has bound a
   target; `Connect` after `Close` returns `ErrClosed`.
 - Re-`Connect` switches targets and drops everything bound to the old one —
