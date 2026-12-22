@@ -98,7 +98,7 @@ func parseSymbolEntry(b []byte) (SymbolEntry, int, error) {
 	if err != nil {
 		return e, 0, err
 	}
-	e.Comment, body, err = parseNulString(body, int(commentLen))
+	e.Comment, _, err = parseNulString(body, int(commentLen))
 	if err != nil {
 		return e, 0, err
 	}
@@ -237,9 +237,9 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) {
 		case int64:
 			l = n
 		case int:
-			if int64(n) < math.MinInt64 || int64(n) > math.MaxInt64 {
-				return nil, fmt.Errorf("ads: encode lint: %d out of int64 range", n)
-			}
+			// int is at most 64 bits wide on every platform Go
+			// supports, so it always fits into int64 — no range
+			// check needed (staticcheck SA4003).
 			l = int64(n)
 		default:
 			return nil, fmt.Errorf("ads: encode lint: got %T", v)

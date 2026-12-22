@@ -348,7 +348,7 @@ func encodeSymbolEntry(s *Symbol) []byte {
 	off := entryHeaderSize
 	off = putNulString(b, off, name)
 	off = putNulString(b, off, typ)
-	off = putNulString(b, off, nil) // empty comment: just the NUL
+	putNulString(b, off, nil) // empty comment: just the NUL
 	return b
 }
 
