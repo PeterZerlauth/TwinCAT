@@ -2,6 +2,10 @@
 # and vet checks, staticcheck, and the C++ AdsLib integration harnesses on
 # Linux. Also usable as a reusable workflow (workflow_call) — the release
 # pipeline runs it as the test gate before publishing anything.
+#
+# The C++ job checks out the ADS submodule (the vendored Beckhoff/ADS
+# reference the harnesses build against); the Go jobs need no submodule
+# content, so only that job fetches it.
 name: CI
 
 on:
@@ -22,9 +26,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -60,9 +64,13 @@ jobs:
     name: C++ harness (Linux)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # The harnesses build against the vendored ADS reference, so this is
+      # the one job that needs the submodule content.
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 

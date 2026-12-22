@@ -304,7 +304,7 @@ for each supported type.
 1. `netid.go` + `addr.go` + `cmd.go` + `errors.go` (constants & types first)
 2. `header.go` + tests
 3. `frame.go` + `payload.go` + tests
-4. `symbol.go` + `nul.go` + tests
+4. `symbol.go` + `nulstring.go` + tests
 5. `go vet` + `go test ./ads/` green.
 
 Estimated size: ~700–900 lines including tests. No external imports beyond
@@ -323,7 +323,7 @@ Estimated size: ~700–900 lines including tests. No external imports beyond
       overflow in the `int(tcpLen)` conversion. Tests: oversize rejection +
       exact-boundary acceptance.
 - [x] **Improvement**: Extract NUL-termination trimming to a helper function for consistency across `payload.go` and `symbol.go`.
-      **Resolved**: new `nul.go` owns both NUL-string flavours: `nulTrimmed`
+      **Resolved**: new `nulstring.go` owns both NUL-string flavours: `nulTrimmed`
       (scan to first NUL — NUL-padded fixed fields, e.g. the device name in
       `ParseDeviceInfoResponse`) and `parseNulString` (declared length +
       consumed NUL — symbol entry name/type/comment). Symbol strings keep
@@ -335,3 +335,9 @@ Estimated size: ~700–900 lines including tests. No external imports beyond
       values error instead of silently truncating). `DecodeValue` deliberately
       keeps returning the native wire types (`int16`, `int32`, `uint8`, …)
       so encode→decode round trips stay type-stable.
+- [x] **CI**: `nul.go` broke the Windows checkout — `nul` is a reserved
+      device name on Windows, so git refuses the path `ads/nul.go`
+      ("invalid path", exit 128) and the windows-latest CI job died before
+      any test ran. **Resolved 2026-12-22**: renamed to `nulstring.go`
+      (+ `nulstring_test.go`); no code change, the file name was the whole
+      problem. A repo-wide scan found no other reserved-name files.

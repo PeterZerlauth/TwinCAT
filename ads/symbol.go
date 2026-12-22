@@ -87,7 +87,7 @@ func parseSymbolEntry(b []byte) (SymbolEntry, int, error) {
 	}
 
 	// Strings live inside the entry, each as length bytes plus a NUL
-	// (parseNulString in nul.go).
+	// (parseNulString in nulstring.go).
 	body := b[symHeaderSize:e.EntryLength]
 	var err error
 	e.Name, body, err = parseNulString(body, int(nameLen))
