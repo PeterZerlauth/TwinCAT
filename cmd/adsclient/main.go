@@ -217,7 +217,7 @@ func cmdInfo(c *client.Client, name string) error {
 
 // cmdList prints one line per symbol: handle, name, type, size.
 func cmdList(c *client.Client) error {
-	entries, err := c.ListSymbols()
+	entries, err := c.ListSymbols() // i miss client.DataTypes()
 	if err != nil {
 		return err
 	}
@@ -241,6 +241,7 @@ func cmdState(c *client.Client) error {
 // cmdSetState stores a new state pair on the target. Both values were
 // validated by parseState (0-19) before the dial.
 func cmdSetState(c *client.Client, adsState, devState uint16) error {
+	// User suggestion (pending): take a State struct — c.SetState(st).
 	if err := c.SetState(adsState, devState); err != nil {
 		return err
 	}
@@ -296,7 +297,7 @@ func dataTypeName(dt uint32) string {
 	default:
 		return fmt.Sprintf("0x%02X", dt)
 	}
-}
+} // we need to take care in the plc are string[80] or string[1024] and plc strings are null terminated
 
 // parseValue converts a command-line value string into the Go value that
 // ads.EncodeValue expects for the given ADS data type.

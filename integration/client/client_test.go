@@ -10,9 +10,11 @@
 package integration
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -698,5 +700,128 @@ func TestClientDownloadSymbols(t *testing.T) {
 	}
 	if err := c.DownloadSymbols(bad); !errors.Is(err, ads.ErrDeviceInvalidParam) {
 		t.Errorf("DownloadSymbols(size mismatch) = %v, want ErrDeviceInvalidParam", err)
+	}
+}
+
+// TestClientHandlerHooks proves the server's handler override hooks
+// (server.Server's OnRead/OnWrite, set before Serve) end to end: a
+// non-nil hook fully takes over the command, so the hooks serve a custom
+// index group the server does not know and delegate handle-based symbol
+// access to the built-in table — the full client → router → server →
+// response loop.
+//
+// Name-based access (c.Read/c.Write by name) cannot work through a hooked
+// server: resolving a name is a CmdRead on 0xF003 whose payload carries
+// the symbol name after the request header, and the hooks do not see those
+// tail bytes (the limitation server.go documents). The test therefore
+// drives the handle-based groups, which the hooks serve through the
+// Table() escape hatch.
+func TestClientHandlerHooks(t *testing.T) {
+	netID := parseNetID(t, routerNetIDStr)
+	r := startRouter(t, netID)
+
+	s := server.NewServer(serverName, serverPort)
+	if err := s.AddSymbol("MAIN.nCounter", ads.DTDInt, []byte{42, 0, 0, 0}); err != nil {
+		t.Fatalf("Add nCounter: %v", err)
+	}
+
+	// The hooks run on the serving goroutine; the captured state is
+	// guarded so the test can inspect it after a round-trip returned.
+	var (
+		hookMu   sync.Mutex
+		gotWrite []byte
+	)
+	s.OnRead = func(indexGroup, indexOffset uint, length int) ([]byte, error) {
+		switch {
+		case indexGroup == 0xFFFF: // a group the server does not know
+			return []byte{0xCA, 0xFE}, nil
+		case indexGroup == uint(ads.IGrpSymValByHnd):
+			// The escape hatch: serve the built-in group from the table.
+			sym, err := s.Table().GetByHandle(uint32(indexOffset))
+			if err != nil {
+				return nil, err
+			}
+			return sym.Value, nil
+		}
+		return nil, errors.New("hook: unsupported index group")
+	}
+	s.OnWrite = func(indexGroup, indexOffset uint, data []byte) error {
+		switch {
+		case indexGroup == 0xFFFF:
+			hookMu.Lock()
+			gotWrite = data
+			hookMu.Unlock()
+			return nil
+		case indexGroup == uint(ads.IGrpSymValByHnd):
+			sym, err := s.Table().GetByHandle(uint32(indexOffset))
+			if err != nil {
+				return err
+			}
+			_, err = s.Table().SetWithOld(sym.Name, data)
+			return err
+		}
+		return errors.New("hook: unsupported index group")
+	}
+
+	conn, err := net.Dial("tcp", r.Address())
+	if err != nil {
+		t.Fatalf("dial router: %v", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if err := s.Register(conn); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	go func() { _ = s.Serve(conn) }()
+
+	c, err := client.Dial(r.Address())
+	if err != nil {
+		t.Fatalf("client dial: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if err := c.Connect(routerNetIDStr, serverPort); err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+
+	// Custom group: served by the hooks, not the symbol table.
+	data, err := c.ReadRaw(0xFFFF, 0, 2)
+	if err != nil {
+		t.Fatalf("ReadRaw custom group: %v", err)
+	}
+	if !bytes.Equal(data, []byte{0xCA, 0xFE}) {
+		t.Errorf("custom-group read = %v, want CAFE", data)
+	}
+	if err := c.WriteRaw(0xFFFF, 0, []byte{1, 2, 3}); err != nil {
+		t.Fatalf("WriteRaw custom group: %v", err)
+	}
+	hookMu.Lock()
+	sent := append([]byte(nil), gotWrite...)
+	hookMu.Unlock()
+	if !bytes.Equal(sent, []byte{1, 2, 3}) {
+		t.Errorf("hook write data = %v, want 010203", sent)
+	}
+
+	// Built-in handle-based group: the hook serves it from the table
+	// through the escape hatch. The handle comes from the server's own
+	// table — a hooked server cannot resolve names (see the test doc).
+	sym, err := s.Table().Get("MAIN.nCounter")
+	if err != nil {
+		t.Fatalf("table get nCounter: %v", err)
+	}
+	data, err = c.ReadByHandle(sym.Handle, 4)
+	if err != nil {
+		t.Fatalf("ReadByHandle nCounter: %v", err)
+	}
+	if !bytes.Equal(data, []byte{42, 0, 0, 0}) {
+		t.Errorf("nCounter = %v, want 42", data)
+	}
+	if err := c.WriteByHandle(sym.Handle, []byte{7, 0, 0, 0}); err != nil {
+		t.Fatalf("WriteByHandle nCounter: %v", err)
+	}
+	data, err = c.ReadByHandle(sym.Handle, 4)
+	if err != nil {
+		t.Fatalf("ReadByHandle nCounter after write: %v", err)
+	}
+	if !bytes.Equal(data, []byte{7, 0, 0, 0}) {
+		t.Errorf("nCounter after write = %v, want 7", data)
 	}
 }

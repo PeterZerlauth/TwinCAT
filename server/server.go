@@ -52,6 +52,37 @@ type Server struct {
 	stopped    bool     // Stop was requested; consumed at Start entry
 	routerConn net.Conn // Start's router conn; nil when not serving
 
+	// Handler override hooks (roadmap.md user suggestion, 2026-12-22).
+	// A non-nil hook fully takes over the matching command: OnRead serves
+	// all of CmdRead, OnWrite all of CmdWrite, OnReadWrite all of
+	// CmdReadWrite — the built-in index-group dispatch runs only while
+	// the hook is nil. indexGroup / indexOffset are the request's index
+	// group and offset; length / readSize is how many bytes the client
+	// asked to read; writeData is the READ_WRITE write buffer.
+	//
+	// The hook returns the bytes to answer with — clamped to the
+	// requested size, like every built-in path — plus an ADS error code:
+	// nil or ads.NoError means success; any other error's code is
+	// written back to the client (use the ads sentinels, e.g.
+	// ads.ErrSymbolNotFound, or any *ads.Error). A hook that wants to
+	// keep built-in behaviour for some index groups serves them itself
+	// through s.Table() — the escape hatch for handle-based groups.
+	//
+	// The hooks do not see the bytes following the request header, so a
+	// hooked server cannot serve the name-based index groups (which
+	// carry the symbol name there, e.g. IGrpSymValByName); handle-based
+	// and custom groups work fine.
+	//
+	// Set the hooks before Start/Serve, like the symbol table; changing
+	// one while the server serves is a data race. Hooks run without
+	// holding any server lock: symbol-table access (s.Table()) is safe
+	// from one, but never call HandleFrame/Start/Stop from a hook. Value
+	// writes done through s.Table() from a hook bypass the built-in
+	// write path's ONCHA notification triggers.
+	OnRead      func(indexGroup, indexOffset uint, length int) (data []byte, err error)
+	OnWrite     func(indexGroup, indexOffset uint, data []byte) error
+	OnReadWrite func(indexGroup, indexOffset uint, readSize int, writeData []byte) (data []byte, err error)
+
 	// Device-notification state (phase 2, roadmap S3). notifyMu guards
 	// the notification registry, connW and nextNotify. connW is the
 	// router connection Serve registered and is nil until Serve runs —

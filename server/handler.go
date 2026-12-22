@@ -74,15 +74,25 @@ func responseHeader(req ads.Header, respPayload []byte) ads.Header {
 	}
 }
 
-// handleRead serves CmdRead: parse the 12-byte AoERequestHeader, dispatch
-// on the index group, answer {Result, ReadLength, data}. Failures use the
-// 8-byte read-error shape: the client parses READ responses as
-// AoEReadResponseHeader (8 bytes) and rejects shorter frames with
-// ADSERR_DEVICE_INVALIDSIZE (standalone/AmsConnection.cpp:317-323).
+// handleRead serves CmdRead: parse the 12-byte AoERequestHeader, answer
+// {Result, ReadLength, data}. A non-nil OnRead hook fully serves the
+// request (server.go); otherwise the built-in index groups in read do. A
+// hook error means success when nil or ads.NoError; otherwise its code is
+// written back to the client. Failures use the 8-byte read-error shape:
+// the client parses READ responses as AoEReadResponseHeader (8 bytes) and
+// rejects shorter frames with ADSERR_DEVICE_INVALIDSIZE
+// (standalone/AmsConnection.cpp:317-323).
 func (s *Server) handleRead(payload []byte) []byte {
 	req, tail, err := parseReadRequest(payload)
 	if err != nil {
 		return readErrorPayload(err)
+	}
+	if s.OnRead != nil {
+		data, err := s.OnRead(uint(req.IGroup), uint(req.IOffset), int(req.Size))
+		if err != nil && errorCode(err) != 0 {
+			return readErrorPayload(err)
+		}
+		return readDataPayload(clampRead(data, req.Size))
 	}
 	data, err := s.read(req.IGroup, req.IOffset, req.Size, tail)
 	if err != nil {
@@ -93,7 +103,8 @@ func (s *Server) handleRead(payload []byte) []byte {
 
 // read resolves one read index group to the bytes the client asked for,
 // clamped to size. tail carries the bytes after the request header — the
-// symbol name for the name-based groups.
+// symbol name for the name-based groups. This is the built-in path: the
+// OnRead hook (server.go), when set, serves CmdRead before this runs.
 func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error) {
 	switch iGroup {
 	case ads.IGrpSymHndByName:
@@ -202,11 +213,20 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 }
 
 // handleWrite serves CmdWrite: parse the 12-byte AoERequestHeader plus
-// data, apply the index group write, answer {Result}.
+// data, apply the index group write, answer {Result}. A non-nil OnWrite
+// hook fully serves the request (server.go); otherwise the built-in
+// index groups in write do. A hook error means success when nil or
+// ads.NoError; otherwise its code is written back as the Result.
 func (s *Server) handleWrite(payload []byte) []byte {
 	req, err := parseWriteRequest(payload)
 	if err != nil {
 		return resultPayload(errorCode(err))
+	}
+	if s.OnWrite != nil {
+		if err := s.OnWrite(uint(req.IGroup), uint(req.IOffset), req.Data); err != nil && errorCode(err) != 0 {
+			return resultPayload(errorCode(err))
+		}
+		return resultPayload(0)
 	}
 	if err := s.write(req.IGroup, req.IOffset, req.Data); err != nil {
 		return resultPayload(errorCode(err))
@@ -214,12 +234,13 @@ func (s *Server) handleWrite(payload []byte) []byte {
 	return resultPayload(0)
 }
 
-// write applies one write index group. Handles are stable in v1 (no
-// removal), so resolving a handle to its name and writing is race-free.
-// A successful value write triggers the ONCHA notifications watching the
-// symbol (notification.go notifyChanged) — the write lands before the
-// trigger runs, so a push racing a later write still carries this write's
-// value.
+// write applies one write index group — the built-in path: the OnWrite
+// hook (server.go), when set, serves CmdWrite before this runs. Handles
+// are stable in v1 (no removal), so resolving a handle to its name and
+// writing is race-free. A successful value write triggers the ONCHA
+// notifications watching the symbol (notification.go notifyChanged) — the
+// write lands before the trigger runs, so a push racing a later write
+// still carries this write's value.
 func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 	switch iGroup {
 	case ads.IGrpSymValByHnd:
@@ -294,11 +315,21 @@ func (s *Server) handleWriteControl(payload []byte) []byte {
 
 // handleReadWrite serves CmdReadWrite: the name→handle lookup (0xF003 —
 // the flow AdsDevice::GetHandle uses, with the name as write data) and
-// atomic value read+write (0xF005). Same 8-byte error shape as reads.
+// atomic value read+write (0xF005). A non-nil OnReadWrite hook fully
+// serves the request (server.go); otherwise the built-in index groups in
+// readWrite do. A hook error means success when nil or ads.NoError;
+// otherwise its code is written back. Same 8-byte error shape as reads.
 func (s *Server) handleReadWrite(payload []byte) []byte {
 	req, err := parseReadWriteRequest(payload)
 	if err != nil {
 		return readErrorPayload(err)
+	}
+	if s.OnReadWrite != nil {
+		data, err := s.OnReadWrite(uint(req.IGroup), uint(req.IOffset), int(req.ReadSize), req.WriteData)
+		if err != nil && errorCode(err) != 0 {
+			return readErrorPayload(err)
+		}
+		return readDataPayload(clampRead(data, req.ReadSize))
 	}
 	data, err := s.readWrite(req)
 	if err != nil {
@@ -307,7 +338,9 @@ func (s *Server) handleReadWrite(payload []byte) []byte {
 	return readDataPayload(data)
 }
 
-// readWrite applies one READ_WRITE index group.
+// readWrite applies one READ_WRITE index group — the built-in path: the
+// OnReadWrite hook (server.go), when set, serves CmdReadWrite before this
+// runs.
 func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
 	switch req.IGroup {
 	case ads.IGrpSymHndByName:

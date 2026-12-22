@@ -558,9 +558,11 @@ registry. The C++ interop harness adds the end-to-end round-trips.
 6. `notification.go` + `payload.go` extensions (Phase 2: ADD/DEL/Push,
    tickers, router push-path) — **done** (S8)
 7. `lifecycle.go` — `Start`/`StartWithRouter`/`Stop` facade (S7) — **done**
-8. S9: symbol parity groups 0xF007 / 0xF008 / 0xF00A — **pending** (root
+8. S9: symbol parity groups 0xF007 / 0xF008 / 0xF00A — **done** (root
    roadmap Milestone 5)
-9. Phase 3: symbol attributes & RPC — **deferred** (root roadmap Phase 3)
+9. S10: handler override hooks (`OnRead`/`OnWrite`/`OnReadWrite`) —
+   **done** (2026-12-22, user suggestion)
+10. Phase 3: symbol attributes & RPC — **deferred** (root roadmap Phase 3)
 
 ## S9. Symbol Parity Completion (Milestone 5)
 
@@ -577,6 +579,54 @@ standing directive, the following index groups must be handled by the server
   unless a mechanism to "load" symbols is added.
 
 Tests: Table-driven tests in `handler_test.go` covering each group's request/response.
+
+---
+
+## S10. Handler override hooks (2026-12-22 — implemented)
+
+User-requested extension point: applications should be able to replace the
+server's default index-group handling. `Server` carries three exported hook
+fields, named after the user's sketch, with the user's final signatures:
+
+```go
+OnRead      func(indexGroup, indexOffset uint, length int) (data []byte, err error)
+OnWrite     func(indexGroup, indexOffset uint, data []byte) error
+OnReadWrite func(indexGroup, indexOffset uint, readSize int, writeData []byte) (data []byte, err error)
+```
+
+- **Full override**: a non-nil hook fully serves the matching command —
+  `OnRead` all of CmdRead, `OnWrite` all of CmdWrite, `OnReadWrite` all of
+  CmdReadWrite (server/handler.go consults the hook before dispatching).
+  The built-in index-group switch runs only while the hook is nil; there
+  is no fall-through flag.
+- **Error convention**: a hook error means success when nil or
+  `ads.NoError` (code 0x0000); any other error's ADS code is written back
+  to the client (use the `ads` sentinels, e.g. `ads.ErrSymbolNotFound`, or
+  any `*ads.Error`). Read data is clamped to the requested size via
+  `clampRead`, exactly like every built-in path. The `ads` error catalog
+  was completed to the full Beckhoff "ADS Return Codes" table for this
+  (global 0x0–0x1E, router 0x500–0x50D, device 0x724–0x739, client 0x756,
+  RTime 0x1000–0x101A; names via a `codeName` switch).
+- **Escape hatch**: a hook that wants to keep built-in behaviour for some
+  index groups serves them itself through `s.Table()` — handle-based
+  groups work (`Table().GetByHandle(uint32(indexOffset))`).
+- **Known limitation**: the hooks do not see the bytes following the
+  request header, so a hooked server cannot serve the name-based index
+  groups (they carry the symbol name in the tail — e.g. IGrpSymValByName
+  0xF004, and the 0xF003 name→handle lookup the client's `Read`/`Write` /
+  `GetHandle` go through). Custom groups and handle-based groups work.
+- **Contract** (documented on the fields): set the hooks before
+  `Start`/`Serve`, like the symbol table; hooks run without holding any
+  server lock, so changing a hook while serving is a data race; `s.Table()`
+  access from a hook is safe; never call `HandleFrame`/`Start`/`Stop` from
+  a hook.
+
+Tests: `server/hooks_test.go` (override with argument assertions, clamp,
+`ads.NoError` success, table escape hatch, error propagation,
+write/readWrite hooks, custom group 0xFFFF, nil-hook built-in paths) and
+e2e `TestClientHandlerHooks` (integration/client — hook-served custom
+group via `ReadRaw`/`WriteRaw`, handle-based symbol read/write through the
+table escape hatch).
 
 ---
 

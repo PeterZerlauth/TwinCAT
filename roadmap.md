@@ -76,12 +76,20 @@ Recorded from the user on 2026-12-22:
    `ReadRaw(indexGroup, indexOffset, size)` /
    `WriteRaw(indexGroup, indexOffset, data)` (parameter names follow the
    C++ AdsLib convention), all call sites, tests and docs updated.
-2. Further suggestions were to be added to the CLI file (the user wrote
-   "/cmd/client/main.go"; the actual path is `cmd/adsclient/main.go`) —
-   **pending**: the file on disk was never re-saved (mtime unchanged), so
-   only the verbally communicated item 1 is recorded. Pick up the rest as
-   soon as they land.
-3. **Server handler override hooks.** The user wants the server's handler
+2. **CLI client suggestions (high priority — implement next).** Further
+   suggestions were written into the CLI file (the user wrote
+   "/cmd/client/main.go"; the actual path is `cmd/adsclient/main.go`).
+   The file arrived with broken edits; the code was repaired minimally so
+   it builds, and the three suggestions are kept as comments at the spots
+   they apply to — **HIGH PRIORITY, to be implemented in the next slice**:
+   - the client is missing symbol/type discovery accessors —
+     `c.ListSymbols() // i miss client.DataTypes()` (main.go:220);
+   - `SetState` should take the state as a struct — `c.SetState(st)`
+     instead of two separate state arguments (main.go:244);
+   - PLC `string[80]` / `string[1024]` values are NUL-terminated on the
+     wire and need explicit handling (main.go:300).
+3. ~~**Server handler override hooks.**~~ **Done 2026-12-22** — the user
+   wants the server's handler
    functions to be overridable so applications can replace the default
    index-group handling later; their sketch:
 
@@ -94,12 +102,22 @@ Recorded from the user on 2026-12-22:
        }
        s.mu.RUnlock()
 
-   — **pending** (Next steps item 3). Design notes: the actual dispatch is
-   `Server.read(iGroup, iOffset, size, tail)` / `Server.write(iGroup,
-   iOffset, data)` (server/handler.go), so the hooks must cover the size /
-   tail parameters and the `([]byte, error)` result; the sketch's
-   `ads.DeviceInvalidOffset` does not exist yet (closest is
-   `ads.ErrInvalidOffset`, 0x0703).
+   Implemented with the user's final signatures —
+   `OnRead(indexGroup, indexOffset uint, length int) ([]byte, error)`,
+   `OnWrite(indexGroup, indexOffset uint, data []byte) error`,
+   `OnReadWrite(indexGroup, indexOffset uint, readSize int, writeData
+   []byte) ([]byte, error)` — as a **full override**: a non-nil hook
+   fully serves the matching command (no fall-through flag, unlike an
+   earlier iteration); nil keeps the built-in index groups. Hook errors
+   follow one convention: nil or `ads.NoError` (code 0) means success,
+   any other error's ADS code is written back to the client; read data is
+   clamped to the requested size. The `ads` error catalog was completed
+   to the full Beckhoff "ADS Return Codes" table for this. Known
+   limitation: the hooks do not see the bytes following the request
+   header, so a hooked server cannot serve the name-based index groups
+   (the symbol name travels in that tail); custom and handle-based groups
+   work, the latter through the `s.Table()` escape hatch. Details and
+   tests: server/roadmap.md S10.
 
 ## Next steps (2026-12-22)
 
@@ -117,15 +135,26 @@ Mirrors the Open list in Task.md, topmost first:
    success), and `Timeout`/`SetTimeout` get/set the per-request deadline
    (client-side, like the C++ router's timeout table); unit + ads encoder
    + e2e tests green.
-3. **Server handler override hooks (user suggestion, high priority).**
-   Make the server's read/write dispatch overridable (sketch in the User
-   suggestions section above) so applications can plug in custom
-   index-group handling later.
-4. **Secure ADS (TLS).** `TlsConfig`/`TlsSocket` semantics are documented
+3. ~~**Server handler override hooks (user suggestion, high priority).**~~
+   **Done 2026-12-22** — exported `OnRead`/`OnWrite`/`OnReadWrite` hook
+   fields on `Server` with the user's final signatures (uint/int, no
+   tail): a non-nil hook fully serves the matching command, nil keeps the
+   built-in index groups; hook errors map to ADS result codes
+   (nil/`ads.NoError` = success, otherwise the code goes back to the
+   client). Known limitation: without the tail a hooked server cannot
+   serve the name-based index groups (see the suggestion item above).
+   Unit (server/hooks_test.go) + e2e (TestClientHandlerHooks) tests
+   green.
+4. **CLI client suggestions (user, high priority).** The three recorded
+   suggestions in `cmd/adsclient/main.go`: `Symbols()`/`DataTypes()`
+   accessors, `SetState(st)` taking a state struct, and NUL-terminated
+   `string[80]`/`string[1024]` PLC string handling. See the user
+   suggestions item above.
+5. **Secure ADS (TLS).** `TlsConfig`/`TlsSocket` semantics are documented
    in GO-PORT-ANALYSIS.md §10/§13 for later.
-5. **Phase 2 remainder.** More index groups (beyond 0xF003–0xF00C), file
+6. **Phase 2 remainder.** More index groups (beyond 0xF003–0xF00C), file
    access (AdsFile/SysServAccess equivalent).
-6. **Phase 3.** RPC method invocation (see Phase 3 below). The typed
+7. **Phase 3.** RPC method invocation (see Phase 3 below). The typed
    `AdsVariable<T>`-style helpers are **subsumed** by the redesigned
    target-bound `Read`/`Write` (done 2026-12-22) and no longer pending.
 

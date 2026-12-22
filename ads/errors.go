@@ -15,10 +15,7 @@ type Error struct {
 
 // Error implements the error interface.
 func (e *Error) Error() string {
-	name, ok := codeNames[e.Code]
-	if !ok {
-		name = fmt.Sprintf("unknown error 0x%04X", e.Code)
-	}
+	name := codeName(e.Code)
 	if e.Op != "" {
 		return fmt.Sprintf("ads: %s: %s (0x%04X)", e.Op, name, e.Code)
 	}
@@ -44,19 +41,61 @@ func Check(code uint32, op string) error {
 	return &Error{Code: code, Op: op}
 }
 
-// Global codes (AdsDef.h: GLOBALERR_*).
+// Global codes (AdsDef.h: GLOBALERR_*). The full table mirrors the
+// Beckhoff "ADS Return Codes" page (infosys.beckhoff.com, TF6250
+// documentation); Go names follow the package's Err* convention, except
+// NoError — the success code 0x0000, which hooks may return in place of
+// nil (Check still maps 0 to nil; there is no Err-prefixed alias).
 var (
-	ErrTargetPortNotFound = &Error{Code: 0x0006} // ADS server not started
-	ErrMissingRoute       = &Error{Code: 0x0007} // no route to target machine
-	ErrNoMemoryGlobal     = &Error{Code: 0x0019}
-	ErrTcpSend            = &Error{Code: 0x001A}
+	NoError                 = &Error{Code: 0x0000} // success (ERR_NOERROR)
+	ErrInternal             = &Error{Code: 0x0001} // internal error
+	ErrNoRealTime           = &Error{Code: 0x0002} // no real time
+	ErrAllocLockedMem       = &Error{Code: 0x0003} // allocation locked – memory error
+	ErrInsertMailbox        = &Error{Code: 0x0004} // mailbox full – ADS message not sent
+	ErrWrongReceiveHMsg     = &Error{Code: 0x0005} // wrong HMSG
+	ErrTargetPortNotFound   = &Error{Code: 0x0006} // ADS server not started
+	ErrMissingRoute         = &Error{Code: 0x0007} // no route to target machine
+	ErrUnknownCmdID         = &Error{Code: 0x0008} // unknown command ID
+	ErrBadTaskID            = &Error{Code: 0x0009} // invalid task ID
+	ErrNoIO                 = &Error{Code: 0x000A} // no IO
+	ErrUnknownAmsCmd        = &Error{Code: 0x000B} // unknown AMS command
+	ErrWin32Error           = &Error{Code: 0x000C} // Win32 error
+	ErrPortNotConnected     = &Error{Code: 0x000D} // port not connected
+	ErrInvalidAmsLength     = &Error{Code: 0x000E} // invalid AMS length
+	ErrInvalidAmsNetId      = &Error{Code: 0x000F} // invalid AMS Net ID
+	ErrLowInstLevel         = &Error{Code: 0x0010} // installation level too low
+	ErrNoDebugAvailable     = &Error{Code: 0x0011} // no debugging available
+	ErrPortDisabled         = &Error{Code: 0x0012} // TwinCAT system service not started
+	ErrPortAlreadyConnected = &Error{Code: 0x0013} // port already connected
+	ErrAmsSyncWin32Error    = &Error{Code: 0x0014} // AMS sync Win32 error
+	ErrAmsSyncTimeout       = &Error{Code: 0x0015} // AMS sync timeout
+	ErrAmsSyncError         = &Error{Code: 0x0016} // AMS sync error
+	ErrAmsSyncNoIndexInMap  = &Error{Code: 0x0017} // no index map for AMS sync
+	ErrInvalidAmsPort       = &Error{Code: 0x0018} // invalid AMS port
+	ErrNoMemoryGlobal       = &Error{Code: 0x0019}
+	ErrTcpSend              = &Error{Code: 0x001A}
+	ErrHostUnreachable      = &Error{Code: 0x001B} // host unreachable
+	ErrInvalidAmsFragment   = &Error{Code: 0x001C} // invalid AMS fragment
+	ErrTlsSend              = &Error{Code: 0x001D} // secure ADS connection failed
+	ErrAccessDeniedGlobal   = &Error{Code: 0x001E} // secure ADS access denied
 )
 
 // Router codes (AdsDef.h: ROUTERERR_*).
 var (
-	ErrPortAlreadyInUse  = &Error{Code: 0x0506}
-	ErrPortNotRegistered = &Error{Code: 0x0507}
-	ErrNoMoreQueues      = &Error{Code: 0x0508}
+	ErrNoLockedMemory       = &Error{Code: 0x0500} // locked memory cannot be allocated
+	ErrResizeMemory         = &Error{Code: 0x0501} // router memory size change failed
+	ErrMailboxFull          = &Error{Code: 0x0502} // mailbox at the maximum message count
+	ErrDebugBoxFull         = &Error{Code: 0x0503} // debug mailbox full
+	ErrUnknownPortType      = &Error{Code: 0x0504} // port type unknown
+	ErrRouterNotInitialized = &Error{Code: 0x0505} // router not initialized
+	ErrPortAlreadyInUse     = &Error{Code: 0x0506}
+	ErrPortNotRegistered    = &Error{Code: 0x0507}
+	ErrNoMoreQueues         = &Error{Code: 0x0508}
+	ErrInvalidPort          = &Error{Code: 0x0509} // port invalid
+	ErrRouterNotActivated   = &Error{Code: 0x050A} // router not active
+	ErrFragmentBoxFull      = &Error{Code: 0x050B} // fragmented-mailbox maximum reached
+	ErrFragmentTimeout      = &Error{Code: 0x050C} // fragment timeout occurred
+	ErrPortToRemove         = &Error{Code: 0x050D} // port removed
 )
 
 // Device codes (AdsDef.h: ADSERR_DEVICE_*).
@@ -97,6 +136,28 @@ var (
 	ErrInvalidArrayIdx       = &Error{Code: 0x0721}
 	ErrSymbolNotActive       = &Error{Code: 0x0722}
 	ErrAccessDenied          = &Error{Code: 0x0723}
+	ErrLicenseNotFound       = &Error{Code: 0x0724} // missing license
+	ErrLicenseExpired        = &Error{Code: 0x0725}
+	ErrLicenseExceeded       = &Error{Code: 0x0726}
+	ErrLicenseInvalid        = &Error{Code: 0x0727}
+	ErrLicenseSystemId       = &Error{Code: 0x0728} // license system ID invalid
+	ErrLicenseNoTimeLimit    = &Error{Code: 0x0729} // license not limited in time
+	ErrLicenseFutureIssue    = &Error{Code: 0x072A} // license issue time in the future
+	ErrLicenseTimeTooLong    = &Error{Code: 0x072B} // license period too long
+	ErrDeviceException       = &Error{Code: 0x072C} // exception at system startup
+	ErrLicenseDuplicated     = &Error{Code: 0x072D} // license file read twice
+	ErrSignatureInvalid      = &Error{Code: 0x072E}
+	ErrCertificateInvalid    = &Error{Code: 0x072F}
+	ErrLicenseOemNotFound    = &Error{Code: 0x0730} // public key not known from OEM
+	ErrLicenseRestricted     = &Error{Code: 0x0731} // license not valid for this system ID
+	ErrLicenseDemoDenied     = &Error{Code: 0x0732} // demo license prohibited
+	ErrInvalidFncId          = &Error{Code: 0x0733} // invalid function ID
+	ErrOutOfRange            = &Error{Code: 0x0734} // outside the valid range
+	ErrInvalidAlignment      = &Error{Code: 0x0735} // invalid alignment
+	ErrLicensePlatform       = &Error{Code: 0x0736} // invalid platform level
+	ErrForwardPl             = &Error{Code: 0x0737} // context: forward to passive level
+	ErrForwardDl             = &Error{Code: 0x0738} // context: forward to dispatch level
+	ErrForwardRt             = &Error{Code: 0x0739} // context: forward to real-time
 )
 
 // Client codes (AdsDef.h: ADSERR_CLIENT_*).
@@ -117,83 +178,314 @@ var (
 	ErrNoMoreSym          = &Error{Code: 0x0753}
 	ErrSyncResInvalid     = &Error{Code: 0x0754}
 	ErrSyncPortLocked     = &Error{Code: 0x0755}
+	ErrRequestCancelled   = &Error{Code: 0x0756} // request was cancelled
 )
 
-// codeNames maps every documented ADS return code to a short name, used for
-// error messages. Values mirror AdsDef.h.
-var codeNames = map[uint32]string{
-	0x0006: "target port not found",
-	0x0007: "missing route",
-	0x0019: "no memory",
-	0x001A: "tcp send error",
+// Real-time codes (AdsDef.h: RTERR_*). TwinCAT-internal: a Go server
+// never produces these, but the catalog stays complete so hook code can
+// report any documented ADS return code and Error() can name them.
+var (
+	ErrRtInternal           = &Error{Code: 0x1000} // internal error in the real-time system
+	ErrRtBadTimerPeriods    = &Error{Code: 0x1001} // timer value not valid
+	ErrRtInvalidTaskPtr     = &Error{Code: 0x1002} // task pointer is 0
+	ErrRtInvalidStackPtr    = &Error{Code: 0x1003} // stack pointer is 0
+	ErrRtPrioExists         = &Error{Code: 0x1004} // task priority already assigned
+	ErrRtNoMoreTCB          = &Error{Code: 0x1005} // no free TCB (max 64)
+	ErrRtNoMoreSemaphores   = &Error{Code: 0x1006} // no free semaphores (max 64)
+	ErrRtNoMoreQueues       = &Error{Code: 0x1007} // no free queue space (max 64)
+	ErrRtExtIrqAlreadyDef   = &Error{Code: 0x100D} // external sync interrupt already applied
+	ErrRtExtIrqNotDef       = &Error{Code: 0x100E} // no external sync interrupt applied
+	ErrRtExtIrqInstallFail  = &Error{Code: 0x100F} // external sync interrupt install failed
+	ErrRtIrqlNotLessOrEqual = &Error{Code: 0x1010} // service called in the wrong context
+	ErrRtVmxNotSupported    = &Error{Code: 0x1017} // Intel VT-x not supported
+	ErrRtVmxDisabled        = &Error{Code: 0x1018} // Intel VT-x disabled in the BIOS
+	ErrRtVmxControlsMissing = &Error{Code: 0x1019} // Intel VT-x function missing
+	ErrRtVmxEnableFails     = &Error{Code: 0x101A} // Intel VT-x activation failed
+)
 
-	0x0506: "port already in use",
-	0x0507: "port not registered",
-	0x0508: "no more queues",
+// codeName returns the short name of an ADS return code, used for error
+// messages. Values mirror AdsDef.h and the Beckhoff "ADS Return Codes"
+// table; unknown codes format as "unknown error 0x...".
+func codeName(code uint32) string {
+	switch code {
+	case 0x0000:
+		return "no error"
+	case 0x0001:
+		return "internal error"
+	case 0x0002:
+		return "no real time"
+	case 0x0003:
+		return "allocation locked memory error"
+	case 0x0004:
+		return "mailbox full"
+	case 0x0005:
+		return "wrong HMSG"
+	case 0x0006:
+		return "target port not found"
+	case 0x0007:
+		return "missing route"
+	case 0x0008:
+		return "unknown command ID"
+	case 0x0009:
+		return "invalid task ID"
+	case 0x000A:
+		return "no IO"
+	case 0x000B:
+		return "unknown AMS command"
+	case 0x000C:
+		return "Win32 error"
+	case 0x000D:
+		return "port not connected"
+	case 0x000E:
+		return "invalid AMS length"
+	case 0x000F:
+		return "invalid AMS Net ID"
+	case 0x0010:
+		return "installation level too low"
+	case 0x0011:
+		return "no debugging available"
+	case 0x0012:
+		return "port disabled"
+	case 0x0013:
+		return "port already connected"
+	case 0x0014:
+		return "AMS sync Win32 error"
+	case 0x0015:
+		return "AMS sync timeout"
+	case 0x0016:
+		return "AMS sync error"
+	case 0x0017:
+		return "no index map for AMS sync"
+	case 0x0018:
+		return "invalid AMS port"
+	case 0x0019:
+		return "no memory"
+	case 0x001A:
+		return "tcp send error"
+	case 0x001B:
+		return "host unreachable"
+	case 0x001C:
+		return "invalid AMS fragment"
+	case 0x001D:
+		return "TLS send error"
+	case 0x001E:
+		return "secure ADS access denied"
 
-	0x0700: "device error",
-	0x0701: "service not supported",
-	0x0702: "invalid index group",
-	0x0703: "invalid index offset",
-	0x0704: "invalid access",
-	0x0705: "invalid size",
-	0x0706: "invalid data",
-	0x0707: "device not ready",
-	0x0708: "device busy",
-	0x0709: "invalid context",
-	0x070A: "out of memory",
-	0x070B: "invalid parameter value",
-	0x070C: "not found",
-	0x070D: "syntax error",
-	0x070E: "objects do not match",
-	0x070F: "object already exists",
-	0x0710: "symbol not found",
-	0x0711: "symbol version invalid",
-	0x0712: "invalid device state",
-	0x0713: "trans mode not supported",
-	0x0714: "notification handle invalid",
-	0x0715: "notification client not registered",
-	0x0716: "no more notification handles",
-	0x0717: "watch size too big",
-	0x0718: "device not initialized",
-	0x0719: "device timeout",
-	0x071A: "query interface failed",
-	0x071B: "wrong interface required",
-	0x071C: "class id invalid",
-	0x071D: "object id invalid",
-	0x071E: "request pending",
-	0x071F: "request aborted",
-	0x0720: "signal warning",
-	0x0721: "invalid array index",
-	0x0722: "symbol not active",
-	0x0723: "access denied",
-	0x0724: "license not found",
-	0x0725: "license expired",
-	0x0726: "license exceeded",
-	0x0727: "license invalid",
-	0x0728: "license invalid system id",
-	0x0729: "license not time limited",
-	0x072A: "license issue time in the future",
-	0x072B: "license time period too long",
-	0x072C: "exception in device specific code",
-	0x072D: "license file read twice",
-	0x072E: "invalid signature",
-	0x072F: "public key certificate invalid",
+	case 0x0500:
+		return "locked memory cannot be allocated"
+	case 0x0501:
+		return "router memory size could not be changed"
+	case 0x0502:
+		return "mailbox full"
+	case 0x0503:
+		return "debug mailbox full"
+	case 0x0504:
+		return "unknown port type"
+	case 0x0505:
+		return "router not initialized"
+	case 0x0506:
+		return "port already in use"
+	case 0x0507:
+		return "port not registered"
+	case 0x0508:
+		return "no more queues"
+	case 0x0509:
+		return "invalid port"
+	case 0x050A:
+		return "router not activated"
+	case 0x050B:
+		return "fragment mailbox full"
+	case 0x050C:
+		return "fragment timeout"
+	case 0x050D:
+		return "port to be removed"
 
-	0x0740: "client error",
-	0x0741: "invalid parameter at service call",
-	0x0742: "polling list is empty",
-	0x0743: "var connection already in use",
-	0x0744: "invoke id in use",
-	0x0745: "timeout elapsed",
-	0x0746: "error in win32 subsystem",
-	0x0747: "invalid client timeout value",
-	0x0748: "port not open",
-	0x0749: "no ams address",
-	0x0750: "internal error in ads sync",
-	0x0751: "hash table overflow",
-	0x0752: "key not found in hash table",
-	0x0753: "no more symbols in cache",
-	0x0754: "invalid response received",
-	0x0755: "sync port locked",
+	case 0x0700:
+		return "device error"
+	case 0x0701:
+		return "service not supported"
+	case 0x0702:
+		return "invalid index group"
+	case 0x0703:
+		return "invalid index offset"
+	case 0x0704:
+		return "invalid access"
+	case 0x0705:
+		return "invalid size"
+	case 0x0706:
+		return "invalid data"
+	case 0x0707:
+		return "device not ready"
+	case 0x0708:
+		return "device busy"
+	case 0x0709:
+		return "invalid context"
+	case 0x070A:
+		return "out of memory"
+	case 0x070B:
+		return "invalid parameter value"
+	case 0x070C:
+		return "not found"
+	case 0x070D:
+		return "syntax error"
+	case 0x070E:
+		return "objects do not match"
+	case 0x070F:
+		return "object already exists"
+	case 0x0710:
+		return "symbol not found"
+	case 0x0711:
+		return "symbol version invalid"
+	case 0x0712:
+		return "invalid device state"
+	case 0x0713:
+		return "trans mode not supported"
+	case 0x0714:
+		return "notification handle invalid"
+	case 0x0715:
+		return "notification client not registered"
+	case 0x0716:
+		return "no more notification handles"
+	case 0x0717:
+		return "watch size too big"
+	case 0x0718:
+		return "device not initialized"
+	case 0x0719:
+		return "device timeout"
+	case 0x071A:
+		return "query interface failed"
+	case 0x071B:
+		return "wrong interface required"
+	case 0x071C:
+		return "class id invalid"
+	case 0x071D:
+		return "object id invalid"
+	case 0x071E:
+		return "request pending"
+	case 0x071F:
+		return "request aborted"
+	case 0x0720:
+		return "signal warning"
+	case 0x0721:
+		return "invalid array index"
+	case 0x0722:
+		return "symbol not active"
+	case 0x0723:
+		return "access denied"
+	case 0x0724:
+		return "license not found"
+	case 0x0725:
+		return "license expired"
+	case 0x0726:
+		return "license exceeded"
+	case 0x0727:
+		return "license invalid"
+	case 0x0728:
+		return "license invalid system id"
+	case 0x0729:
+		return "license not time limited"
+	case 0x072A:
+		return "license issue time in the future"
+	case 0x072B:
+		return "license time period too long"
+	case 0x072C:
+		return "exception in device specific code"
+	case 0x072D:
+		return "license file read twice"
+	case 0x072E:
+		return "invalid signature"
+	case 0x072F:
+		return "public key certificate invalid"
+	case 0x0730:
+		return "public key not known from OEM"
+	case 0x0731:
+		return "license not valid for this system id"
+	case 0x0732:
+		return "demo license prohibited"
+	case 0x0733:
+		return "invalid function id"
+	case 0x0734:
+		return "outside the valid range"
+	case 0x0735:
+		return "invalid alignment"
+	case 0x0736:
+		return "invalid platform level"
+	case 0x0737:
+		return "forward to passive level"
+	case 0x0738:
+		return "forward to dispatch level"
+	case 0x0739:
+		return "forward to real-time"
+
+	case 0x0740:
+		return "client error"
+	case 0x0741:
+		return "invalid parameter at service call"
+	case 0x0742:
+		return "polling list is empty"
+	case 0x0743:
+		return "var connection already in use"
+	case 0x0744:
+		return "invoke id in use"
+	case 0x0745:
+		return "timeout elapsed"
+	case 0x0746:
+		return "error in win32 subsystem"
+	case 0x0747:
+		return "invalid client timeout value"
+	case 0x0748:
+		return "port not open"
+	case 0x0749:
+		return "no ams address"
+	case 0x0750:
+		return "internal error in ads sync"
+	case 0x0751:
+		return "hash table overflow"
+	case 0x0752:
+		return "key not found in hash table"
+	case 0x0753:
+		return "no more symbols in cache"
+	case 0x0754:
+		return "invalid response received"
+	case 0x0755:
+		return "sync port locked"
+	case 0x0756:
+		return "request cancelled"
+
+	case 0x1000:
+		return "internal error in the real-time system"
+	case 0x1001:
+		return "timer value not valid"
+	case 0x1002:
+		return "invalid task pointer"
+	case 0x1003:
+		return "invalid stack pointer"
+	case 0x1004:
+		return "task priority already assigned"
+	case 0x1005:
+		return "no free tcb available"
+	case 0x1006:
+		return "no free semaphores available"
+	case 0x1007:
+		return "no free queue space available"
+	case 0x100D:
+		return "external sync interrupt already applied"
+	case 0x100E:
+		return "no external sync interrupt applied"
+	case 0x100F:
+		return "external sync interrupt install failed"
+	case 0x1010:
+		return "service called in the wrong context"
+	case 0x1017:
+		return "intel vt-x not supported"
+	case 0x1018:
+		return "intel vt-x disabled in the bios"
+	case 0x1019:
+		return "intel vt-x function missing"
+	case 0x101A:
+		return "intel vt-x activation failed"
+
+	default:
+		return fmt.Sprintf("unknown error 0x%04X", code)
+	}
 }

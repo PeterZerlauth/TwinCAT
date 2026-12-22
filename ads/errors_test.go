@@ -57,12 +57,25 @@ func TestCheck(t *testing.T) {
 	}
 }
 
-// TestCodeNamesComplete verifies every sentinel code has an entry in the
-// code name table, so error messages are never "unknown".
-func TestCodeNamesComplete(t *testing.T) {
+// TestCodeNameComplete verifies every sentinel code has a case in
+// codeName, so error messages are never "unknown".
+func TestCodeNameComplete(t *testing.T) {
 	sentinels := []*Error{
-		ErrTargetPortNotFound, ErrMissingRoute, ErrNoMemoryGlobal, ErrTcpSend,
-		ErrPortAlreadyInUse, ErrPortNotRegistered, ErrNoMoreQueues,
+		NoError,
+		ErrInternal, ErrNoRealTime, ErrAllocLockedMem, ErrInsertMailbox,
+		ErrWrongReceiveHMsg, ErrTargetPortNotFound, ErrMissingRoute,
+		ErrUnknownCmdID, ErrBadTaskID, ErrNoIO, ErrUnknownAmsCmd, ErrWin32Error,
+		ErrPortNotConnected, ErrInvalidAmsLength, ErrInvalidAmsNetId,
+		ErrLowInstLevel, ErrNoDebugAvailable, ErrPortDisabled,
+		ErrPortAlreadyConnected, ErrAmsSyncWin32Error, ErrAmsSyncTimeout,
+		ErrAmsSyncError, ErrAmsSyncNoIndexInMap, ErrInvalidAmsPort,
+		ErrNoMemoryGlobal, ErrTcpSend, ErrHostUnreachable,
+		ErrInvalidAmsFragment, ErrTlsSend, ErrAccessDeniedGlobal,
+		ErrNoLockedMemory, ErrResizeMemory, ErrMailboxFull, ErrDebugBoxFull,
+		ErrUnknownPortType, ErrRouterNotInitialized, ErrPortAlreadyInUse,
+		ErrPortNotRegistered, ErrNoMoreQueues, ErrInvalidPort,
+		ErrRouterNotActivated, ErrFragmentBoxFull, ErrFragmentTimeout,
+		ErrPortToRemove,
 		ErrDeviceError, ErrServiceNotSupported, ErrInvalidGroup, ErrInvalidOffset,
 		ErrInvalidAccess, ErrInvalidSize, ErrInvalidData, ErrDeviceNotReady,
 		ErrDeviceBusy, ErrInvalidContext, ErrDeviceNoMemory, ErrDeviceInvalidParam,
@@ -72,24 +85,33 @@ func TestCodeNamesComplete(t *testing.T) {
 		ErrNoMoreHandles, ErrInvalidWatchSize, ErrDeviceNotInit, ErrDeviceTimeout,
 		ErrNoInterface, ErrInvalidInterface, ErrInvalidClsId, ErrInvalidObjId,
 		ErrPending, ErrAborted, ErrWarning, ErrInvalidArrayIdx, ErrSymbolNotActive,
-		ErrAccessDenied,
+		ErrAccessDenied, ErrLicenseNotFound, ErrLicenseExpired, ErrLicenseExceeded,
+		ErrLicenseInvalid, ErrLicenseSystemId, ErrLicenseNoTimeLimit,
+		ErrLicenseFutureIssue, ErrLicenseTimeTooLong, ErrDeviceException,
+		ErrLicenseDuplicated, ErrSignatureInvalid, ErrCertificateInvalid,
+		ErrLicenseOemNotFound, ErrLicenseRestricted, ErrLicenseDemoDenied,
+		ErrInvalidFncId, ErrOutOfRange, ErrInvalidAlignment, ErrLicensePlatform,
+		ErrForwardPl, ErrForwardDl, ErrForwardRt,
 		ErrClientError, ErrClientInvalidParam, ErrListEmpty, ErrVarUsed,
 		ErrDupInvokeId, ErrSyncTimeout, ErrW32Error, ErrTimeoutInvalid,
 		ErrPortNotOpen, ErrNoAmsAddr, ErrSyncInternal, ErrAddHash, ErrRemoveHash,
-		ErrNoMoreSym, ErrSyncResInvalid, ErrSyncPortLocked,
+		ErrNoMoreSym, ErrSyncResInvalid, ErrSyncPortLocked, ErrRequestCancelled,
+		ErrRtInternal, ErrRtBadTimerPeriods, ErrRtInvalidTaskPtr,
+		ErrRtInvalidStackPtr, ErrRtPrioExists, ErrRtNoMoreTCB,
+		ErrRtNoMoreSemaphores, ErrRtNoMoreQueues, ErrRtExtIrqAlreadyDef,
+		ErrRtExtIrqNotDef, ErrRtExtIrqInstallFail, ErrRtIrqlNotLessOrEqual,
+		ErrRtVmxNotSupported, ErrRtVmxDisabled, ErrRtVmxControlsMissing,
+		ErrRtVmxEnableFails,
 	}
 	for _, e := range sentinels {
-		if _, ok := codeNames[e.Code]; !ok {
-			t.Errorf("code 0x%04X has no name in codeNames", e.Code)
-		}
-		if msg := e.Error(); strings.Contains(msg, "unknown") {
+		if msg := e.Error(); strings.Contains(msg, "unknown error") {
 			t.Errorf("sentinel 0x%04X formats as unknown: %q", e.Code, msg)
 		}
 	}
 }
 
-// TestCodeNamesMatchCHeader spot-checks codes against AdsDef.h values.
-func TestCodeNamesMatchCHeader(t *testing.T) {
+// TestCodeNameMatchCHeader spot-checks codes against AdsDef.h values.
+func TestCodeNameMatchCHeader(t *testing.T) {
 	tests := []struct {
 		code uint32
 		name string
@@ -105,11 +127,7 @@ func TestCodeNamesMatchCHeader(t *testing.T) {
 		{0x0755, "sync port locked"},      // ADSERR_CLIENT_SYNCPORTLOCKED
 	}
 	for _, tt := range tests {
-		got, ok := codeNames[tt.code]
-		if !ok {
-			t.Errorf("code 0x%04X missing", tt.code)
-			continue
-		}
+		got := codeName(tt.code)
 		if got != tt.name {
 			t.Errorf("code 0x%04X = %q, want %q", tt.code, got, tt.name)
 		}
