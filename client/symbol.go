@@ -1,0 +1,237 @@
+package client
+
+import (
+	"encoding/binary"
+	"fmt"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
+)
+
+// symbolInfoReadSize is the read size requested for single-symbol info
+// (0xF009). Entries are small (30-byte header + three strings); the server
+// clamps to the real length, so a generous size is safe and avoids a second
+// round-trip to learn it.
+const symbolInfoReadSize = 1 << 16
+
+// GetHandle resolves a symbol name to its handle (index group 0xF003,
+// IGrpSymHndByName): a READ whose payload is the 12-byte request header
+// followed by the name; the response data is the u32 handle.
+//
+// Successful lookups are cached (name→handle plus the reverse handle→name
+// map); a failed lookup invalidates any cached entry for the name, since a
+// stale handle is the usual cause. Handles are port-scoped: they are
+// dropped when the port closes.
+func (c *Client) GetHandle(dst ads.Addr, name string) (uint32, error) {
+	if name == "" {
+		return 0, fmt.Errorf("client: empty symbol name")
+	}
+
+	c.cacheMu.Lock()
+	h, ok := c.handles[name]
+	c.cacheMu.Unlock()
+	if ok {
+		return h, nil
+	}
+
+	req := ads.ReadRequest{IGroup: ads.IGrpSymHndByName, Size: 4}
+	payload := append(req.Encode(), []byte(name)...)
+	_, respPayload, err := c.request(dst, ads.CmdRead, payload)
+	if err != nil {
+		c.invalidateName(name)
+		return 0, err
+	}
+	rr, err := ads.ParseReadResponse(respPayload)
+	if err != nil {
+		return 0, err
+	}
+	if rr.Result != 0 {
+		c.invalidateName(name)
+		return 0, ads.Check(rr.Result, "client.GetHandle")
+	}
+	if len(rr.Data) < 4 {
+		return 0, fmt.Errorf("client: short handle response: %d bytes", len(rr.Data))
+	}
+
+	handle := binary.LittleEndian.Uint32(rr.Data)
+	c.cachePut(name, handle)
+	return handle, nil
+}
+
+// ReleaseHandle frees a symbol handle on the server (index group 0xF006,
+// IGrpSymReleaseHnd; the handle travels in the write data at offset 0) and
+// drops every cache entry for it. Releasing an unknown handle returns the
+// server's error; the caches are invalidated either way.
+func (c *Client) ReleaseHandle(dst ads.Addr, handle uint32) error {
+	data := make([]byte, 4)
+	binary.LittleEndian.PutUint32(data, handle)
+	req := ads.WriteRequest{IGroup: ads.IGrpSymReleaseHnd, IOffset: 0, Size: 4, Data: data}
+
+	_, respPayload, err := c.request(dst, ads.CmdWrite, req.Encode())
+	if err != nil {
+		c.invalidateHandle(handle)
+		return err
+	}
+	wr, err := ads.ParseWriteResponse(respPayload)
+	if err != nil {
+		return err
+	}
+	if wr.Result != 0 {
+		c.invalidateHandle(handle)
+		return ads.Check(wr.Result, "client.ReleaseHandle")
+	}
+	c.invalidateHandle(handle)
+	return nil
+}
+
+// ListSymbols returns the server's whole symbol table (index groups 0xF00C
+// then 0xF00B): first the upload info {count, blobSize}, then the blob,
+// which is walked into ads.SymbolEntry values. Every entry is cached
+// (name→handle, handle→name, handle→info), so later ReadTyped/WriteValue
+// calls need no extra round-trips.
+//
+// count and blobSize are snapshots: the table may change between the two
+// reads, so the entry list — not count — is authoritative.
+func (c *Client) ListSymbols(dst ads.Addr) ([]ads.SymbolEntry, error) {
+	// Step 1: how big is the blob?
+	infoReq := ads.ReadRequest{IGroup: ads.IGrpSymUploadInfo, Size: 8}
+	_, infoPayload, err := c.request(dst, ads.CmdRead, infoReq.Encode())
+	if err != nil {
+		return nil, err
+	}
+	info, err := ads.ParseReadResponse(infoPayload)
+	if err != nil {
+		return nil, err
+	}
+	if info.Result != 0 {
+		return nil, ads.Check(info.Result, "client.ListSymbols")
+	}
+	if len(info.Data) < 8 {
+		return nil, fmt.Errorf("client: short upload info: %d bytes", len(info.Data))
+	}
+	blobSize := binary.LittleEndian.Uint32(info.Data[4:8])
+
+	// Step 2: fetch the blob (empty table → empty blob, no entries).
+	if blobSize == 0 {
+		return nil, nil
+	}
+	blobReq := ads.ReadRequest{IGroup: ads.IGrpSymUpload, Size: blobSize}
+	_, blobPayload, err := c.request(dst, ads.CmdRead, blobReq.Encode())
+	if err != nil {
+		return nil, err
+	}
+	rr, err := ads.ParseReadResponse(blobPayload)
+	if err != nil {
+		return nil, err
+	}
+	if rr.Result != 0 {
+		return nil, ads.Check(rr.Result, "client.ListSymbols")
+	}
+	entries, err := ads.ParseSymbolEntries(rr.Data)
+	if err != nil {
+		return nil, err
+	}
+
+	c.cacheMu.Lock()
+	for i := range entries {
+		e := entries[i]
+		c.handles[e.Name] = e.IOffset
+		c.handleName[e.IOffset] = e.Name
+		entry := e
+		c.symInfo[e.IOffset] = &entry
+	}
+	c.cacheMu.Unlock()
+	return entries, nil
+}
+
+// SymbolInfo returns the info entry for one symbol (index group 0xF009,
+// IGrpSymInfoByNameEx): resolve the handle, then READ the entry blob and
+// parse the single ads.SymbolEntry from it. The entry is cached under the
+// handle for typed reads/writes.
+func (c *Client) SymbolInfo(dst ads.Addr, name string) (ads.SymbolEntry, error) {
+	handle, err := c.GetHandle(dst, name)
+	if err != nil {
+		return ads.SymbolEntry{}, err
+	}
+
+	req := ads.ReadRequest{IGroup: ads.IGrpSymInfoByNameEx, Size: symbolInfoReadSize}
+	payload := append(req.Encode(), []byte(name)...)
+	_, respPayload, err := c.request(dst, ads.CmdRead, payload)
+	if err != nil {
+		c.invalidateName(name)
+		return ads.SymbolEntry{}, err
+	}
+	rr, err := ads.ParseReadResponse(respPayload)
+	if err != nil {
+		return ads.SymbolEntry{}, err
+	}
+	if rr.Result != 0 {
+		c.invalidateName(name)
+		return ads.SymbolEntry{}, ads.Check(rr.Result, "client.SymbolInfo")
+	}
+	entries, err := ads.ParseSymbolEntries(rr.Data)
+	if err != nil {
+		return ads.SymbolEntry{}, err
+	}
+	if len(entries) == 0 {
+		return ads.SymbolEntry{}, fmt.Errorf("client: no symbol info for %q", name)
+	}
+
+	entry := entries[0]
+	c.cacheMu.Lock()
+	c.symInfo[handle] = &entry
+	c.handleName[handle] = name
+	c.cacheMu.Unlock()
+	return entry, nil
+}
+
+// symInfoFor returns the symbol info for name, fetching it via SymbolInfo
+// when not cached. ReadTyped/WriteValue use it to learn the dataType and
+// size without a round-trip per access.
+func (c *Client) symInfoFor(dst ads.Addr, name string) (ads.SymbolEntry, error) {
+	handle, err := c.GetHandle(dst, name)
+	if err != nil {
+		return ads.SymbolEntry{}, err
+	}
+	c.cacheMu.Lock()
+	e, ok := c.symInfo[handle]
+	c.cacheMu.Unlock()
+	if ok {
+		return *e, nil
+	}
+	return c.SymbolInfo(dst, name)
+}
+
+// cachePut records a name→handle resolution and its reverse.
+func (c *Client) cachePut(name string, handle uint32) {
+	c.cacheMu.Lock()
+	c.handles[name] = handle
+	c.handleName[handle] = name
+	c.cacheMu.Unlock()
+}
+
+// invalidateName drops every cache entry for a symbol name (handles,
+// reverse map, info). Called when a name-keyed op fails — a stale handle is
+// the usual cause.
+func (c *Client) invalidateName(name string) {
+	c.cacheMu.Lock()
+	delete(c.handles, name)
+	for h, n := range c.handleName {
+		if n == name {
+			delete(c.handleName, h)
+			delete(c.symInfo, h)
+		}
+	}
+	c.cacheMu.Unlock()
+}
+
+// invalidateHandle drops every cache entry for a handle, using the reverse
+// map to find the name it belonged to.
+func (c *Client) invalidateHandle(handle uint32) {
+	c.cacheMu.Lock()
+	if name, ok := c.handleName[handle]; ok {
+		delete(c.handles, name)
+		delete(c.handleName, handle)
+	}
+	delete(c.symInfo, handle)
+	c.cacheMu.Unlock()
+}

@@ -146,6 +146,43 @@ Tests: fake server returns known name/version; padding handled.
 
 ---
 
+## Deviations from this roadmap (2026-12-22)
+
+The implementation is complete and verified (fake-router unit tests plus the
+client ↔ router ↔ server integration test, green under `-race`). Where the
+code differs from the sketches above:
+
+1. **Stale responses are discarded, not fatal** (C1). The sketch says
+   "invokeId mismatch → error". The code follows C++ `AmsConnection.cpp`:
+   a response whose InvokeId does not match the waiting request is stale —
+   the late answer of an already-timed-out request. The waiter drops it and
+   keeps waiting until its deadline (`ads.ErrSyncTimeout`). Erroring on the
+   first mismatch would break exactly the recovery the timeout exists for.
+   Covered by `TestStaleResponseDiscarded`.
+2. **Error precedence** (C1 step 4). The header ErrorCode is checked first
+   (router errors travel there with an empty payload); the payload Result is
+   only parsed and checked when the header code is zero — device errors live
+   in the payload and the server leaves the header at 0. Mirrors
+   `AmsConnection.cpp:311-315`.
+3. **`OpenPort() error`** (C1/C2). The router allocates the port, so the
+   call returns no port number; the allocated port and the router's NetId
+   are exposed via `LocalAddr()`. OpenPort is idempotent per connection
+   (the router answers again with the connection's port).
+4. **`SetState(dst, adsState, devState uint16)`** (C6). Explicit wire-level
+   arguments rather than a `State` struct (`State` is what `GetState`
+   returns).
+5. **`DeviceInfo{Name string; Version, Revision uint8; Build uint16}`** (C7).
+   Matches the wire layout and the C++ `AdsVersion` (u8/u8/u16); the
+   sketch's `Version [3]uint16` was wrong.
+6. **`WriteByName` resolves name → handle first** (C5). The Go server
+   rejects direct `IGrpSymValByName` (0xF004) writes; the client resolves
+   the handle and writes via `IGrpSymValByHnd` — what the AdsLib write path
+   does as well.
+7. **`ReadTyped(dst, name)` / `WriteValue(dst, name, v)`** (C4/C5) take a
+   symbol *name* and resolve handle and data type internally (through the
+   symbol-info cache); the sketch's raw group/offset variants remain
+   available as `Read`/`Write`/`ReadByHandle`/`WriteByHandle`.
+
 ## Explicitly NOT in `client/` (for now)
 - Notifications (phase 2 — will add `Notifications(dst, name) <-chan ads.Sample`).
 - File access (`SysServAccess` equivalent), TLS, async/multi-request pipelining.
