@@ -1,10 +1,13 @@
-// Command adsserver runs the Go AMS server: it dials the router, registers
-// a config-declared AMS port, serves an in-memory symbol table (the sample
-// symbols of roadmap S6), and shuts down cleanly on SIGINT/SIGTERM.
+// Command adsserver runs the Go AMS server: it dials the router on the
+// same machine (127.0.0.1:48898), registers its AMS port, serves an
+// in-memory symbol table (the sample symbols of roadmap S6), and shuts down
+// cleanly on SIGINT/SIGTERM.
 //
-// Everything — identity, port, router address — comes from a JSON config
-// file (shape in server/roadmap.md S5 and config.example.json); there are
-// no per-symbol flags. The sample symbols are hardcoded defaults.
+// There is no config file (decision 2026-12-22): the server always connects
+// to the localhost router — multi-host routing is the router's job, not the
+// server's — and everything else is flags: the AMS port to register and the
+// device name. The router's NetId needs no configuration either: Register
+// learns it from the registration response header (server/roadmap.md S5).
 //
 // The lifecycle is built to fail fast and exit cleanly instead of wedging:
 // the dial and the registration exchange are deadline-bounded, a signal
@@ -13,7 +16,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -39,27 +41,42 @@ const (
 	// either. Serving itself is long-lived and gets no deadline — a peer
 	// death surfaces as EOF/reset on the conn.
 	registerTimeout = 10 * time.Second
+
+	// defaultPort is the AMS port registered when -port is not given:
+	// 26000 sits in CUSTOMERPRIVATE (26000-26999), the range Beckhoff
+	// reserves for user servers (see reservedPortWarning).
+	defaultPort = 26000
+
+	// defaultName is the device name reported via READ_DEVICE_INFO when
+	// -name is not given.
+	defaultName = "GoAdsServer"
 )
 
+// defaultRouterAddr is the TCP address of the AMS router on this machine;
+// the server never connects anywhere else (ads.RouterPort is 48898).
+var defaultRouterAddr = net.JoinHostPort("127.0.0.1", strconv.Itoa(ads.RouterPort))
+
 func main() {
-	configPath := flag.String("config", "config.json", "server config file (JSON)")
+	port := flag.Int("port", defaultPort,
+		"AMS port to register (25000-25999 CUSTOMER, 26000-26999 CUSTOMERPRIVATE; "+
+			"below 25000 is reserved for Beckhoff's own servers)")
+	name := flag.String("name", defaultName, "device name reported via READ_DEVICE_INFO")
 	flag.Parse()
 
-	if err := run(*configPath); err != nil {
+	if err := run(*port, *name); err != nil {
 		fmt.Fprintln(os.Stderr, "adsserver:", err)
 		os.Exit(1)
 	}
 }
 
-// run loads the config and serves until the process is interrupted
+// run validates the flags and serves until the process is interrupted
 // (SIGINT/SIGTERM close the router conn, which unblocks Serve and ends the
 // process cleanly).
-func run(configPath string) error {
-	cfg, err := loadConfig(configPath)
-	if err != nil {
-		return err
+func run(port int, name string) error {
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("port out of range: %d", port)
 	}
-	if warn := reservedPortWarning(cfg.AmsServer.Port); warn != "" {
+	if warn := reservedPortWarning(port); warn != "" {
 		fmt.Fprintln(os.Stderr, "adsserver: warning:", warn)
 	}
 
@@ -67,32 +84,30 @@ func run(configPath string) error {
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
 
-	return serve(cfg, sigCh)
+	return serve(defaultRouterAddr, uint16(port), name, sigCh)
 }
 
-// serve dials the router, registers the configured port, and serves the
-// sample symbol table until the conn dies or a signal arrives — whichever
-// happens first ends the process:
+// serve dials the router, registers port, and serves the sample symbol
+// table until the conn dies or a signal arrives — whichever happens first
+// ends the process:
 //
 //   - signal: close the conn (Serve unblocks), wait for Serve to return so
 //     no goroutine outlives the process, exit 0;
 //   - Serve returns: a clean peer close (the router went away) exits 0 with
 //     a note; anything else is fatal (exit 1).
 //
+// routerAddr is a parameter so tests can point serve at an in-process
+// router on a random port; production always uses defaultRouterAddr.
+//
 // Register must complete before Serve starts on the same conn (roadmap S5
 // ordering rule): both read the conn, and a concurrent Serve would steal the
 // router's registration response.
-func serve(cfg *ServerConfig, sigCh chan os.Signal) error {
-	s := server.NewServer(cfg.AmsServer.Name)
+func serve(routerAddr string, port uint16, name string, sigCh chan os.Signal) error {
+	s := server.NewServer(name)
 	if err := addSampleSymbols(s.Table()); err != nil {
 		return err
 	}
-	routerNetId, err := cfg.routerNetId()
-	if err != nil {
-		return err // unreachable via loadConfig (validated there)
-	}
 
-	routerAddr := cfg.routerAddr()
 	conn, err := net.DialTimeout("tcp", routerAddr, dialTimeout)
 	if err != nil {
 		return fmt.Errorf("dial router %s: %w", routerAddr, err)
@@ -103,7 +118,7 @@ func serve(cfg *ServerConfig, sigCh chan os.Signal) error {
 	if err := conn.SetDeadline(time.Now().Add(registerTimeout)); err != nil {
 		return fmt.Errorf("set register deadline: %w", err)
 	}
-	if err := s.Register(conn, uint16(cfg.AmsServer.Port), routerNetId); err != nil {
+	if err := s.Register(conn, port); err != nil {
 		return err
 	}
 	if err := conn.SetDeadline(time.Time{}); err != nil {
@@ -111,7 +126,7 @@ func serve(cfg *ServerConfig, sigCh chan os.Signal) error {
 	}
 
 	fmt.Printf("adsserver: %q registered with router %s on AMS port %d, serving %d sample symbol(s)\n",
-		cfg.AmsServer.Name, routerAddr, cfg.AmsServer.Port, s.Table().Len())
+		name, routerAddr, port, s.Table().Len())
 
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(conn) }()
@@ -182,74 +197,4 @@ func addSampleSymbols(tbl *server.SymbolTable) error {
 		}
 	}
 	return nil
-}
-
-// ServerConfig is the on-disk shape of the server's JSON config file
-// (server/roadmap.md S5): the AMS port is declared statically, mirroring
-// TwinCAT's fixed server-port conventions — it is never allocated
-// dynamically or inferred from traffic.
-type ServerConfig struct {
-	AmsServer struct {
-		Name   string `json:"Name"` // device name reported via READ_DEVICE_INFO
-		Port   int    `json:"Port"` // AMS port to register (static)
-		Router struct {
-			Address string `json:"Address"` // router host (DNS or IPv4 dotted-decimal)
-			Port    int    `json:"Port"`    // router TCP port (default 48898)
-			NetId   string `json:"NetId"`   // router AMS NetId
-		} `json:"Router"`
-	} `json:"AmsServer"`
-}
-
-// loadConfig reads and validates a server config file.
-func loadConfig(path string) (*ServerConfig, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var cfg ServerConfig
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return nil, fmt.Errorf("adsserver: bad config: %w", err)
-	}
-	if err := cfg.validate(); err != nil {
-		return nil, err
-	}
-	return &cfg, nil
-}
-
-// validate checks the config invariants: Name, Port, Router.Address and
-// Router.NetId are required, the NetId parses strictly, both ports are in
-// 1–65535, and Router.Port defaults to the AMS router port (48898).
-func (c *ServerConfig) validate() error {
-	if c.AmsServer.Name == "" {
-		return errors.New("adsserver: AmsServer.Name is required")
-	}
-	if c.AmsServer.Port < 1 || c.AmsServer.Port > 65535 {
-		return fmt.Errorf("adsserver: AmsServer.Port out of range: %d", c.AmsServer.Port)
-	}
-	if c.AmsServer.Router.Address == "" {
-		return errors.New("adsserver: AmsServer.Router.Address is required")
-	}
-	if c.AmsServer.Router.NetId == "" {
-		return errors.New("adsserver: AmsServer.Router.NetId is required")
-	}
-	if _, err := ads.ParseNetId(c.AmsServer.Router.NetId); err != nil {
-		return fmt.Errorf("adsserver: AmsServer.Router.NetId: %w", err)
-	}
-	if c.AmsServer.Router.Port == 0 {
-		c.AmsServer.Router.Port = ads.RouterPort
-	}
-	if c.AmsServer.Router.Port < 1 || c.AmsServer.Router.Port > 65535 {
-		return fmt.Errorf("adsserver: AmsServer.Router.Port out of range: %d", c.AmsServer.Router.Port)
-	}
-	return nil
-}
-
-// routerNetId parses the router's NetId (validated by validate).
-func (c *ServerConfig) routerNetId() (ads.NetId, error) {
-	return ads.ParseNetId(c.AmsServer.Router.NetId)
-}
-
-// routerAddr returns the router's TCP address ("host:port" for net.Dial).
-func (c *ServerConfig) routerAddr() string {
-	return net.JoinHostPort(c.AmsServer.Router.Address, strconv.Itoa(c.AmsServer.Router.Port))
 }

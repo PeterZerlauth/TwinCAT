@@ -69,6 +69,27 @@ func (r *Router) bindPort(port uint16, kind portKind, conn *amsConn, h FrameHand
 	return nil
 }
 
+// ensureClientPort returns the conn's router-allocated client port, binding
+// a fresh pool port if the conn does not own one yet. Real inbound conns
+// always own one (serveConn allocates it at accept); the fallback covers
+// conns that reach the control plane directly (unit tests). Used by both
+// CmdOpenPort and CmdRegisterPort with port 0 (client registration). The
+// caller must hold r.mu.
+func (r *Router) ensureClientPort(conn *amsConn) (uint16, error) {
+	if conn.port != 0 {
+		return conn.port, nil
+	}
+	port, err := r.allocatePort()
+	if err != nil {
+		return 0, err
+	}
+	if err := r.bindPort(port, kindClient, conn, nil); err != nil {
+		return 0, err
+	}
+	conn.port = port
+	return port, nil
+}
+
 // inClientPool reports whether port lies in the client allocation range.
 func inClientPool(port uint16) bool {
 	return port >= uint16(ads.PortBase) && port < uint16(ads.PortBase+ads.NumPortsMax)

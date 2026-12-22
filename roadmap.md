@@ -85,13 +85,18 @@ client on router A reads/writes a symbol served by router B's server.
   GO-PORT-ANALYSIS.md §10 for later.
 - More index groups, file access, typed `AdsVariable<T>`-style helpers.
 
-## Design decisions (RESOLVED 2026-12-21)
-1. **Port registration** (router R6 / server S5): **config-driven.** The
-   router is configured from a JSON file (format below); server AMS ports are
-   declared statically in the server's config rather than allocated or
+## Design decisions (RESOLVED 2026-12-21, amended 2026-12-22)
+1. **Port registration** (router R6 / server S5): **statically declared.**
+   The router is configured from a JSON file (format below); the server's AMS
+   port is declared statically — via its `-port` flag, never allocated or
    inferred at runtime. Binding mechanism on connect: a small private
    registration frame (see router R6) — the port *value* always comes from
-   config, never from dynamic allocation.
+   the declaration, never from dynamic allocation. Amendment (2026-12-22):
+   `cmd/adsserver` has **no config file** — flags only (`-port`, `-name`),
+   and it always dials the router on localhost (127.0.0.1:48898); the
+   router's NetId is learned from the registration response, so the server
+   needs no router identity configured. A register request with port 0
+   registers the conn as a *client* (router R6).
 2. **Client ports** (client C2): **router-allocated.** A client sends a
    control request; the router assigns the first free port in 30000–30127 and
    replies with the number (matches C++ `AmsRouter::OpenPort` semantics).

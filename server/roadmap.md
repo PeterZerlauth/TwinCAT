@@ -225,14 +225,17 @@ Name capped at 16 bytes (TwinCAT limit) — truncate or error on longer.
 
 Tests: payload layout byte-exact; long name handling.
 
-## S5. `register.go` — registration with the router (DECIDED: config-driven)
+## S5. `register.go` — registration with the router (DECIDED: static port, no server config)
 
-**Decision (2026-12-21): config-driven.** The server's AMS port is declared
-statically in the server's config (e.g. a PLC-style server uses 851); it is
-never allocated dynamically or inferred from traffic. This mirrors TwinCAT,
-where server ports (851 PLC, 300 IO, 10000 SysServ, …) are fixed conventions.
+**Decision (2026-12-21): statically declared port.** The server's AMS port
+is declared statically (e.g. a PLC-style server uses 851); it is never
+allocated dynamically or inferred from traffic. This mirrors TwinCAT, where
+server ports (851 PLC, 300 IO, 10000 SysServ, …) are fixed conventions.
 
-Server config (small JSON, `cmd/adsserver --config <file>`):
+**Amendment (2026-12-22): no config file.** `cmd/adsserver` is flag-only —
+`-port` (default 26000) and `-name` — and always dials the router on
+localhost (127.0.0.1:48898). The original S5 sketch had the server read a
+small JSON config:
 ```json
 {
   "AmsServer": {
@@ -242,13 +245,19 @@ Server config (small JSON, `cmd/adsserver --config <file>`):
   }
 }
 ```
+It was dropped: the port moves to the `-port` flag, and the router's NetId
+needs no configuration at all — the router stamps its own NetId (loaded from
+the *router's* config, `AmsRouter.NetId`) as `SourceNetId` on the
+registration response, so `Register` learns it from
+`respHdr.SourceNetId` (router/register.go `writeResponse`).
 
 Registration flow on connect:
-1. Server dials `Router.Address:Router.Port` (default 48898).
+1. Server dials the router (127.0.0.1:48898 for `cmd/adsserver`).
 2. Server sends a private `CmdRegisterPort` frame carrying
-   `ads.RegisterPortRequest{NetId, Port}` (8 B: 6 B NetId + u16 port); the
-   router binds that port to this conn under its own NetId and replies
-   `ads.ResultResponse{result uint32}` (4 B, 0 = ok).
+   `ads.RegisterPortRequest{Port}` (8 B: 6 B NetId — left zero, the router
+   ignores it — + u16 port); the router binds that port to this conn under
+   its own NetId and replies `ads.ResultResponse{result uint32}` (4 B,
+   0 = ok).
 3. On success the server's conn is the port's handler; the router dispatches
    inbound frames for that port here. The server flips its state
    CONFIG → RUN at this point (S1 decision).
@@ -263,34 +272,38 @@ can wrap these later.
 // server stays independent of the router package: it only speaks the wire
 // protocol and exposes a handler for inbound frames.
 func (s *Server) Serve(conn net.Conn) error
-func (s *Server) Register(conn net.Conn, port uint16, routerNetId ads.NetId) error
+func (s *Server) Register(conn net.Conn, port uint16) error
 ```
 
 **Signature refinement (2026-12-22)**: the sketch above said
-`Register(conn)`. The port must come from the config-driven decision, but
+`Register(conn)`. The port must come from the static-port decision, but
 `NewServer(name)` (S1, committed) takes only a name — so `Register` takes
-the config-declared `port` explicitly and records it in `Server.port`.
-`routerNetId` fills the request's informational `NetId` field (the router
-binds under its own NetId regardless — router/register.go "the request's
-NetId is informational") and sets `Server.netId`; the config schema's
-`Router.NetId` is the source. Both fields were reserved "set at
-registration (S5)" in the S1 struct.
+the declared `port` explicitly and records it in `Server.port`. The first
+refinement added a `routerNetId ads.NetId` parameter; the config-file
+amendment the same day removed it again: the request's `NetId` field is
+informational (the router ignores it and binds under its own NetId), and
+`Server.netId` is set from `respHdr.SourceNetId` of the registration
+response. Both fields were reserved "set at registration (S5)" in the S1
+struct.
 
 Register semantics (grounded in router/register.go + ads/control.go):
 - Request: `CmdRegisterPort`, `StateFlagRequest`, non-zero invoke id
   (atomic counter; the header contract forbids 0), payload
-  `RegisterPortRequest{NetId: routerNetId, Port: port}` (8 B).
+  `RegisterPortRequest{Port: port}` (8 B, NetId zero).
   `EncodeFrame` does **not** rewrite `Header.Length` — set it to the
   payload length.
 - Response: dual-channel status — the router stamps the result in the
   header `ErrorCode` *and* the payload `Result` (`writeResponse`); the
   header code wins, else the payload code (ads A3 dual-channel rule).
-  Correlation: echoed `CmdId` + `InvokeId`, `StateFlagResponse`.
-- Success: `Server.port`/`netId` recorded, state flips CONFIG → RUN
-  (`markRegistered`). Failure: `*ads.Error{Code, Op: "register port"}`
-  (e.g. `ErrPortAlreadyInUse` 0x0506 on a taken or client-pool port,
-  `ErrClientInvalidParam` on port 0 — the router is the authority; no
-  duplicated local validation).
+  Correlation: echoed `CmdId` + `InvokeId`, `StateFlagResponse`. The
+  router's own NetId arrives as the response's `SourceNetId`.
+- Success: `Server.port` recorded, `Server.netId` = response
+  `SourceNetId`, state flips CONFIG → RUN (`markRegistered`). Failure:
+  `*ads.Error{Code, Op: "register port"}` (e.g. `ErrPortAlreadyInUse`
+  0x0506 on a taken or client-pool port — the router is the authority; no
+  duplicated local validation). Port 0 is *not* an error at the router any
+  more: it registers the conn as a client (router R6 amendment) — but
+  `Register` is the server-port path, so callers always pass a real port.
 - Serve: one `DecodeFrame` → `HandleFrame` → write loop, no goroutines
   (roadmap concurrency model). Response frames on the conn are ignored —
   the server sends no requests in v1 (notifications are phase 2).
@@ -310,8 +323,8 @@ wanted — otherwise duck-typing via the conn is enough.
 
 `cmd/adsserver` registers a small set mirroring the C++ example project
 (`PLC-TestProject` / `example.cpp` uses `MAIN.byByte[4]`):
-v1 symbols are hardcoded defaults; config-declared symbol tables are a later
-extension consistent with the config-driven decision.
+v1 symbols are hardcoded defaults; flag- or file-declared symbol tables are
+a later extension.
 ```
 MAIN.byByte   BYTE
 MAIN.byWord   WORD
@@ -324,27 +337,27 @@ So the C++ `example.cpp` flow (read `MAIN.byByte[4]`, notification on index
 0x4020) has a Go counterpart later.
 
 `cmd/adsserver` runtime behaviour (implemented 2026-12-22):
-- Config: `--config <file>` (default `config.json`), the S5 shape plus
-  `Router.Port` (defaults to 48898). Validated like the router config:
-  Name/Port/Address/NetId required, NetId parses strictly, both ports in
-  1–65535. See `config.example.json`.
+- No config file (amendment 2026-12-22): flags only — `-port` (default
+  26000, validated 1–65535) and `-name` (default "GoAdsServer"). The
+  router is always 127.0.0.1:48898 (`ads.RouterPort`); the internal
+  `serve(routerAddr, port, name, sigCh)` takes the router address as a
+  parameter so tests can point it at an in-process router on a random port.
 - Port guidance: user AMS ports belong in 25000–25999 (CUSTOMER) or
   26000–26999 (CUSTOMERPRIVATE); everything below 25000 is reserved for
   Beckhoff's own servers
   (https://infosys.beckhoff.com/content/1033/tc3_ads.net/9408352011.html).
   The binary *warns* (not fails) outside those ranges — the Go stack has no
   reserved ports, but a machine running both stacks would conflict. The
-  example config uses 26000.
+  default port is 26000.
 - No-hang lifecycle: the dial is bounded (5 s) and the registration exchange
   deadline-bounded (10 s); serving itself has no deadline (a peer death
   surfaces as EOF/reset on the conn). SIGINT/SIGTERM close the conn → Serve
   returns → clean exit 0. Router gone → clean exit 0 with a note; any other
   Serve error → exit 1. No reconnect in v1 (S5 decision).
 - Ordering: Register completes before Serve starts (S5 ordering rule).
-- Tests: config validation matrix, reserved-port warning, fast failure with
-  the router down, full lifecycle through an in-process router (device-info
-  round trip proves registration + serving; signal and router-close both end
-  serve cleanly).
+- Tests: reserved-port warning, fast failure with the router down, full
+  lifecycle through an in-process router (device-info round trip proves
+  registration + serving; signal and router-close both end serve cleanly).
 
 ---
 

@@ -11,7 +11,9 @@ import (
 	"github.com/PeterZerlauth/Beckhoff/router"
 )
 
-// regTestNetId is the router identity the fake-router tests declare.
+// regTestNetId is the router NetId the fake-router tests stamp as
+// SourceNetId on the registration response — the real router does the same
+// with the NetId from its own config (router/register.go writeResponse).
 var regTestNetId = ads.NetId{10, 11, 12, 13}
 
 // fakeRouterRead reads one frame from the fake side of a pipe and reports
@@ -71,7 +73,7 @@ func TestRegister(t *testing.T) {
 				resp := ads.Header{
 					TargetNetId: hdr.SourceNetId,
 					TargetPort:  hdr.SourcePort,
-					SourceNetId: hdr.TargetNetId,
+					SourceNetId: regTestNetId, // the router stamps its own NetId
 					SourcePort:  hdr.TargetPort,
 					CmdId:       hdr.CmdId,
 					StateFlags:  ads.StateFlagResponse,
@@ -82,7 +84,7 @@ func TestRegister(t *testing.T) {
 				fakeConn.Write(ads.EncodeFrame(resp, ads.ResultResponse{Result: tt.respResult}.Encode()))
 			}()
 
-			err := s.Register(srvConn, 851, regTestNetId)
+			err := s.Register(srvConn, 851)
 
 			// The request frame must match the grounded wire contract.
 			ff := <-got
@@ -98,7 +100,9 @@ func TestRegister(t *testing.T) {
 			if ff.hdr.InvokeId == 0 {
 				t.Error("InvokeId = 0, want non-zero (header contract)")
 			}
-			wantPay := ads.RegisterPortRequest{NetId: regTestNetId, Port: 851}.Encode()
+			// The request's NetId field is informational and left zero:
+			// the router binds local ports under its own NetId.
+			wantPay := ads.RegisterPortRequest{Port: 851}.Encode()
 			if string(ff.payload) != string(wantPay) {
 				t.Errorf("payload = %x, want %x", ff.payload, wantPay)
 			}
@@ -144,7 +148,7 @@ func TestRegisterWriteError(t *testing.T) {
 	fakeConn.Close()
 	t.Cleanup(func() { srvConn.Close() })
 
-	if err := s.Register(srvConn, 851, regTestNetId); err == nil {
+	if err := s.Register(srvConn, 851); err == nil {
 		t.Fatal("Register on a closed conn: want error, got nil")
 	}
 	if st := s.State(); st.AdsState != ads.StateConfig {
@@ -163,7 +167,7 @@ func TestRegisterNoResponse(t *testing.T) {
 		_, _, _ = ads.DecodeFrame(fakeConn)
 		fakeConn.Close()
 	}()
-	if err := s.Register(srvConn, 851, regTestNetId); err == nil {
+	if err := s.Register(srvConn, 851); err == nil {
 		t.Fatal("Register with no response: want error, got nil")
 	}
 }
@@ -260,7 +264,7 @@ func TestRegisterAndServeThroughRouter(t *testing.T) {
 	// a concurrent Serve would steal the router's registration response
 	// (Serve ignores response frames, so Register would block until the
 	// deadline). Hence the documented order: Register, then Serve.
-	if err := s.Register(srvConn, 851, r.NetId()); err != nil {
+	if err := s.Register(srvConn, 851); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	if st := s.State(); st.AdsState != ads.StateRun {

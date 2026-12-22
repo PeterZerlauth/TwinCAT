@@ -126,7 +126,7 @@ func startGoServer(t *testing.T, r *router.Router) *server.Server {
 	// and a concurrent Serve would steal the router's registration response
 	// (Serve ignores response frames, so Register would block until the
 	// deadline). Hence the documented order: Register, then Serve.
-	if err := s.Register(conn, serverPort, r.NetId()); err != nil {
+	if err := s.Register(conn, serverPort); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	go func() { _ = s.Serve(conn) }()

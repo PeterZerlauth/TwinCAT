@@ -275,14 +275,37 @@ func TestRegisterPortControl(t *testing.T) {
 		t.Fatalf("client-pool register result = 0x%04X, want 0x%04X", rr.Result, ads.ErrPortAlreadyInUse.Code)
 	}
 
-	// Port 0 → invalid parameter.
+	// Port 0 registers the conn as a client (decision 2026-12-22), not a
+	// server: success, and the conn gets its router-allocated pool port —
+	// this fresh conn owns none yet, so 30000 is bound as kindClient.
 	zeroPay := ads.RegisterPortRequest{NetId: testNetId, Port: 0}.Encode()
 	r.handleControlFrame(ac, requestHeader(ads.CmdRegisterPort, 4, testNetId, 0, 0, zeroPay),
 		zeroPay)
 	_, resp = pc.nextFrame(t)
 	rr, _ = ads.ParseResultResponse(resp)
-	if rr.Result != ads.ErrClientInvalidParam.Code {
-		t.Fatalf("port-0 register result = 0x%04X, want 0x%04X", rr.Result, ads.ErrClientInvalidParam.Code)
+	if rr.Result != 0 {
+		t.Fatalf("port-0 register result = 0x%04X, want 0", rr.Result)
+	}
+	r.mu.Lock()
+	p = r.portOf(30000)
+	r.mu.Unlock()
+	if p == nil || p.kind != kindClient || p.conn != ac {
+		t.Fatalf("port-0 register did not bind a client port: %+v", p)
+	}
+
+	// Registering again with Port 0 is idempotent: the conn keeps its port.
+	r.handleControlFrame(ac, requestHeader(ads.CmdRegisterPort, 5, testNetId, 0, 0, zeroPay),
+		zeroPay)
+	_, resp = pc.nextFrame(t)
+	rr, _ = ads.ParseResultResponse(resp)
+	if rr.Result != 0 {
+		t.Fatalf("second port-0 register result = 0x%04X, want 0", rr.Result)
+	}
+	r.mu.Lock()
+	p = r.portOf(30000)
+	r.mu.Unlock()
+	if p == nil || p.kind != kindClient || p.conn != ac {
+		t.Fatalf("second port-0 register lost the client port: %+v", p)
 	}
 }
 

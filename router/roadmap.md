@@ -136,12 +136,21 @@ type pendingReq struct {
 // keyed by (route.netId, invokeId) — one outstanding per port, like C++
 ```
 
-## R6. `register.go` — port registration control plane (DECIDED: config-driven)
+## R6. `register.go` — port registration control plane (DECIDED: static port)
 
-**Decision (2026-12-21): config-driven.** Server AMS ports are declared
-statically in the server's config (e.g. a PLC-style server uses port 851);
+**Decision (2026-12-21): statically declared port.** Server AMS ports are
+declared statically by the server (e.g. a PLC-style server uses port 851);
 they are never allocated dynamically or inferred from traffic. Client ports
 (30000–30127) are router-allocated on request (see C2).
+
+**Amendment (2026-12-22): port 0 = client registration.** A register
+request with `Port == 0` no longer fails with `ErrClientInvalidParam`; it
+registers the conn as a *client*: the conn keeps the pool port `serveConn`
+allocated for it at accept, and one is allocated if missing (same
+`ensureClientPort` helper `CmdOpenPort` uses), reply `{result: 0}`.
+Non-zero ports keep the server-binding path below. (`cmd/adsserver` also
+lost its config file the same day — its port comes from the `-port` flag;
+the router itself stays config-driven, R7.)
 
 Binding mechanism on connect (the port *value* comes from config; the frame
 just binds it to the live connection):

@@ -48,6 +48,8 @@ func NewRouter(netId ads.NetId, listenAddr string) *Router {
 func (r *Router) NetId() ads.NetId { return r.netId }
 
 // ListenAndServe opens the listener and serves connections until Close.
+// there should be a Start func, investigate it i think the router is a client and shuld connet to the server,
+// maybe rename it in Start()
 func (r *Router) ListenAndServe() error {
 	ln, err := net.Listen("tcp", r.listenAddr)
 	if err != nil {
@@ -79,6 +81,7 @@ func (r *Router) ListenAndServe() error {
 }
 
 // Addr returns the router's listen address (empty before ListenAndServe).
+// rename it in Address()
 func (r *Router) Addr() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -89,6 +92,7 @@ func (r *Router) Addr() string {
 }
 
 // Close stops the listener and all connections.
+// rename it in Stop()
 func (r *Router) Close() error {
 	r.mu.Lock()
 	select {
@@ -155,14 +159,4 @@ func (r *Router) reapPending() {
 		}
 	}
 	r.mu.Unlock()
-}
-
-// isClosing reports whether the router is shutting down.
-func (r *Router) isClosing() bool {
-	select {
-	case <-r.closing:
-		return true
-	default:
-		return false
-	}
 }

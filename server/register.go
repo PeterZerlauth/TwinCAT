@@ -13,26 +13,31 @@ import (
 // exactly one request, so a process-wide counter is enough.
 var registerInvokeID atomic.Uint32
 
-// Register binds the server's config-declared AMS port to conn by sending
-// CmdRegisterPort to the router at the other end (roadmap S5,
-// config-driven): the router binds port to this conn and replies
-// ResultResponse. On success the server's state flips CONFIG → RUN and
-// conn becomes the port's handler — inbound request frames for port
-// arrive on it and must be answered (Serve does that). On conn close the
+// Register binds the server's AMS port to conn by sending CmdRegisterPort
+// to the router at the other end (roadmap S5): the router binds port to
+// this conn and replies ResultResponse. On success the server's state
+// flips CONFIG → RUN and conn becomes the port's handler — inbound request
+// frames for port arrive on it and must be answered (Serve does that) —
+// and the router's NetId is learned from the response header (the router
+// stamps its own NetId as SourceNetId, router register.go writeResponse)
+// and recorded as the server's known router identity. On conn close the
 // router releases the binding.
 //
+// The request's NetId field is informational — the router binds local
+// ports under its own NetId regardless (router/register.go registerPort)
+// — so Register needs no router identity up front; the caller only has to
+// know where to dial.
+//
 // port must be a server port outside the router-allocated client pool
-// (30000–30127); the router rejects anything else (ErrPortAlreadyInUse
-// for a taken or client-pool port, ErrClientInvalidParam for port 0), so
-// no validation is duplicated here. routerNetId fills the request's
-// informational NetId field — the router binds local ports under its own
-// NetId regardless (router/register.go) — and is recorded as the
-// server's known router identity.
+// (30000–30127); the router rejects taken or client-pool ports
+// (ErrPortAlreadyInUse), so no validation is duplicated here. Port 0 in a
+// register request means "register a client" at the router (router R6) —
+// not what Register does, so callers always pass a real server port.
 //
 // The caller owns the connection: Register sets no deadlines and never
 // closes conn. Call it once per conn, before Serve.
-func (s *Server) Register(conn net.Conn, port uint16, routerNetId ads.NetId) error {
-	payload := ads.RegisterPortRequest{NetId: routerNetId, Port: port}.Encode()
+func (s *Server) Register(conn net.Conn, port uint16) error {
+	payload := ads.RegisterPortRequest{Port: port}.Encode()
 	hdr := ads.Header{
 		CmdId:      ads.CmdRegisterPort,
 		StateFlags: ads.StateFlagRequest,
@@ -69,7 +74,7 @@ func (s *Server) Register(conn net.Conn, port uint16, routerNetId ads.NetId) err
 
 	s.mu.Lock()
 	s.port = port
-	s.netId = routerNetId
+	s.netId = respHdr.SourceNetId // the router stamps its own NetId
 	s.mu.Unlock()
 	s.markRegistered()
 	return nil

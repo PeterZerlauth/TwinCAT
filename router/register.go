@@ -61,19 +61,12 @@ func (r *Router) openPort(conn *amsConn, hdr ads.Header, payload []byte) (uint32
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if conn.port == 0 {
-		port, err := r.allocatePort()
-		if err != nil {
-			return uint32(err.(*ads.Error).Code),
-				ads.OpenPortResponse{Result: uint32(err.(*ads.Error).Code)}.Encode()
-		}
-		if err := r.bindPort(port, kindClient, conn, nil); err != nil {
-			code := uint32(err.(*ads.Error).Code)
-			return code, ads.OpenPortResponse{Result: code}.Encode()
-		}
-		conn.port = port
+	port, err := r.ensureClientPort(conn)
+	if err != nil {
+		code := uint32(err.(*ads.Error).Code)
+		return code, ads.OpenPortResponse{Result: code}.Encode()
 	}
-	return 0, ads.OpenPortResponse{Result: 0, Port: conn.port}.Encode()
+	return 0, ads.OpenPortResponse{Result: 0, Port: port}.Encode()
 }
 
 // closePort handles CmdClosePort: the port must be a client port owned by
@@ -102,17 +95,19 @@ func (r *Router) closePort(conn *amsConn, hdr ads.Header, payload []byte) (uint3
 	return 0, ads.ResultResponse{Result: 0}.Encode()
 }
 
-// registerPort handles CmdRegisterPort: a server declares its config port
+// registerPort handles CmdRegisterPort: a server declares its port
 // (e.g. 851). The port must be free and outside the client pool; the
 // request's NetId is informational — local ports always carry the router's
 // NetId.
+//
+// Port 0 registers the conn as a *client* instead (decision 2026-12-22:
+// "Port 0 in a register request means register a client"): the conn keeps
+// the router-allocated pool port serveConn bound for it — and one is
+// allocated if missing, the same ensure CmdOpenPort performs. The response
+// stays ResultResponse; the assigned port is reported by CmdOpenPort.
 func (r *Router) registerPort(conn *amsConn, hdr ads.Header, payload []byte) (uint32, []byte) {
 	req, err := ads.ParseRegisterPortRequest(payload)
 	if err != nil {
-		return uint32(ads.ErrClientInvalidParam.Code),
-			ads.ResultResponse{Result: uint32(ads.ErrClientInvalidParam.Code)}.Encode()
-	}
-	if req.Port == 0 {
 		return uint32(ads.ErrClientInvalidParam.Code),
 			ads.ResultResponse{Result: uint32(ads.ErrClientInvalidParam.Code)}.Encode()
 	}
@@ -120,6 +115,13 @@ func (r *Router) registerPort(conn *amsConn, hdr ads.Header, payload []byte) (ui
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if req.Port == 0 {
+		if _, err := r.ensureClientPort(conn); err != nil {
+			code := uint32(err.(*ads.Error).Code)
+			return code, ads.ResultResponse{Result: code}.Encode()
+		}
+		return 0, ads.ResultResponse{Result: 0}.Encode()
+	}
 	if err := r.bindPort(req.Port, kindServer, conn, nil); err != nil {
 		code := uint32(err.(*ads.Error).Code)
 		return code, ads.ResultResponse{Result: code}.Encode()
