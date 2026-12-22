@@ -1,0 +1,1190 @@
+package client
+
+import (
+	"encoding/binary"
+	"errors"
+	"net"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
+)
+
+// API-surface tests (roadmap M4): every public client method gets at least
+// one scripted-router test, plus the error paths the happy-path tests in
+// client_test.go do not reach. The pipe fake (newFakeClient) drives the
+// payload-level tests; the TCP fake (startTCPRouter) drives the dial family,
+// which needs a real socket because Dial connects before anything else.
+
+// --- fake payload builders -------------------------------------------------
+
+// okResult4 is a zero-result payload for the commands whose response is
+// just {result u32} (write, write-control, close-port).
+func okResult4() []byte { return make([]byte, 4) }
+
+// writeErrPayload is a {result u32} payload carrying an error code.
+func writeErrPayload(result uint32) []byte {
+	b := make([]byte, 4)
+	binary.LittleEndian.PutUint32(b[0:4], result)
+	return b
+}
+
+// readErrPayload is a read-shaped {result u32, length u32} payload carrying
+// an error code (ParseReadResponse needs >= 8 bytes).
+func readErrPayload(result uint32) []byte {
+	b := make([]byte, 8)
+	binary.LittleEndian.PutUint32(b[0:4], result)
+	return b
+}
+
+// stateRespPayload is a CmdReadState success payload {result, adsState,
+// devState} (8 bytes).
+func stateRespPayload(adsState, devState uint16) []byte {
+	b := make([]byte, 8)
+	binary.LittleEndian.PutUint32(b[0:4], 0)
+	binary.LittleEndian.PutUint16(b[4:6], adsState)
+	binary.LittleEndian.PutUint16(b[6:8], devState)
+	return b
+}
+
+// deviceInfoRespPayload is a CmdReadDeviceInfo payload {result, version,
+// revision, build, name[16]} (24 bytes), NUL-padded name.
+func deviceInfoRespPayload(name string, version, revision uint8, build uint16) []byte {
+	b := make([]byte, 24)
+	binary.LittleEndian.PutUint32(b[0:4], 0)
+	b[4] = version
+	b[5] = revision
+	binary.LittleEndian.PutUint16(b[6:8], build)
+	copy(b[8:24], name)
+	return b
+}
+
+// symEntryBlob encodes one AdsSymbolEntry the way the server does
+// (symboltable.go): a 30-byte header {entryLength, iGroup, iOffset, size,
+// dataType, flags, nameLen, typeLen, commentLen} followed by the three
+// strings, each length bytes plus a NUL.
+func symEntryBlob(name, typeName string, ioffset, size, dataType uint32) []byte {
+	nameN := len(name) + 1
+	typeN := len(typeName) + 1
+	total := 30 + nameN + typeN + 1 // comment is empty: one NUL
+	b := make([]byte, total)
+	binary.LittleEndian.PutUint32(b[0:4], uint32(total))
+	binary.LittleEndian.PutUint32(b[4:8], 0) // IGroup: unused on the wire here
+	binary.LittleEndian.PutUint32(b[8:12], ioffset)
+	binary.LittleEndian.PutUint32(b[12:16], size)
+	binary.LittleEndian.PutUint32(b[16:20], dataType)
+	binary.LittleEndian.PutUint32(b[20:24], 0) // Flags
+	binary.LittleEndian.PutUint16(b[24:26], uint16(len(name)))
+	binary.LittleEndian.PutUint16(b[26:28], uint16(len(typeName)))
+	binary.LittleEndian.PutUint16(b[28:30], 0)
+	copy(b[30:], name)
+	b[30+len(name)] = 0
+	off := 30 + nameN
+	copy(b[off:], typeName)
+	b[off+len(typeName)] = 0
+	return b
+}
+
+// --- fakes -----------------------------------------------------------------
+
+// startTCPRouter runs a minimal AMS-router fake on addr and returns the
+// listen address. It answers CmdOpenPort (allocating port) and CmdClosePort
+// and stays silent for data commands — enough for the dial family, whose
+// requests are all control-plane. When silent is true it answers nothing at
+// all, so Dial/DialTimeout time out. Skips the test when addr cannot be
+// bound (e.g. 127.0.0.1:48898 taken by a real router).
+func startTCPRouter(t *testing.T, addr string, port uint16, silent bool) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Skipf("listen %s: %v", addr, err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	routNetId := mustTestNetId(t)
+
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				for {
+					hdr, _, err := ads.DecodeFrame(conn)
+					if err != nil {
+						return
+					}
+					if silent {
+						continue
+					}
+					var payload []byte
+					switch hdr.CmdId {
+					case ads.CmdOpenPort:
+						payload = ads.OpenPortResponse{Port: port}.Encode()
+					case ads.CmdClosePort:
+						payload = okResult4()
+					default:
+						continue
+					}
+					respHdr := ads.Header{
+						TargetNetId: hdr.SourceNetId,
+						TargetPort:  hdr.SourcePort,
+						SourceNetId: routNetId,
+						SourcePort:  hdr.TargetPort,
+						CmdId:       hdr.CmdId,
+						StateFlags:  ads.StateFlagResponse,
+						Length:      uint32(len(payload)),
+						InvokeId:    hdr.InvokeId,
+					}
+					if _, err := conn.Write(ads.EncodeFrame(respHdr, payload)); err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	return ln.Addr().String()
+}
+
+// newOpenFakeClient returns a pipe-fake client whose port is already open:
+// the wrapper answers CmdOpenPort itself and delegates everything else to
+// handle. Data-command tests all start from here (request requires a port).
+func newOpenFakeClient(t *testing.T, handle func(ads.Header, []byte) *fakeResp) *Client {
+	t.Helper()
+	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdOpenPort {
+			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
+		}
+		return handle(hdr, payload)
+	})
+	if err := c.OpenPort(); err != nil {
+		t.Fatalf("OpenPort: %v", err)
+	}
+	return c
+}
+
+// u32LE packs v as a little-endian u32.
+func u32LE(v uint32) []byte {
+	b := make([]byte, 4)
+	binary.LittleEndian.PutUint32(b, v)
+	return b
+}
+
+// --- dial family -----------------------------------------------------------
+
+func TestDialAndDialTimeout(t *testing.T) {
+	addr := startTCPRouter(t, "127.0.0.1:0", 30001, false)
+	routNetId := mustTestNetId(t)
+
+	c, err := Dial(addr)
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	defer c.Close()
+	if got := c.LocalAddr(); got.Port != 30001 || got.NetId != routNetId {
+		t.Errorf("LocalAddr = %+v, want port 30001 netId %v", got, routNetId)
+	}
+
+	c2, err := DialTimeout(addr, time.Second)
+	if err != nil {
+		t.Fatalf("DialTimeout: %v", err)
+	}
+	defer c2.Close()
+	if got := c2.LocalAddr(); got.Port != 30001 {
+		t.Errorf("DialTimeout LocalAddr port = %d, want 30001", got.Port)
+	}
+
+	// Connection refused: grab an ephemeral port and close the listener.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	dead := ln.Addr().String()
+	_ = ln.Close()
+	if _, err := Dial(dead); err == nil {
+		t.Fatal("Dial to a closed port should fail")
+	}
+
+	// Silent router: the OpenPort request times out.
+	silent := startTCPRouter(t, "127.0.0.1:0", 0, true)
+	if _, err := DialTimeout(silent, 100*time.Millisecond); !errors.Is(err, ads.ErrSyncTimeout) {
+		t.Errorf("DialTimeout silent = %v, want ErrSyncTimeout", err)
+	}
+}
+
+func TestNewClient(t *testing.T) {
+	// NewClient dials 127.0.0.1:48898 (the conventional router port);
+	// startTCPRouter skips when something else holds it.
+	startTCPRouter(t, "127.0.0.1:48898", 30001, false)
+
+	c, err := NewClient()
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	defer c.Close()
+	if got := c.LocalAddr(); got.Port != 30001 {
+		t.Errorf("NewClient LocalAddr port = %d, want 30001", got.Port)
+	}
+}
+
+// --- device info -----------------------------------------------------------
+
+func TestDeviceInfoAPI(t *testing.T) {
+	c := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdReadDeviceInfo {
+			return &fakeResp{payload: deviceInfoRespPayload("TESTSERVER", 1, 2, 3)}
+		}
+		return nil
+	})
+	info, err := c.ReadDeviceInfo(ads.Addr{})
+	if err != nil {
+		t.Fatalf("ReadDeviceInfo: %v", err)
+	}
+	if info.Name != "TESTSERVER" || info.Version != 1 || info.Revision != 2 || info.Build != 3 {
+		t.Errorf("DeviceInfo = %+v", info)
+	}
+
+	// Error result in the payload.
+	c2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdReadDeviceInfo {
+			p := deviceInfoRespPayload("X", 1, 1, 1)
+			binary.LittleEndian.PutUint32(p[0:4], uint32(ads.ErrServiceNotSupported.Code))
+			return &fakeResp{payload: p}
+		}
+		return nil
+	})
+	if _, err := c2.ReadDeviceInfo(ads.Addr{}); !errors.Is(err, ads.ErrServiceNotSupported) {
+		t.Errorf("ReadDeviceInfo error = %v, want ErrServiceNotSupported", err)
+	}
+
+	// Too-short payload: parse error.
+	c3 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdReadDeviceInfo {
+			return &fakeResp{payload: []byte{1, 2, 3}}
+		}
+		return nil
+	})
+	if _, err := c3.ReadDeviceInfo(ads.Addr{}); err == nil {
+		t.Fatal("ReadDeviceInfo short payload should fail")
+	}
+}
+
+// --- state -----------------------------------------------------------------
+
+func TestStateAPI(t *testing.T) {
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdReadState:
+			return &fakeResp{payload: stateRespPayload(ads.StateRun, 0)}
+		case ads.CmdWriteControl:
+			if len(payload) != 8 ||
+				binary.LittleEndian.Uint16(payload[0:2]) != ads.StateStop ||
+				binary.LittleEndian.Uint16(payload[2:4]) != 0 ||
+				binary.LittleEndian.Uint32(payload[4:8]) != 0 {
+				t.Errorf("write-control payload = %v, want {StateStop, 0, 0}", payload)
+			}
+			return &fakeResp{payload: okResult4()}
+		}
+		return nil
+	})
+
+	st, err := c.GetState(ads.Addr{})
+	if err != nil {
+		t.Fatalf("GetState: %v", err)
+	}
+	if st.AdsState != ads.StateRun || st.DevState != 0 {
+		t.Errorf("state = %+v, want {Run, 0}", st)
+	}
+	if err := c.SetState(ads.Addr{}, ads.StateStop, 0); err != nil {
+		t.Fatalf("SetState: %v", err)
+	}
+
+	// Error results on both commands.
+	c2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdReadState:
+			p := stateRespPayload(0, 0)
+			binary.LittleEndian.PutUint32(p[0:4], uint32(ads.ErrDeviceError.Code))
+			return &fakeResp{payload: p}
+		case ads.CmdWriteControl:
+			return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
+		}
+		return nil
+	})
+	if _, err := c2.GetState(ads.Addr{}); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("GetState error = %v, want ErrDeviceError", err)
+	}
+	if err := c2.SetState(ads.Addr{}, ads.StateRun, 0); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("SetState error = %v, want ErrDeviceError", err)
+	}
+
+	// Too-short state payload: parse error.
+	c3 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdReadState {
+			return &fakeResp{payload: []byte{1, 2}}
+		}
+		return nil
+	})
+	if _, err := c3.GetState(ads.Addr{}); err == nil {
+		t.Fatal("GetState short payload should fail")
+	}
+}
+
+// --- handle resolution and caching -----------------------------------------
+
+func TestHandleAPI(t *testing.T) {
+	var hits int32
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, tail := parseReadReq(t, payload)
+		if group != ads.IGrpSymHndByName {
+			return nil
+		}
+		atomic.AddInt32(&hits, 1)
+		switch string(tail) {
+		case "MAIN.good":
+			return &fakeResp{payload: readDataPayload(u32LE(7))}
+		default:
+			return &fakeResp{payload: readErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+		}
+	})
+
+	h, err := c.GetHandle(ads.Addr{}, "MAIN.good")
+	if err != nil || h != 7 {
+		t.Fatalf("GetHandle = %d, %v; want 7", h, err)
+	}
+	if atomic.LoadInt32(&hits) != 1 {
+		t.Fatalf("handle lookups on the wire = %d, want 1", hits)
+	}
+	// Cached: no second wire hit.
+	if h, err = c.GetHandle(ads.Addr{}, "MAIN.good"); err != nil || h != 7 {
+		t.Fatalf("cached GetHandle = %d, %v", h, err)
+	}
+	if atomic.LoadInt32(&hits) != 1 {
+		t.Errorf("cached GetHandle hit the wire (%d hits)", hits)
+	}
+
+	// Empty name fails without a wire hit.
+	if _, err := c.GetHandle(ads.Addr{}, ""); err == nil {
+		t.Fatal("GetHandle(\"\") should fail")
+	}
+	if atomic.LoadInt32(&hits) != 1 {
+		t.Errorf("GetHandle(\"\") hit the wire (%d hits)", hits)
+	}
+
+	// Unknown name: error, and the failure invalidates that name only.
+	if _, err := c.GetHandle(ads.Addr{}, "MAIN.bad"); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("GetHandle unknown = %v, want ErrSymbolNotFound", err)
+	}
+
+	// ReleaseHandle: write {group 0xF006, data = handle}, then the cache
+	// forgets the name and the next lookup goes to the wire again.
+	rel := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			return &fakeResp{payload: readDataPayload(u32LE(7))}
+		case ads.CmdWrite:
+			group, offset, size, data := parseReadReq(t, payload)
+			if group != ads.IGrpSymReleaseHnd || offset != 0 || size != 4 || len(data) != 4 ||
+				binary.LittleEndian.Uint32(data) != 7 {
+				t.Errorf("release request = group %#x offset %d size %d data %v", group, offset, size, data)
+			}
+			return &fakeResp{payload: okResult4()}
+		}
+		return nil
+	})
+	if err := rel.ReleaseHandle(ads.Addr{}, 7); err != nil {
+		t.Fatalf("ReleaseHandle: %v", err)
+	}
+
+	// ReleaseHandle error result propagates.
+	relErr := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdWrite {
+			return &fakeResp{payload: writeErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+		}
+		return nil
+	})
+	if err := relErr.ReleaseHandle(ads.Addr{}, 9); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("ReleaseHandle error = %v, want ErrSymbolNotFound", err)
+	}
+}
+
+// --- symbol listing --------------------------------------------------------
+
+func TestListSymbolsAPI(t *testing.T) {
+	blob := append(symEntryBlob("MAIN.a", "DINT", 1, 4, ads.DTDInt),
+		symEntryBlob("MAIN.b", "BOOL", 2, 1, ads.DTBool)...)
+
+	var handleHits int32
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		switch group {
+		case ads.IGrpSymUploadInfo:
+			info := make([]byte, 8)
+			binary.LittleEndian.PutUint32(info[0:4], 2) // count
+			binary.LittleEndian.PutUint32(info[4:8], uint32(len(blob)))
+			return &fakeResp{payload: readDataPayload(info)}
+		case ads.IGrpSymUpload:
+			return &fakeResp{payload: readDataPayload(blob)}
+		case ads.IGrpSymHndByName:
+			atomic.AddInt32(&handleHits, 1)
+			return &fakeResp{payload: readDataPayload(u32LE(1))}
+		}
+		return nil
+	})
+
+	entries, err := c.ListSymbols(ads.Addr{})
+	if err != nil {
+		t.Fatalf("ListSymbols: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("ListSymbols = %d entries, want 2", len(entries))
+	}
+	if entries[0].Name != "MAIN.a" || entries[0].Type != "DINT" ||
+		entries[0].IOffset != 1 || entries[0].Size != 4 || entries[0].DataType != ads.DTDInt {
+		t.Errorf("entry 0 = %+v", entries[0])
+	}
+	if entries[1].Name != "MAIN.b" || entries[1].IOffset != 2 || entries[1].Size != 1 {
+		t.Errorf("entry 1 = %+v", entries[1])
+	}
+
+	// The listing populated the caches: GetHandle needs no wire hit.
+	if h, err := c.GetHandle(ads.Addr{}, "MAIN.a"); err != nil || h != 1 {
+		t.Fatalf("cached GetHandle = %d, %v", h, err)
+	}
+	if atomic.LoadInt32(&handleHits) != 0 {
+		t.Errorf("ListSymbols did not populate the handle cache (%d wire hits)", handleHits)
+	}
+
+	// Empty table: blobSize 0 short-circuits to nil, nil.
+	empty := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		if group != ads.IGrpSymUploadInfo {
+			return nil
+		}
+		info := make([]byte, 8) // count 0, blobSize 0
+		return &fakeResp{payload: readDataPayload(info)}
+	})
+	got, err := empty.ListSymbols(ads.Addr{})
+	if err != nil || got != nil {
+		t.Errorf("ListSymbols empty = %v, %v; want nil, nil", got, err)
+	}
+
+	// Error result and short info payload.
+	badInfo := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		if group != ads.IGrpSymUploadInfo {
+			return nil
+		}
+		return &fakeResp{payload: readErrPayload(uint32(ads.ErrDeviceError.Code))}
+	})
+	if _, err := badInfo.ListSymbols(ads.Addr{}); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("ListSymbols error = %v, want ErrDeviceError", err)
+	}
+
+	shortInfo := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		if group != ads.IGrpSymUploadInfo {
+			return nil
+		}
+		return &fakeResp{payload: readDataPayload([]byte{1, 2, 3})} // < 8 bytes
+	})
+	if _, err := shortInfo.ListSymbols(ads.Addr{}); err == nil {
+		t.Fatal("ListSymbols short info should fail")
+	}
+}
+
+// --- symbol info and typed I/O ---------------------------------------------
+
+func TestSymbolInfoAndTypedIO(t *testing.T) {
+	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt)
+	value := []byte{42, 0, 0, 0}
+
+	var infoHits, writeHits int32
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			group, _, _, _ := parseReadReq(t, payload)
+			switch group {
+			case ads.IGrpSymHndByName:
+				return &fakeResp{payload: readDataPayload(u32LE(2))}
+			case ads.IGrpSymInfoByNameEx:
+				atomic.AddInt32(&infoHits, 1)
+				return &fakeResp{payload: readDataPayload(blob)}
+			case ads.IGrpSymValByHnd:
+				return &fakeResp{payload: readDataPayload(value)}
+			}
+		case ads.CmdWrite:
+			group, offset, _, data := parseReadReq(t, payload)
+			if group != ads.IGrpSymValByHnd || offset != 2 {
+				t.Errorf("write = group %#x offset %d, want 0xF005 offset 2", group, offset)
+				return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
+			}
+			atomic.AddInt32(&writeHits, 1)
+			if len(data) != 4 || binary.LittleEndian.Uint32(data) != 9 {
+				t.Errorf("write data = %v, want int32(9)", data)
+			}
+			return &fakeResp{payload: okResult4()}
+		}
+		return nil
+	})
+
+	entry, err := c.SymbolInfo(ads.Addr{}, "MAIN.n")
+	if err != nil {
+		t.Fatalf("SymbolInfo: %v", err)
+	}
+	if entry.Name != "MAIN.n" || entry.Type != "DINT" || entry.IOffset != 2 ||
+		entry.Size != 4 || entry.DataType != ads.DTDInt {
+		t.Errorf("SymbolInfo = %+v", entry)
+	}
+	if atomic.LoadInt32(&infoHits) != 1 {
+		t.Errorf("SymbolInfo wire hits = %d, want 1", infoHits)
+	}
+
+	// ReadTyped uses the cached info: one handle read, no second info fetch.
+	v, err := c.ReadTyped(ads.Addr{}, "MAIN.n")
+	if err != nil {
+		t.Fatalf("ReadTyped: %v", err)
+	}
+	if n, ok := v.(int32); !ok || n != 42 {
+		t.Errorf("ReadTyped = %#v, want int32(42)", v)
+	}
+	if atomic.LoadInt32(&infoHits) != 1 {
+		t.Errorf("ReadTyped refetched info (hits = %d)", infoHits)
+	}
+
+	// WriteValue encodes int32(9) and writes by handle.
+	if err := c.WriteValue(ads.Addr{}, "MAIN.n", int32(9)); err != nil {
+		t.Fatalf("WriteValue: %v", err)
+	}
+	if atomic.LoadInt32(&writeHits) != 1 {
+		t.Errorf("WriteValue wire hits = %d, want 1", writeHits)
+	}
+
+	// Wrong Go type for the symbol's data type: encode error, no write.
+	if err := c.WriteValue(ads.Addr{}, "MAIN.n", "not an int"); err == nil {
+		t.Error("WriteValue with a string for DINT should fail")
+	}
+
+	// Empty name fails before any wire traffic.
+	if _, err := c.SymbolInfo(ads.Addr{}, ""); err == nil {
+		t.Error("SymbolInfo(\"\") should fail")
+	}
+
+	// Empty info blob: "no symbol info" error.
+	emptyInfo := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		switch group {
+		case ads.IGrpSymHndByName:
+			return &fakeResp{payload: readDataPayload(u32LE(1))}
+		case ads.IGrpSymInfoByNameEx:
+			return &fakeResp{payload: readDataPayload(nil)}
+		}
+		return nil
+	})
+	if _, err := emptyInfo.SymbolInfo(ads.Addr{}, "MAIN.x"); err == nil {
+		t.Error("SymbolInfo with an empty blob should fail")
+	}
+}
+
+// --- read by name ----------------------------------------------------------
+
+func TestReadByNameAPI(t *testing.T) {
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, tail := parseReadReq(t, payload)
+		if group != ads.IGrpSymValByName {
+			return nil
+		}
+		if string(tail) != "MAIN.n" {
+			t.Errorf("read-by-name payload carries %q, want MAIN.n", tail)
+		}
+		return &fakeResp{payload: readDataPayload([]byte{42, 0, 0, 0})}
+	})
+	data, err := c.ReadByName(ads.Addr{}, "MAIN.n", 4)
+	if err != nil {
+		t.Fatalf("ReadByName: %v", err)
+	}
+	if len(data) != 4 || data[0] != 42 {
+		t.Errorf("ReadByName = %v, want 42 LE", data)
+	}
+
+	if _, err := c.ReadByName(ads.Addr{}, "", 4); err == nil {
+		t.Error(`ReadByName("") should fail`)
+	}
+
+	// Not-found result.
+	nf := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		if group != ads.IGrpSymValByName {
+			return nil
+		}
+		return &fakeResp{payload: readErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+	})
+	if _, err := nf.ReadByName(ads.Addr{}, "MAIN.x", 4); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("ReadByName unknown = %v, want ErrSymbolNotFound", err)
+	}
+
+	// Response longer than requested: ErrInvalidSize.
+	big := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		if group != ads.IGrpSymValByName {
+			return nil
+		}
+		return &fakeResp{payload: readDataPayload([]byte{1, 2, 3, 4, 5})} // size asked: 4
+	})
+	if _, err := big.ReadByName(ads.Addr{}, "MAIN.n", 4); !errors.Is(err, ads.ErrInvalidSize) {
+		t.Errorf("ReadByName oversized = %v, want ErrInvalidSize", err)
+	}
+}
+
+// --- raw writes --------------------------------------------------------------
+
+func TestWriteAPI(t *testing.T) {
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			group, _, _, _ := parseReadReq(t, payload)
+			if group == ads.IGrpSymHndByName {
+				return &fakeResp{payload: readDataPayload(u32LE(5))}
+			}
+		case ads.CmdWrite:
+			group, offset, _, data := parseReadReq(t, payload)
+			if group != ads.IGrpSymValByHnd || offset != 5 || len(data) != 1 || data[0] != 1 {
+				t.Errorf("write = group %#x offset %d data %v, want 0xF005/5/{1}", group, offset, data)
+				return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
+			}
+			return &fakeResp{payload: okResult4()}
+		}
+		return nil
+	})
+
+	// Raw write, write by handle, write by name (resolves via 0xF003).
+	if err := c.Write(ads.Addr{}, ads.IGrpSymValByHnd, 5, []byte{1}); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if err := c.WriteByHandle(ads.Addr{}, 5, []byte{1}); err != nil {
+		t.Fatalf("WriteByHandle: %v", err)
+	}
+	if err := c.WriteByName(ads.Addr{}, "MAIN.n", []byte{1}); err != nil {
+		t.Fatalf("WriteByName: %v", err)
+	}
+
+	// Write error result propagates (server-side rejection, e.g. read-only).
+	denied := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdWrite {
+			return &fakeResp{payload: writeErrPayload(uint32(ads.ErrAccessDenied.Code))}
+		}
+		return nil
+	})
+	if err := denied.Write(ads.Addr{}, ads.IGrpSymValByHnd, 1, []byte{0}); !errors.Is(err, ads.ErrAccessDenied) {
+		t.Errorf("Write denied = %v, want ErrAccessDenied", err)
+	}
+
+	// WriteByName to an unknown symbol fails at the handle step, with no
+	// write on the wire.
+	var writes int32
+	unknown := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			return &fakeResp{payload: readErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+		case ads.CmdWrite:
+			atomic.AddInt32(&writes, 1)
+			return &fakeResp{payload: okResult4()}
+		}
+		return nil
+	})
+	if err := unknown.WriteByName(ads.Addr{}, "MAIN.nope", []byte{1}); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("WriteByName unknown = %v, want ErrSymbolNotFound", err)
+	}
+	if atomic.LoadInt32(&writes) != 0 {
+		t.Error("WriteByName wrote to the wire despite the failed lookup")
+	}
+}
+
+// --- error paths -----------------------------------------------------------
+
+// headerErr is a fakeResp reporting a router-level error in the header
+// (empty payload): the shape that makes c.request itself fail, before any
+// payload parsing.
+func headerErr(code uint32) *fakeResp { return &fakeResp{code: code} }
+
+func TestReadErrorPaths(t *testing.T) {
+	// Header-level not-found on a by-handle read: the handle cache is
+	// invalidated (the stale-handle path).
+	c := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdRead {
+			return headerErr(uint32(ads.ErrSymbolNotFound.Code))
+		}
+		return nil
+	})
+	if _, err := c.ReadByHandle(ads.Addr{}, 1, 4); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("ReadByHandle header error = %v, want ErrSymbolNotFound", err)
+	}
+
+	// Short response: parse error.
+	short := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdRead {
+			return &fakeResp{payload: []byte{1, 2, 3, 4}}
+		}
+		return nil
+	})
+	if _, err := short.Read(ads.Addr{}, ads.IGrpSymValByHnd, 1, 4); err == nil {
+		t.Error("Read with a short response should fail")
+	}
+
+	// Oversized response: ErrInvalidSize.
+	big := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdRead {
+			return &fakeResp{payload: readDataPayload([]byte{1, 2, 3, 4, 5})}
+		}
+		return nil
+	})
+	if _, err := big.Read(ads.Addr{}, ads.IGrpSymValByHnd, 1, 4); !errors.Is(err, ads.ErrInvalidSize) {
+		t.Errorf("Read oversized = %v, want ErrInvalidSize", err)
+	}
+
+	// ReadByName: a header-level not-found invalidates the cached name
+	// (GetHandle cached it first), so the next lookup goes to the wire.
+	var lookups int32
+	nf := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		switch group {
+		case ads.IGrpSymHndByName:
+			atomic.AddInt32(&lookups, 1)
+			return &fakeResp{payload: readDataPayload(u32LE(3))}
+		case ads.IGrpSymValByName:
+			return headerErr(uint32(ads.ErrSymbolNotFound.Code))
+		}
+		return nil
+	})
+	if h, err := nf.GetHandle(ads.Addr{}, "MAIN.gone"); err != nil || h != 3 {
+		t.Fatalf("GetHandle = %d, %v; want 3", h, err)
+	}
+	if _, err := nf.ReadByName(ads.Addr{}, "MAIN.gone", 4); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("ReadByName header error = %v, want ErrSymbolNotFound", err)
+	}
+	if h, err := nf.GetHandle(ads.Addr{}, "MAIN.gone"); err != nil || h != 3 {
+		t.Errorf("GetHandle after invalidation = %d, %v; want 3 (re-resolved)", h, err)
+	}
+	if atomic.LoadInt32(&lookups) != 2 {
+		t.Errorf("handle lookups on the wire = %d, want 2 (cache invalidated)", lookups)
+	}
+
+	// ReadByName: short response, parse error.
+	p := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdRead {
+			return &fakeResp{payload: []byte{1, 2, 3, 4}}
+		}
+		return nil
+	})
+	if _, err := p.ReadByName(ads.Addr{}, "MAIN.n", 4); err == nil {
+		t.Error("ReadByName with a short response should fail")
+	}
+
+	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt)
+
+	// ReadTyped: the info fetch fails (also covers symInfoFor's error
+	// path and GetHandle's transport-error branch).
+	iErr := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdRead {
+			return headerErr(uint32(ads.ErrSymbolNotFound.Code))
+		}
+		return nil
+	})
+	if _, err := iErr.ReadTyped(ads.Addr{}, "MAIN.n"); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("ReadTyped info error = %v, want ErrSymbolNotFound", err)
+	}
+
+	// ReadTyped: the value read fails after a successful info fetch.
+	vErr := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		switch group {
+		case ads.IGrpSymHndByName:
+			return &fakeResp{payload: readDataPayload(u32LE(2))}
+		case ads.IGrpSymInfoByNameEx:
+			return &fakeResp{payload: readDataPayload(blob)}
+		case ads.IGrpSymValByHnd:
+			return headerErr(uint32(ads.ErrDeviceError.Code))
+		}
+		return nil
+	})
+	if _, err := vErr.ReadTyped(ads.Addr{}, "MAIN.n"); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("ReadTyped value error = %v, want ErrDeviceError", err)
+	}
+
+	// ReadTyped on a client that never fetched the info: symInfoFor takes
+	// the uncached SymbolInfo path.
+	unc := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		switch group {
+		case ads.IGrpSymHndByName:
+			return &fakeResp{payload: readDataPayload(u32LE(2))}
+		case ads.IGrpSymInfoByNameEx:
+			return &fakeResp{payload: readDataPayload(blob)}
+		case ads.IGrpSymValByHnd:
+			return &fakeResp{payload: readDataPayload([]byte{42, 0, 0, 0})}
+		}
+		return nil
+	})
+	v, err := unc.ReadTyped(ads.Addr{}, "MAIN.n")
+	if err != nil {
+		t.Fatalf("ReadTyped uncached: %v", err)
+	}
+	if n, ok := v.(int32); !ok || n != 42 {
+		t.Errorf("ReadTyped uncached = %#v, want int32(42)", v)
+	}
+}
+
+func TestSymbolErrorPaths(t *testing.T) {
+	// GetHandle: short handle response (< 4 bytes of data) and a short
+	// payload (parse error).
+	sh := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdRead {
+			return &fakeResp{payload: readDataPayload([]byte{1, 2})}
+		}
+		return nil
+	})
+	if _, err := sh.GetHandle(ads.Addr{}, "MAIN.x"); err == nil {
+		t.Error("GetHandle with a short response should fail")
+	}
+	pe := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdRead {
+			return &fakeResp{payload: []byte{1, 2, 3, 4}}
+		}
+		return nil
+	})
+	if _, err := pe.GetHandle(ads.Addr{}, "MAIN.x"); err == nil {
+		t.Error("GetHandle with a short payload should fail")
+	}
+
+	// ReleaseHandle: transport error and parse error.
+	re := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdWrite {
+			return headerErr(uint32(ads.ErrDeviceError.Code))
+		}
+		return nil
+	})
+	if err := re.ReleaseHandle(ads.Addr{}, 1); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("ReleaseHandle transport error = %v, want ErrDeviceError", err)
+	}
+	rp := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdWrite {
+			return &fakeResp{payload: []byte{1, 2}}
+		}
+		return nil
+	})
+	if err := rp.ReleaseHandle(ads.Addr{}, 1); err == nil {
+		t.Error("ReleaseHandle with a short payload should fail")
+	}
+
+	// ReleaseHandle drops the reverse cache entry: after resolving
+	// MAIN.good→7 and releasing 7, the name must be re-resolved.
+	var lookups int32
+	rl := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			atomic.AddInt32(&lookups, 1)
+			return &fakeResp{payload: readDataPayload(u32LE(7))}
+		case ads.CmdWrite:
+			return &fakeResp{payload: okResult4()}
+		}
+		return nil
+	})
+	if h, err := rl.GetHandle(ads.Addr{}, "MAIN.good"); err != nil || h != 7 {
+		t.Fatalf("GetHandle = %d, %v; want 7", h, err)
+	}
+	if err := rl.ReleaseHandle(ads.Addr{}, 7); err != nil {
+		t.Fatalf("ReleaseHandle: %v", err)
+	}
+	if h, err := rl.GetHandle(ads.Addr{}, "MAIN.good"); err != nil || h != 7 {
+		t.Errorf("GetHandle after release = %d, %v; want 7", h, err)
+	}
+	if atomic.LoadInt32(&lookups) != 2 {
+		t.Errorf("lookups = %d, want 2 (release dropped the cache)", lookups)
+	}
+
+	// ListSymbols: info request error and info parse error.
+	li := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdRead {
+			return headerErr(uint32(ads.ErrDeviceError.Code))
+		}
+		return nil
+	})
+	if _, err := li.ListSymbols(ads.Addr{}); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("ListSymbols info error = %v, want ErrDeviceError", err)
+	}
+	lp := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdRead {
+			return &fakeResp{payload: []byte{1, 2, 3, 4}}
+		}
+		return nil
+	})
+	if _, err := lp.ListSymbols(ads.Addr{}); err == nil {
+		t.Error("ListSymbols with a short info payload should fail")
+	}
+
+	// ListSymbols: the blob fetch fails — transport, parse, result, and
+	// malformed entries.
+	uploadInfo := func(blobSize uint32) []byte {
+		b := make([]byte, 8)
+		binary.LittleEndian.PutUint32(b[0:4], 1) // count
+		binary.LittleEndian.PutUint32(b[4:8], blobSize)
+		return readDataPayload(b)
+	}
+	for _, tc := range []struct {
+		name  string
+		blob  func() *fakeResp
+		check func(error) bool
+	}{
+		{"transport",
+			func() *fakeResp { return headerErr(uint32(ads.ErrDeviceError.Code)) },
+			func(err error) bool { return errors.Is(err, ads.ErrDeviceError) }},
+		{"parse",
+			func() *fakeResp { return &fakeResp{payload: []byte{1, 2, 3, 4}} },
+			func(err error) bool { return err != nil }},
+		{"result",
+			func() *fakeResp { return &fakeResp{payload: readErrPayload(uint32(ads.ErrDeviceError.Code))} },
+			func(err error) bool { return errors.Is(err, ads.ErrDeviceError) }},
+		{"malformed",
+			func() *fakeResp { return &fakeResp{payload: readDataPayload([]byte{1, 2})} },
+			func(err error) bool { return err != nil }},
+	} {
+		c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+			if hdr.CmdId != ads.CmdRead {
+				return nil
+			}
+			group, _, _, _ := parseReadReq(t, payload)
+			if group == ads.IGrpSymUploadInfo {
+				return &fakeResp{payload: uploadInfo(2)}
+			}
+			return tc.blob()
+		})
+		if _, err := c.ListSymbols(ads.Addr{}); !tc.check(err) {
+			t.Errorf("ListSymbols %s blob: err = %v", tc.name, err)
+		}
+	}
+
+	// SymbolInfo: the info read fails — transport, parse, result,
+	// malformed.
+	for _, tc := range []struct {
+		name  string
+		info  func() *fakeResp
+		check func(error) bool
+	}{
+		{"transport",
+			func() *fakeResp { return headerErr(uint32(ads.ErrDeviceError.Code)) },
+			func(err error) bool { return errors.Is(err, ads.ErrDeviceError) }},
+		{"parse",
+			func() *fakeResp { return &fakeResp{payload: []byte{1, 2, 3, 4}} },
+			func(err error) bool { return err != nil }},
+		{"result",
+			func() *fakeResp { return &fakeResp{payload: readErrPayload(uint32(ads.ErrDeviceError.Code))} },
+			func(err error) bool { return errors.Is(err, ads.ErrDeviceError) }},
+		{"malformed",
+			func() *fakeResp { return &fakeResp{payload: readDataPayload([]byte{1, 2})} },
+			func(err error) bool { return err != nil }},
+	} {
+		c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+			if hdr.CmdId != ads.CmdRead {
+				return nil
+			}
+			group, _, _, _ := parseReadReq(t, payload)
+			switch group {
+			case ads.IGrpSymHndByName:
+				return &fakeResp{payload: readDataPayload(u32LE(2))}
+			case ads.IGrpSymInfoByNameEx:
+				return tc.info()
+			}
+			return nil
+		})
+		if _, err := c.SymbolInfo(ads.Addr{}, "MAIN.n"); !tc.check(err) {
+			t.Errorf("SymbolInfo %s: err = %v", tc.name, err)
+		}
+	}
+}
+
+func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
+	// Write: transport not-found (invalidates the handle cache entry).
+	w1 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdWrite {
+			return headerErr(uint32(ads.ErrSymbolNotFound.Code))
+		}
+		return nil
+	})
+	if err := w1.WriteByHandle(ads.Addr{}, 1, []byte{0}); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("WriteByHandle transport error = %v, want ErrSymbolNotFound", err)
+	}
+
+	// Write: short response (parse error) and a result not-found (also
+	// the invalidation branch).
+	w2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdWrite {
+			return &fakeResp{payload: []byte{1, 2}}
+		}
+		return nil
+	})
+	if err := w2.WriteByHandle(ads.Addr{}, 1, []byte{0}); err == nil {
+		t.Error("Write with a short response should fail")
+	}
+	w3 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdWrite {
+			return &fakeResp{payload: writeErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+		}
+		return nil
+	})
+	if err := w3.WriteByHandle(ads.Addr{}, 1, []byte{0}); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("WriteByHandle result error = %v, want ErrSymbolNotFound", err)
+	}
+
+	// WriteValue: the info fetch fails.
+	wv := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdRead {
+			return headerErr(uint32(ads.ErrSymbolNotFound.Code))
+		}
+		return nil
+	})
+	if err := wv.WriteValue(ads.Addr{}, "MAIN.n", int32(1)); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("WriteValue info error = %v, want ErrSymbolNotFound", err)
+	}
+
+	// SetState: transport error and parse error.
+	s1 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdWriteControl {
+			return headerErr(uint32(ads.ErrDeviceError.Code))
+		}
+		return nil
+	})
+	if err := s1.SetState(ads.Addr{}, ads.StateRun, 0); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("SetState transport error = %v, want ErrDeviceError", err)
+	}
+	s2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdWriteControl {
+			return &fakeResp{payload: []byte{1, 2}}
+		}
+		return nil
+	})
+	if err := s2.SetState(ads.Addr{}, ads.StateRun, 0); err == nil {
+		t.Error("SetState with a short response should fail")
+	}
+
+	// ReadDeviceInfo: transport error.
+	d1 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdReadDeviceInfo {
+			return headerErr(uint32(ads.ErrDeviceError.Code))
+		}
+		return nil
+	})
+	if _, err := d1.ReadDeviceInfo(ads.Addr{}); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("ReadDeviceInfo transport error = %v, want ErrDeviceError", err)
+	}
+
+	// OpenPort: short response (parse error) and a payload-only failure
+	// result (the defensive branch — the header stays clean).
+	o1 := newFakeClient(t, time.Second, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdOpenPort {
+			return &fakeResp{payload: []byte{1, 2}}
+		}
+		return nil
+	})
+	if err := o1.OpenPort(); err == nil {
+		t.Error("OpenPort with a short response should fail")
+	}
+	o2 := newFakeClient(t, time.Second, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdOpenPort {
+			return &fakeResp{payload: ads.OpenPortResponse{
+				Result: uint32(ads.ErrNoMoreQueues.Code)}.Encode()}
+		}
+		return nil
+	})
+	if err := o2.OpenPort(); !errors.Is(err, ads.ErrNoMoreQueues) {
+		t.Errorf("OpenPort payload result = %v, want ErrNoMoreQueues", err)
+	}
+
+	// ClosePort: transport error.
+	cp := newFakeClient(t, time.Second, func(hdr ads.Header, _ []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdOpenPort:
+			return &fakeResp{payload: ads.OpenPortResponse{Port: testPort}.Encode()}
+		case ads.CmdClosePort:
+			return headerErr(uint32(ads.ErrDeviceError.Code))
+		}
+		return nil
+	})
+	if err := cp.OpenPort(); err != nil {
+		t.Fatalf("OpenPort: %v", err)
+	}
+	if err := cp.ClosePort(); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("ClosePort transport error = %v, want ErrDeviceError", err)
+	}
+}
+
+func TestRequestWriteFailure(t *testing.T) {
+	// A dead connection: the request fails at the write step itself.
+	cconn, sconn := net.Pipe()
+	_ = sconn.Close()
+	c := newClient(cconn, time.Second)
+	t.Cleanup(func() { _ = c.Close() })
+	if err := c.OpenPort(); err == nil {
+		t.Fatal("OpenPort over a dead connection should fail")
+	}
+}
+
+func TestReadLoopExitsOnCloseWhileBlocked(t *testing.T) {
+	// The response channel holds 16 frames; 17 unsolicited frames fill it
+	// and block readLoop on the send. Close must unblock it via closedCh
+	// (the client never blocks behind a stuck reader).
+	cconn, sconn := net.Pipe()
+	c := newClient(cconn, time.Second)
+	t.Cleanup(func() {
+		_ = sconn.Close()
+		_ = c.Close()
+	})
+	hdr := ads.Header{CmdId: ads.CmdRead, StateFlags: ads.StateFlagResponse, Length: 4}
+	for i := 1; i <= 17; i++ {
+		hdr.InvokeId = uint32(i)
+		if _, err := sconn.Write(ads.EncodeFrame(hdr, []byte{0, 0, 0, 0})); err != nil {
+			t.Fatalf("write frame %d: %v", i, err)
+		}
+	}
+	time.Sleep(50 * time.Millisecond) // let readLoop block on the 17th send
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}
