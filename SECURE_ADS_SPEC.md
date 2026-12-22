@@ -613,14 +613,41 @@ reference beyond the wire flags.
 
 ## 12. Config design (config.json ↔ TwinCAT XML)
 
-### 12.1 Naming collision to be aware of
+### 12.1 Naming investigation (resolved 2026-12-22, user request)
 
-TwinCAT's `TcConfig` XML calls the **inbound authorization** list
-`<RemoteConnections><Server>` — the opposite direction from our config.json,
-where `RemoteConnections` already means **outbound routes** (mirroring
-TwinCAT's route table). The new inbound section must therefore get a
-different name; the proposal below uses `TlsServers`. (Naming is a user
-decision — flagged in §14.)
+The user asked to investigate the naming in the C++ reference and adapt the
+config design to it before implementing. Findings:
+
+- **The C++ library has no router-side file-config naming at all** — AdsLib
+  is client-only and configures TLS programmatically: `TlsConfig`,
+  `GatewayConfig`, `AdsAddRouteSharedCa`/`AdsAddRouteSelfSigned`,
+  `AmsRouter::AddRoute(netId, GatewayConfig)`. No StaticRoutes.xml/TcConfig
+  parsing anywhere in the vendored repo (verified by grep).
+- **AdsTool** (the repo's route-management CLI) uses client-side flag
+  naming: `--tls-gw` (secure gateway, port 8016), `--tls-ca=<file>`,
+  `--tls-cert=<file>`, `--tls-fingerprint=<sha256>`, and
+  `--tls-credentials=<file>` — a file with `username=<user>` /
+  `password=<password>` lines "like for mount.cifs", used to authorize
+  adding a route for `--tls-cert` on the target.
+- **TE1000 is therefore the authoritative router-side naming** (§5.2, §6):
+  the StaticRoutes.xml document is a `TcConfig` whose `<RemoteConnections>`
+  element contains **both** `<Route>` entries (outbound: Name/Address/NetId/
+  Type/Flags/Unidirectional/Tls) **and** `<Server>` entries (inbound
+  authorization: `<Tls>` with `<Psk><Identity><Pwd>` or
+  `IgnoreCn`/`Ca`/`Cert`/`Key`/`KeyPwd`) as **siblings**. Server entries are
+  used for PSK and customer-certificate modes; when a concrete route is set
+  up, the Server entries are checked for authorization, and on success a
+  normal route is created. SSC route-adds are authorized by a system login
+  with admin rights (no Server entry needed).
+
+**Adaptation**: our config.json already uses `RemoteConnections` for
+outbound routes (= TwinCAT's `<Route>` entries), so the inbound section is
+named **`Servers`** — TwinCAT's own element name — as a sibling array of
+`RemoteConnections` under `AmsRouter`, mirroring the sibling relationship
+inside TwinCAT's `<RemoteConnections>`. This supersedes the earlier
+`TlsServers` proposal (the user asked to adapt to the reference naming).
+Server entries nest their TLS fields under a `Tls` object, mirroring
+`<Server><Tls>…</Tls></Server>`.
 
 ### 12.2 Proposed schema
 
@@ -642,12 +669,13 @@ decision — flagged in §14.)
               "Hostname": ""                       // announced name, default ours
             } }
         ],
-        "TlsServers": [                            // inbound authorization (new)
+        "Servers": [                                // inbound authorization (new)
           { "Name": "RemoteSystem2",
-            "Mode": "SharedCA",                    // or SelfSigned / PSK
-            "CaFile": "ca.pem", "CertFile": "router.pem", "KeyFile": "router.key",
-            "KeyPwd": "", "IgnoreCn": false,
-            "Psk": [ { "Identity": "MY_IDENTITY", "Pwd": "MySecret" } ],
+            "Tls": {
+              "Mode": "SharedCA",                    // SharedCA | PSK | SelfSigned
+              "CaFile": "ca.pem", "CertFile": "router.pem", "KeyFile": "router.key",
+              "KeyPwd": "", "IgnoreCn": false,
+              "Psk": [ { "Identity": "MY_IDENTITY", "Pwd": "MySecret" } ] },
             "AllowedUsers": [ { "Username": "Admin", "Password": "…" } ] }
         ]
       }
@@ -665,9 +693,9 @@ Tls block into the route; validation mirrors `TlsConfig::Validate()`
 | Route with TLS flag (route dialog / router config) | `RemoteConnections[].Tls` |
 | SSC mode + fingerprint "Compare with" | `Tls.Mode=SelfSigned` + `Tls.Fingerprint` |
 | CA mode (`<Ca><Cert><Key><KeyPwd>`) | `Tls.Mode=SharedCA` + `CaFile`/`CertFile`(+`KeyFile`) |
-| `IgnoreCn="true"` | `Tls.IgnoreCn` / `TlsServers[].IgnoreCn` |
-| Route-dialog User/Password (SSC route add) | `Tls.Username`/`Password` (out), `TlsServers[].AllowedUsers` (in) |
-| `<Server><Tls><Psk><Identity><Pwd>` (TcConfig) | `TlsServers[].Psk[]` |
+| `IgnoreCn="true"` | `Tls.IgnoreCn` / `Servers[].Tls.IgnoreCn` |
+| Route-dialog User/Password (SSC route add) | `Tls.Username`/`Password` (out), `Servers[].AllowedUsers` (in) |
+| `<Server><Tls><Psk><Identity><Pwd>` (TcConfig) | `Servers[].Tls.Psk[]` |
 | TcSelfSigned.xml (CE self-signed cert) | n/a — Go router loads/generates its own cert |
 | `SecureOnly="True"` | future flag (S6) |
 | DisableAds*Listening registry keys | future config toggles (S6) |
@@ -731,7 +759,7 @@ Go↔Go and Go↔TwinCAT.
   FLAG_IP_ADDR | FLAG_IGNORE_CN | FLAG_FORCE_PWD_CHECK (the AdsLib
   SELF_SIGNED with-username rule, §3); the target then stores a concrete
   route for our cert (TwinCAT behavior).
-- Inbound: validate credentials against `TlsServers[].AllowedUsers` (the
+- Inbound: validate credentials against `Servers[].AllowedUsers` (the
   "User:Admin Password:*****" route-add flow); wrong/missing creds →
   TlsConnectInfo error 4 ("unknown user or wrong password") and refusal.
 - Config: Username/Password (out), AllowedUsers (in). Note: under the
@@ -789,7 +817,11 @@ S1–S4 need no new dependencies; S5/S6 may.
    by implementation difficulty (§13).
 3. **MQTT**: stays an optional roadmap item (roadmap item 12), not part of
    Secure ADS.
-4. **Naming**: inbound authorization section proposed as `TlsServers`
-   (§12.1) — user to confirm or rename.
+4. **Naming**: resolved 2026-12-22 by investigation (§12.1) — the C++
+   reference is client-only (no router-side config naming; AdsTool uses
+   `--tls-*` flags), so TE1000 governs: TwinCAT's `<RemoteConnections>`
+   holds `<Route>` + `<Server>` siblings. The inbound section is named
+   **`Servers`** (TwinCAT's element name), entries nest TLS fields under
+   `Tls` mirroring `<Server><Tls>`. Supersedes the `TlsServers` proposal.
 5. **PSK**: research spike before any code; may end as a documented gap
    (§13 S5).

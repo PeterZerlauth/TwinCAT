@@ -374,8 +374,23 @@ tests.
 ### Phase 3 — Advanced Features
 - RPC Method Invocation (`InvokeRpcMethod`) — symbol attributes & RPC handler
   (investigation: GO-PORT-ANALYSIS.md §16, server/roadmap.md Phase 3).
-- Secure ADS (TLS) — `TlsConfig`/`TlsSocket` semantics are documented in
-  GO-PORT-ANALYSIS.md §10/§13 for later.
+  **Extended scope (user, 2026-12-22), in this order:** RPC call support
+  first, then complete string-type support, array support, and struct
+  support — unit tests for all. Grounding: TwinCAT ADS .NET
+  `InvokeRpcMethod(symbolPath, methodName, inParameters)` → return value;
+  PLC methods carry `{attribute 'TcRpcEnable'}`; all `VAR_INPUT` parameters
+  required; method visibility does not affect external callability; OUT
+  parameters ride the outSpecifiers overloads. AdsLib has no RPC, so the
+  wire format is a documented server-defined convention (like write-by-name
+  0xF004), extensible toward real-target verification later.
+- **AdsTool integration point (user, 2026-12-22):** the vendored C++
+  AdsTool (Beckhoff's official CLI client) joins the integration harness as
+  an independent external client against the Go server/router (route
+  management, read/write, notifications). Build without cmake via the
+  prebuilt `libAdsLib.a` + g++ workaround. See Task.md open item.
+- Secure ADS (TLS) — spec + deep dive + S1–S6 roadmap in
+  **SECURE_ADS_SPEC.md**; HELD by user 2026-12-22 (RPC + rich types take
+  precedence), no code until unheld.
 - More index groups, file access. (The typed `AdsVariable<T>`-style helpers
   are subsumed by the redesigned target-bound `Read`/`Write`, done
   2026-12-22.)
