@@ -412,6 +412,26 @@ tests.
   nothing), STRING/WSTRING samples in the adsserver demo table (with a
   typed-read lifecycle check), and the stale "no encode/decode yet" note in
   server/roadmap.md corrected.
+- Array support (user priority order item 3, 2026-12-22).
+  **Done 2026-12-23:** fixed-size arrays are BIGTYPE symbols whose wire
+  image is a contiguous little-endian concatenation of the elements (what a
+  real TwinCAT runtime reports); typed whole-array IO maps a Go slice of
+  element values to and from that image — `ads.ArrayElemSize` /
+  `EncodeArrayValue` / `DecodeArrayValue` (ads/arr.go, fixed-size element
+  types only), `SymbolTable.AddArraySymbol` + `Server.AddArraySymbol` /
+  `AddReadOnlyArraySymbol` (server/array.go), client `ReadArray(name,
+  elemDT)` / `WriteArray(name, elemDT, values)` (client/array.go, BIGTYPE
+  exact-size rule enforced client-side). Element type is explicit at the
+  API level — the wire carries no element-type metadata, mirroring the C++
+  caller declaring `std::array<T, N>` (AdsLib example.cpp); single-element
+  access stays available through flattened `name[i]` symbols. Arrays of
+  STRING/WSTRING/BIGTYPE (variable-size elements) are future work. Typed
+  array RPC parameters ride BIGTYPE: encode with `EncodeArrayValue` first
+  (noted in ads/rpc.go). Tests: ads codec round-trips for every fixed
+  element type + error cases, server registration (image layout, wire
+  read/write, read-only rejection, error codes), client scripted-fake
+  (decode, cache, type/size/count rejections before wire traffic), e2e over
+  real TCP (DINT + BOOL arrays, flattened element access, error paths).
 - **AdsTool integration point (user, 2026-12-22):** the vendored C++
   AdsTool (Beckhoff's official CLI client) joins the integration harness as
   an independent external client against the Go server/router (route

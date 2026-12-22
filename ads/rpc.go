@@ -20,9 +20,10 @@ import "fmt"
 // RpcEncodeParam encodes one RPC parameter value per its declaration:
 // STRING/WSTRING take a Go string and produce exactly size bytes (the PLC
 // buffer, text too long for the buffer is an error); BIGTYPE takes the raw
-// []byte memory image; every fixed-size type takes the native Go value its
-// data type maps to (see EncodeValue). The returned bytes are the exact
-// wire image of the value.
+// []byte memory image — for a typed array parameter, encode it with
+// EncodeArrayValue first and pass the image; every fixed-size type takes
+// the native Go value its data type maps to (see EncodeValue). The returned
+// bytes are the exact wire image of the value.
 func RpcEncodeParam(dataType uint32, size int, v any) ([]byte, error) {
 	switch dataType {
 	case DTVoid:
