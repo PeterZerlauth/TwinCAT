@@ -7,5 +7,7 @@ coverage.out
 /AGENTS.md
 
 # C++ integration-test build tree (cmake cache, object files, test binaries).
-# Rebuild with integration/router/cxx/build.sh.
+# Rebuild with integration/router/cxx/build.sh and
+# integration/client/cxx/build.sh.
 integration/router/build/
+integration/client/build/

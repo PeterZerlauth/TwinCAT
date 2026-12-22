@@ -116,9 +116,12 @@ go vet ./...
 go test -race -count=1 ./...
 ```
 
-C++ interop tests (`integration/server`, `integration/client`) skip unless
-the harness binaries are built first — see `integration/server/cxx/build.sh`
-(requires a C++ toolchain and a built AdsLib).
+C++ interop tests (`integration/server`, `integration/router`,
+`integration/client`) skip unless the harness binaries are built first:
+`integration/server/cxx/build.sh` and `integration/router/cxx/build.sh`
+build against the vendored AdsLib (C++ toolchain required); the
+`integration/client` harness reuses the router's standalone mock_server and
+needs nothing but `g++` (`integration/client/cxx/build.sh`).
 
 `ADS/` is the vendored Beckhoff AdsLib source (MIT licensed), kept as the
 protocol reference; it is not part of the Go build.
