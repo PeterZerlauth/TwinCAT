@@ -49,6 +49,16 @@ func startRouter(t *testing.T, netID ads.NetId) *router.Router {
 	return r
 }
 
+// parseNetID parses a dotted NetId, failing the test on error.
+func parseNetID(t *testing.T, s string) ads.NetId {
+	t.Helper()
+	id, err := ads.ParseNetId(s)
+	if err != nil {
+		t.Fatalf("parse netid %q: %v", s, err)
+	}
+	return id
+}
+
 // startGoServer creates a Go server with the fixed symbol layout the tests
 // assume, registers it with the router on serverPort, and starts serving.
 //

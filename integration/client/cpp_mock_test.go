@@ -1,3 +1,5 @@
+//go:build cxx
+
 // End-to-end tests that drive the Go ADS client through the Go router to the
 // C++ mock AMS server (the shared standalone responder from the router
 // harness):
@@ -10,15 +12,15 @@
 // WRITE/READ round-trips. The mock speaks the AMS/TCP protocol directly (no
 // AdsLib dependency), so the harness needs nothing but g++.
 //
-// These tests skip themselves (runtime skip) when the C++ binary has not been
-// built, so the default `go test ./...` stays green and fast. Build it first
-// with:
+// These tests are gated behind the "cxx" build tag: the default `go test
+// ./...` excludes them entirely, so they never skip or add test-report noise
+// to the plain Go jobs. Build the binary first with:
 //
 //	integration/client/cxx/build.sh
 //
 // Then run:
 //
-//	go test ./integration/client/ -v
+//	go test -tags cxx ./integration/client/ -v
 package integration
 
 import (
@@ -141,16 +143,6 @@ func readMockPort(t *testing.T, stdout io.Reader) int {
 		t.Fatal("timed out waiting for mock_server to report its port")
 		return 0
 	}
-}
-
-// parseNetID parses a dotted NetId, failing the test on error.
-func parseNetID(t *testing.T, s string) ads.NetId {
-	t.Helper()
-	id, err := ads.ParseNetId(s)
-	if err != nil {
-		t.Fatalf("parse netid %q: %v", s, err)
-	}
-	return id
 }
 
 // startCppMock launches the C++ mock and wires a route to it through a fresh

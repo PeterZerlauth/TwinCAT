@@ -1,17 +1,19 @@
+//go:build cxx
+
 // End-to-end tests that drive the Go AMS server with the original C++
 // AdsLib client, through the Go router:
 //
 //	client (C++ AdsLib) -> Go router (:ephemeral) -> Go server (port 851)
 //
-// These tests skip themselves (runtime skip) when the C++ binary has not
-// been built, so the default `go test ./...` stays green and fast without a
-// C++ toolchain. Build it first with:
+// These tests are gated behind the "cxx" build tag: the default `go test
+// ./...` excludes them entirely (no skips, no test-report noise), because the
+// plain Go jobs cannot build the AdsLib harness anyway. Build it first with:
 //
 //	integration/server/cxx/build.sh
 //
 // Then run:
 //
-//	go test ./integration/server/ -v
+//	go test -tags cxx ./integration/server/ -v
 
 package integration
 

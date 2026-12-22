@@ -61,10 +61,12 @@ jobs:
       - name: go build
         run: go build ./...
 
-      # The C++ integration harnesses skip themselves when their binaries are
-      # absent, so this plain pass covers everything that needs no toolchain.
-      # -json makes the run machine-readable for the test report below; the
-      # raw stream is what the reporter consumes, so it doubles as the log.
+      # The C++ harness tests are gated behind the `cxx` build tag (they need
+      # prebuilt C++ binaries), so this plain pass covers everything that
+      # needs no toolchain — and reports no skips for the reporter to
+      # annotate. -json makes the run machine-readable for the test report
+      # below; the raw stream is what the reporter consumes, so it doubles as
+      # the log.
       - name: go test
         id: test
         shell: bash
@@ -111,13 +113,31 @@ jobs:
           ./integration/client/cxx/build.sh
 
       # Everything else already ran in the test job; here the C++-driven
-      # integration tests no longer skip themselves.
+      # integration tests run under the cxx build tag (the default pass
+      # excludes them entirely, so they can never silently skip).
       - name: go test (integration with C++ harnesses)
         id: cxxtest
         shell: bash
         run: |
           set -o pipefail
-          go test -json -race -count=1 ./integration/... | tee cxx-gotest.json
+          go test -json -race -count=1 -tags cxx ./integration/... | tee cxx-gotest.json
+
+      # A skip here means a harness went missing despite the build step
+      # above — silent C++ coverage that would otherwise pass green. Fail
+      # the action instead. Any test-level skip counts: requireBin is the
+      # only skip source, so this also catches harness-driven tests whose
+      # name does not start with TestCpp (e.g. TestRouterConcurrentClients).
+      - name: Guard — no C++ harness test may skip
+        shell: bash
+        run: |
+          set -euo pipefail
+          skipped="$(jq -r 'select(.Action == "skip" and (.Test // "") != "") | .Test' cxx-gotest.json)"
+          if [ -n "$skipped" ]; then
+            echo "::error::C++ harness tests skipped — coverage silently missing:"
+            echo "$skipped"
+            exit 1
+          fi
+          echo "No skipped tests: every C++ harness test ran."
 
       - name: Test report
         if: ${{ !cancelled() && steps.cxxtest.outcome != 'skipped' }}
