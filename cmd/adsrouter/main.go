@@ -38,7 +38,9 @@ func run(configPath string) error {
 	if err != nil {
 		return err
 	}
-
+	// router:= router.NewRouter() i want to refactor that,
+	// New router, shoulc include the LoadConfig("config.json")
+	// the config json includes 
 	r := router.NewRouterWithNetId(netId, cfg.ListenAddr())
 	cfg.SeedRoutes(r)
 
