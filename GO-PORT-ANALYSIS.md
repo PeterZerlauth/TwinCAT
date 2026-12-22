@@ -470,6 +470,13 @@ the client trivially synchronous: `send → wait chan → receive`.
 
 ## 11. Proposed Go API sketch (signatures, not implementation)
 
+> **Historical sketch.** These signatures are the first proposal from the
+> initial analysis, not the current API. The client is now target-bound
+> (`Connect(netId, port)`; operations take no `dst Addr`), the router
+> exposes `Start`/`Run`/`Address`/`Stop`/`Name` (no `ListenAndServe`),
+> and the server is `NewServer(name string, port uint16) *Server`. The
+> live surface is documented in the package docs and roadmap.md.
+
 ```go
 // ---- ads ----
 type NetId [6]byte
@@ -858,8 +865,8 @@ This section summarizes the actual state of the Go port relative to the C++ refe
 - **Handle Stability**: Handles are simple 1-based indices into the symbol table and are not recycled in v1.
 
 ### Remaining Gaps
-- **Rich Data Types**: Only fixed-size numeric types (INT, DINT, REAL, etc.) and BOOL are supported. `STRING`, `WSTRING`, and `BIGTYPE` (structs/arrays) are currently rejected.
-- **Write-by-Name**: `IGrpSymValByName` (0xF004) is served for reads but rejected for writes, as the reference client always uses handles for writes.
+- **Rich Data Types**: fixed-size numeric types (INT, DINT, REAL, etc.), BOOL, and — since 2026-12-22 (commit 94615b4) — `STRING`/`WSTRING` (variable-size, NUL-padded wire format) are supported. `BIGTYPE` (structs/arrays/user-defined types) is still rejected; tracked as a roadmap item (roadmap.md user suggestions item 5). Flattened `name.field` symbols work today via per-field AddSymbol.
+- **Write-by-Name**: `IGrpSymValByName` (0xF004) is served for reads but rejected for writes, as the reference client always uses handles for writes. Tracked as a roadmap item (roadmap.md user suggestions item 6).
 - **Unused Groups**: Groups `0xF007` (INFOBYNAME), `0xF008` (VERSION), and `0xF00A` (DOWNLOAD) are unused by AdsLib, but the Go server serves them for full 0xF003–0xF00C parity (roadmap M5, 2026-12-22): 0xF007 answers `{DataType u32, Size u32}`, 0xF008 a single `u32` version (1), and 0xF00A registers symbols from an upload-format entry blob under CMD_WRITE.
 - **RPC**: symbol attributes & `InvokeRpcMethod` deferred to Phase 3 (§16, server/roadmap.md Phase 3).
 - **Secure ADS**: TLS support is deferred.

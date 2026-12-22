@@ -76,18 +76,18 @@ Recorded from the user on 2026-12-22:
    `ReadRaw(indexGroup, indexOffset, size)` /
    `WriteRaw(indexGroup, indexOffset, data)` (parameter names follow the
    C++ AdsLib convention), all call sites, tests and docs updated.
-2. **CLI client suggestions (high priority — implement next).** Further
-   suggestions were written into the CLI file (the user wrote
-   "/cmd/client/main.go"; the actual path is `cmd/adsclient/main.go`).
-   The file arrived with broken edits; the code was repaired minimally so
-   it builds, and the three suggestions are kept as comments at the spots
-   they apply to — **HIGH PRIORITY, to be implemented in the next slice**:
-   - the client is missing symbol/type discovery accessors —
-     `c.ListSymbols() // i miss client.DataTypes()` (main.go:220);
-   - `SetState` should take the state as a struct — `c.SetState(st)`
-     instead of two separate state arguments (main.go:244);
-   - PLC `string[80]` / `string[1024]` values are NUL-terminated on the
-     wire and need explicit handling (main.go:300).
+2. ~~**CLI client suggestions (high priority).**~~ **Done 2026-12-22**
+   (commit 94615b4) — the three suggestions recorded as comments in
+   `cmd/adsclient/main.go` are implemented: client `ListSymbols()` /
+   `DataTypes()` accessors (DataTypes sorted ascending, derived from the
+   symbol index), `SetState(st State, data ...byte)` taking a state
+   struct, and PLC string handling — new `ads/plcstring.go` codecs
+   (STRING(n) = n+1 bytes Latin-1 + NUL zero-padded; WSTRING(n) =
+   2*(n+1) bytes UTF-16LE + NUL), `client.Write` special-cases string
+   symbols with the entry size, the server accepts variable-size
+   STRING/WSTRING (buffer length is the symbol size); `cmd/adsclient`
+   gained a `datatypes` command and string parse/format. Unit + e2e
+   (`TestClientStringSymbols`) tests green.
 3. ~~**Server handler override hooks.**~~ **Done 2026-12-22** — the user
    wants the server's handler
    functions to be overridable so applications can replace the default
@@ -126,6 +126,54 @@ Recorded from the user on 2026-12-22:
     load from small to big, so the port's performance vs. C++ is measured
     rather than assumed. All benchmark tests live in a dedicated
     top-level `benchmark/` folder. Plan and design: Phase 4 below.
+5. **BIGTYPE (struct/array) symbol support.** The user asked whether
+    `server.AddSymbol` supports structs — it does not: `DTBigType`
+    (0x41, "struct / array / user-defined type") is explicitly rejected
+    by `SymbolTable.Add` ("BIGTYPE and VOID are rejected (no fixed
+    encoding)"). This closes the last part of the "rich data types" gap
+    in GO-PORT-ANALYSIS.md §17 (STRING/WSTRING landed 2026-12-22,
+    commit 94615b4). Plan: accept `DTBigType` in `Add`/`AddSymbol` with
+    `value` as a raw little-endian memory image of any length (blob
+    length = symbol size, like STRING); READ/WRITE/READ_WRITE over the
+    whole blob; symbol uploads report type 0x41 + size; optional client
+    passthrough (typed `Read`/`Write` reject BIGTYPE today, `ReadRaw`/
+    `WriteRaw` work). Verify wire parity against the vendored C++
+    reference. Note: real TwinCAT exposes structs either as a BIGTYPE
+    blob or flattened `name.field` symbols — the latter already works
+    via per-field AddSymbol.
+6. **Write-by-name (0xF004).** GO-PORT-ANALYSIS.md §17 gap:
+    `IGrpSymValByName` is served for reads but rejected for writes (the
+    reference client always writes via handles). Plan: resolve the name
+    in the write tail to a handle server-side, write through the symbol
+    table honoring the read-only flag; tests mirroring the read-by-name
+    path.
+7. ~~**Router `ListenAndServe` → `Start` rename.**~~ **Done 2026-12-22**
+    — already in place before this request (router/roadmap.md R8):
+    `Start() error` binds synchronously and serves in a background
+    goroutine, `Run() error` is the blocking twin (`cmd/adsrouter`
+    uses it), plus `Address()`, `Stop()`, `Name()`; `ListenAndServe` is
+    gone from the code. The `ListenAndServe` signature is from the
+    historical API sketch in GO-PORT-ANALYSIS.md §11 (now annotated as
+    superseded).
+8. **CI must fail when C++ harness tests are skipped (user,
+    2026-12-22).** The Go test jobs report the C++ integration tests as
+    skipped (the harness binaries are not built on those runners) and
+    dorny/test-reporter annotates every skip as a failure ("mock_server
+    not built; run integration/client/cxx/build.sh first …") while the
+    run still passes green — a silent C++ coverage hole plus annotation
+    noise the user hit repeatedly (the cxx-job build fix 21704e4 only
+    silenced the C++ harness check run; the two Go-job reports still
+    annotate). Design: (1) gate the `cpp_*_test.go` files under
+    integration/{client,router,server} behind a `//go:build cxx` tag so
+    the default Go jobs exclude them entirely — no skips, no annotations,
+    honest green (the Windows job can never build the AdsLib harnesses);
+    (2) the cxx job runs `go test -tags cxx ./integration/...` with all
+    harnesses built, plus a guard step that fails the run if any
+    `TestCpp*` test is skipped — a skip there means a harness went
+    missing despite the build step, which must fail the action.
+    Caveat: check the cpp test files define no helpers used by non-cpp
+    tests in the same package (unused helpers are legal Go; the reverse
+    is not).
 
 ## Next steps (2026-12-22)
 
@@ -153,19 +201,33 @@ Mirrors the Open list in Task.md, topmost first:
    serve the name-based index groups (see the suggestion item above).
    Unit (server/hooks_test.go) + e2e (TestClientHandlerHooks) tests
    green.
-4. **CLI client suggestions (user, high priority).** The three recorded
-   suggestions in `cmd/adsclient/main.go`: `Symbols()`/`DataTypes()`
-   accessors, `SetState(st)` taking a state struct, and NUL-terminated
-   `string[80]`/`string[1024]` PLC string handling. See the user
-   suggestions item above.
-5. **Secure ADS (TLS).** `TlsConfig`/`TlsSocket` semantics are documented
-   in GO-PORT-ANALYSIS.md §10/§13 for later.
-6. **Phase 2 remainder.** More index groups (beyond 0xF003–0xF00C), file
+4. ~~**CLI client suggestions (user, high priority).**~~ **Done
+   2026-12-22** (commit 94615b4) — `ListSymbols()`/`DataTypes()`
+   accessors, `SetState(st State, ...)` state-struct form, and PLC
+   STRING/WSTRING wire support. See the user suggestions above.
+5. **CI fail-on-skip for C++ harness tests (user).** The Go test jobs
+   skip the C++ integration tests and the reporter annotates every skip
+   as a failure while the run passes green. Gate the `cpp_*_test.go`
+   files behind a `//go:build cxx` tag (the default jobs exclude them —
+   no skips, no annotations) and make the cxx job fail if any C++ test
+   skips. See the user suggestions above.
+6. **BIGTYPE (struct/array) symbol support (user suggestion).** Accept
+   `DTBigType` symbols as raw little-endian memory images; closes the
+   "rich data types" gap (STRING/WSTRING already landed). See the user
+   suggestions above.
+7. **Write-by-name (0xF004) (GO-PORT-ANALYSIS.md §17 gap).** Serve
+   name-based writes server-side (today they are rejected; reads work).
+   See the user suggestions above.
+8. **Secure ADS (TLS).** `TlsConfig`/`TlsSocket` semantics are documented
+   in GO-PORT-ANALYSIS.md §10/§13 for later (§17 gap: TLS deferred).
+9. **Phase 2 remainder.** More index groups (beyond 0xF003–0xF00C), file
    access (AdsFile/SysServAccess equivalent).
-7. **Phase 3.** RPC method invocation (see Phase 3 below). The typed
-   `AdsVariable<T>`-style helpers are **subsumed** by the redesigned
-   target-bound `Read`/`Write` (done 2026-12-22) and no longer pending.
-8. **Phase 4 — Benchmarks (user suggestion).** Go vs. C++ AdsLib across
+10. **Phase 3.** RPC method invocation — symbol attributes +
+    `InvokeRpcMethod` (GO-PORT-ANALYSIS.md §16/§17 gap; see Phase 3
+    below). The typed `AdsVariable<T>`-style helpers are **subsumed** by
+    the redesigned target-bound `Read`/`Write` (done 2026-12-22) and no
+    longer pending.
+11. **Phase 4 — Benchmarks (user suggestion).** Go vs. C++ AdsLib across
     every ADS command, small-to-big load (see Phase 4 below).
 
 ## CI / release pipeline (2026-12-22)
@@ -180,9 +242,11 @@ Added `.github/workflows/ci.yml` and `.github/workflows/release.yml`:
   run — see "Pipeline fixes" below). Job `cxx` (Linux) checks out the ADS
   submodule (`third_party/ADS/`), builds the vendored AdsLib via cmake plus
   the mock_server / AdsLib clients (`integration/router/cxx/build.sh`,
-  `integration/server/cxx/build.sh`) and re-runs `./integration/...` so the
-  C++-driven harnesses no longer skip themselves. The Windows matrix covers
-  the Go suite only (the C++ harnesses are bash/g++ scripts).
+  `integration/server/cxx/build.sh`) and the client harness's
+  mock_server (`integration/client/cxx/build.sh`, commit 21704e4) and
+  re-runs `./integration/...` so the C++-driven harnesses no longer skip
+  themselves. The Windows matrix covers the Go suite only (the C++
+  harnesses are bash/g++ scripts).
 - **release.yml** triggers on `v*` tags: it runs the whole CI gate via
   `workflow_call` and only when green builds `adsclient`, `adsrouter` and
   `adsserver` for `linux/amd64`, `linux/arm64` and `windows/amd64`
