@@ -308,6 +308,187 @@ func TestClientPortReopen(t *testing.T) {
 	}
 }
 
+func TestClientNotificationsOnCha(t *testing.T) {
+	netID, err := ads.ParseNetId(routerNetIDStr)
+	if err != nil {
+		t.Fatalf("parse router netid: %v", err)
+	}
+	r := startRouter(t, netID)
+	startGoServer(t, r)
+
+	c := newTestClient(t, r)
+	dst := serverAddr(t)
+
+	start := time.Now()
+	h, ch, err := c.Notifications(dst, "MAIN.nCounter", ads.TransServerOnCha, 0)
+	if err != nil {
+		t.Fatalf("Notifications: %v", err)
+	}
+	if h == 0 {
+		t.Fatal("Notifications returned handle 0")
+	}
+
+	// A write that changes the value pushes one sample.
+	if err := c.WriteValue(dst, "MAIN.nCounter", int32(7)); err != nil {
+		t.Fatalf("WriteValue: %v", err)
+	}
+	select {
+	case s := <-ch:
+		if s.Handle != h {
+			t.Errorf("sample handle = %d, want %d", s.Handle, h)
+		}
+		if len(s.Value) != 4 || s.Value[0] != 7 {
+			t.Errorf("sample value = %v, want 7 LE", s.Value)
+		}
+		if s.Timestamp.Before(start.Add(-time.Second)) {
+			t.Errorf("sample timestamp %v predates registration %v", s.Timestamp, start)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no ONCHA sample after changed write")
+	}
+
+	// Rewriting the same value changes nothing: no push.
+	if err := c.WriteValue(dst, "MAIN.nCounter", int32(7)); err != nil {
+		t.Fatalf("WriteValue same: %v", err)
+	}
+	select {
+	case s := <-ch:
+		t.Fatalf("unexpected sample on unchanged write: %+v", s)
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	// A different value pushes again.
+	if err := c.WriteValue(dst, "MAIN.nCounter", int32(8)); err != nil {
+		t.Fatalf("WriteValue 8: %v", err)
+	}
+	select {
+	case s := <-ch:
+		if len(s.Value) != 4 || s.Value[0] != 8 {
+			t.Errorf("sample value = %v, want 8 LE", s.Value)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no ONCHA sample after second changed write")
+	}
+
+	// DEL: the channel closes (no samples are in flight — every push
+	// above was consumed, and the server pushes synchronously on the
+	// writer's goroutine).
+	if err := c.DelNotification(dst, h); err != nil {
+		t.Fatalf("DelNotification: %v", err)
+	}
+	select {
+	case _, ok := <-ch:
+		if ok {
+			t.Fatal("channel still open after DEL")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("channel not closed after DEL")
+	}
+}
+
+func TestClientNotificationsCycle(t *testing.T) {
+	netID, err := ads.ParseNetId(routerNetIDStr)
+	if err != nil {
+		t.Fatalf("parse router netid: %v", err)
+	}
+	r := startRouter(t, netID)
+	startGoServer(t, r)
+
+	c := newTestClient(t, r)
+	dst := serverAddr(t)
+
+	h, ch, err := c.Notifications(dst, "MAIN.byFlag", ads.TransServerCycle, 20*time.Millisecond)
+	if err != nil {
+		t.Fatalf("Notifications: %v", err)
+	}
+
+	// The ticker pushes the symbol's value every 20ms; two samples within
+	// two seconds is a generous floor (the channel drops the oldest when
+	// full, so a slow consumer still sees recent samples).
+	count := 0
+	timeout := time.After(2 * time.Second)
+loop:
+	for count < 2 {
+		select {
+		case s := <-ch:
+			if s.Handle != h {
+				t.Errorf("sample handle = %d, want %d", s.Handle, h)
+			}
+			if len(s.Value) != 1 {
+				t.Errorf("sample value = %v, want 1 byte (BOOL)", s.Value)
+			}
+			count++
+		case <-timeout:
+			break loop
+		}
+	}
+	if count < 2 {
+		t.Fatalf("cycle mode delivered %d samples in 2s, want at least 2", count)
+	}
+
+	// DEL halts the ticker; buffered samples drain, then the channel
+	// closes. An in-flight tick push may race the DEL and is dropped by
+	// the client (the registry entry is already gone) — either way the
+	// drain ends at the close.
+	if err := c.DelNotification(dst, h); err != nil {
+		t.Fatalf("DelNotification: %v", err)
+	}
+	closed := false
+	drainDeadline := time.After(2 * time.Second)
+	for !closed {
+		select {
+		case _, ok := <-ch:
+			closed = !ok
+		case <-drainDeadline:
+			t.Fatal("channel not closed after DEL")
+		}
+	}
+}
+
+func TestClientNotificationsErrors(t *testing.T) {
+	netID, err := ads.ParseNetId(routerNetIDStr)
+	if err != nil {
+		t.Fatalf("parse router netid: %v", err)
+	}
+	r := startRouter(t, netID)
+	startGoServer(t, r)
+
+	c := newTestClient(t, r)
+	dst := serverAddr(t)
+
+	// Unknown symbol: resolution fails before any ADD goes out.
+	if _, _, err := c.Notifications(dst, "MAIN.nope", ads.TransServerCycle, time.Millisecond); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("Notifications unknown symbol: err = %v, want ErrSymbolNotFound", err)
+	}
+
+	// Cycle time below the server's 1ms floor.
+	if _, _, err := c.Notifications(dst, "MAIN.nCounter", ads.TransServerCycle, 500*time.Microsecond); !errors.Is(err, ads.ErrDeviceInvalidParam) {
+		t.Errorf("Notifications fast cycle: err = %v, want ErrDeviceInvalidParam", err)
+	}
+
+	// Unsupported trans mode.
+	if _, _, err := c.Notifications(dst, "MAIN.nCounter", 99, 0); !errors.Is(err, ads.ErrTransModeNotSupported) {
+		t.Errorf("Notifications bad trans mode: err = %v, want ErrTransModeNotSupported", err)
+	}
+
+	// Close closes every live sample channel.
+	_, ch, err := c.Notifications(dst, "MAIN.nCounter", ads.TransServerOnCha, 0)
+	if err != nil {
+		t.Fatalf("Notifications: %v", err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	select {
+	case _, ok := <-ch:
+		if ok {
+			t.Fatal("channel still open after Close")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("channel not closed after Close")
+	}
+}
+
 func TestClientConcurrentRequests(t *testing.T) {
 	netID, err := ads.ParseNetId(routerNetIDStr)
 	if err != nil {

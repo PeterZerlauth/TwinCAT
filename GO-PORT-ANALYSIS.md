@@ -412,11 +412,13 @@ From `AdsNotification.h`, `NotificationDispatcher.h/.cpp`, `standalone/AdsLib.cp
 5. Cleanup: `AdsSyncDelDeviceNotificationReqEx` removes it server-side;
    `NotificationDispatcher::Erase` removes it client-side.
 
-**Go phase-2 design:** the sync client can expose a *blocking*
-`Notifications(port, name) <-chan Sample` fed by the connection's reader loop
-(matching DEVICENOTE frames by hNotification). No ring buffer / dispatcher
-thread needed — one reader goroutine per connection pushing into buffered
-channels is simpler and still synchronous from the user's view.
+**Go phase-2 design (implemented — `client/notify.go`):** the sync client
+exposes `Notifications(dst, name, transMode, cycleTime) (uint32,
+<-chan ads.Sample, error)` plus `DelNotification(dst, handle)`, fed by the
+connection's reader loop (DEVICENOTE frames classified by cmdId first, then
+matched by hNotification). No ring buffer / dispatcher thread needed — one
+reader goroutine per connection pushing into buffered channels (drop-oldest
+on overflow) is simpler and still synchronous from the user's view.
 
 ### 10.6 Error handling model
 
