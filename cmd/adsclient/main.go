@@ -65,7 +65,7 @@ Commands:
   info NAME              print symbol details (type, size, handle)
   list                   list every symbol on the target
   state                  print the target's ADS/device state
-  setstate ADS DEV       set the target's state (both values < 20)
+  setstate ADS DEV       set the target's state (both values 0-19)
   deviceinfo             print the target's device name and version
 
 `)
@@ -80,6 +80,13 @@ func mainRun(port int, cmd string, args []string) error {
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("port out of range: %d", port)
 	}
+	// Validate the command line before any network activity: a typo, a
+	// missing argument or a bad setstate value must fail fast instead of
+	// after a successful dial.
+	execute, err := resolveCommand(cmd, args)
+	if err != nil {
+		return err
+	}
 	c, err := client.NewClient()
 	if err != nil {
 		return fmt.Errorf("dial router: %w", err)
@@ -89,50 +96,76 @@ func mainRun(port int, cmd string, args []string) error {
 		return fmt.Errorf("open port: %w", err)
 	}
 	dst := ads.Addr{NetId: c.LocalAddr().NetId, Port: uint16(port)}
-	return run(c, dst, cmd, args)
+	return execute(c, dst)
 }
 
-// run executes one subcommand against dst.
-func run(c *client.Client, dst ads.Addr, cmd string, args []string) error {
+// resolveCommand validates one subcommand invocation and returns the
+// function that runs it. Every command-line error — unknown command, wrong
+// argument count, malformed or out-of-range setstate values — surfaces
+// here, before mainRun dials the router.
+func resolveCommand(cmd string, args []string) (func(*client.Client, ads.Addr) error, error) {
 	switch cmd {
 	case "read":
 		if len(args) != 1 {
-			return fmt.Errorf("read takes exactly one symbol name")
+			return nil, fmt.Errorf("read takes exactly one symbol name")
 		}
-		return cmdRead(c, dst, args[0])
+		return func(c *client.Client, dst ads.Addr) error { return cmdRead(c, dst, args[0]) }, nil
 	case "write":
 		if len(args) != 2 {
-			return fmt.Errorf("write takes a symbol name and a value")
+			return nil, fmt.Errorf("write takes a symbol name and a value")
 		}
-		return cmdWrite(c, dst, args[0], args[1])
+		return func(c *client.Client, dst ads.Addr) error { return cmdWrite(c, dst, args[0], args[1]) }, nil
 	case "info":
 		if len(args) != 1 {
-			return fmt.Errorf("info takes exactly one symbol name")
+			return nil, fmt.Errorf("info takes exactly one symbol name")
 		}
-		return cmdInfo(c, dst, args[0])
+		return func(c *client.Client, dst ads.Addr) error { return cmdInfo(c, dst, args[0]) }, nil
 	case "list":
 		if len(args) != 0 {
-			return fmt.Errorf("list takes no arguments")
+			return nil, fmt.Errorf("list takes no arguments")
 		}
-		return cmdList(c, dst)
+		return func(c *client.Client, dst ads.Addr) error { return cmdList(c, dst) }, nil
 	case "state":
 		if len(args) != 0 {
-			return fmt.Errorf("state takes no arguments")
+			return nil, fmt.Errorf("state takes no arguments")
 		}
-		return cmdState(c, dst)
+		return func(c *client.Client, dst ads.Addr) error { return cmdState(c, dst) }, nil
 	case "setstate":
 		if len(args) != 2 {
-			return fmt.Errorf("setstate takes an ADS state and a device state")
+			return nil, fmt.Errorf("setstate takes an ADS state and a device state")
 		}
-		return cmdSetState(c, dst, args[0], args[1])
+		a, err := parseState("ADS", args[0])
+		if err != nil {
+			return nil, err
+		}
+		d, err := parseState("device", args[1])
+		if err != nil {
+			return nil, err
+		}
+		return func(c *client.Client, dst ads.Addr) error { return cmdSetState(c, dst, a, d) }, nil
 	case "deviceinfo":
 		if len(args) != 0 {
-			return fmt.Errorf("deviceinfo takes no arguments")
+			return nil, fmt.Errorf("deviceinfo takes no arguments")
 		}
-		return cmdDeviceInfo(c, dst)
+		return func(c *client.Client, dst ads.Addr) error { return cmdDeviceInfo(c, dst) }, nil
 	default:
-		return fmt.Errorf("unknown command %q (run with -h for usage)", cmd)
+		return nil, fmt.Errorf("unknown command %q (run with -h for usage)", cmd)
 	}
+}
+
+// parseState parses one setstate argument: a state number in the range the
+// protocol defines (0-19, AdsDef.h: ADSSTATE_MAXSTATES). The server
+// rejects anything above 19 with ErrDeviceInvalidParam, so the CLI fails
+// with the same boundary before sending anything.
+func parseState(which, s string) (uint16, error) {
+	n, err := strconv.ParseUint(s, 10, 16)
+	if err != nil {
+		return 0, fmt.Errorf("parse %s state %q: %w", which, s, err)
+	}
+	if n > 19 {
+		return 0, fmt.Errorf("%s state %d out of range: valid states are 0-19", which, n)
+	}
+	return uint16(n), nil
 }
 
 // cmdRead prints the decoded value of one symbol.
@@ -201,20 +234,13 @@ func cmdState(c *client.Client, dst ads.Addr) error {
 	return nil
 }
 
-// cmdSetState stores a new state pair on the target.
-func cmdSetState(c *client.Client, dst ads.Addr, adsState, devState string) error {
-	a, err := strconv.ParseUint(adsState, 10, 16)
-	if err != nil {
-		return fmt.Errorf("parse ADS state %q: %w", adsState, err)
-	}
-	d, err := strconv.ParseUint(devState, 10, 16)
-	if err != nil {
-		return fmt.Errorf("parse device state %q: %w", devState, err)
-	}
-	if err := c.SetState(dst, uint16(a), uint16(d)); err != nil {
+// cmdSetState stores a new state pair on the target. Both values were
+// validated by parseState (0-19) before the dial.
+func cmdSetState(c *client.Client, dst ads.Addr, adsState, devState uint16) error {
+	if err := c.SetState(dst, adsState, devState); err != nil {
 		return err
 	}
-	fmt.Printf("state set to %d/%d\n", a, d)
+	fmt.Printf("state set to %d/%d\n", adsState, devState)
 	return nil
 }
 

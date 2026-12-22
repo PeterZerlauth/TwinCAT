@@ -21,7 +21,11 @@ func main() {
 	configPath := flag.String("config", "config.json", "router config file (JSON)")
 	flag.Parse()
 
-	if err := run(*configPath); err != nil {
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+
+	if err := run(*configPath, sigCh); err != nil {
 		fmt.Fprintln(os.Stderr, "adsrouter:", err)
 		os.Exit(1)
 	}
@@ -29,18 +33,17 @@ func main() {
 
 // run builds the router straight from the config file — identity, listen
 // address and the remote route table all come from it (router.NewRouter) —
-// and serves until the process is interrupted: SIGINT/SIGTERM (Ctrl+C on
-// a console) close the listener and all connections.
-func run(configPath string) error {
+// and serves until a signal arrives on sigCh (SIGINT/SIGTERM from main's
+// handler; Ctrl+C on a console): Stop closes the listener and all
+// connections, and Run returns cleanly. sigCh is a parameter so tests can
+// drive the shutdown without touching the process signal table.
+func run(configPath string, sigCh chan os.Signal) error {
 	r, err := router.NewRouter(configPath)
 	if err != nil {
 		return err
 	}
 	defer r.Stop()
 
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(sigCh)
 	go func() {
 		<-sigCh
 		r.Stop()
