@@ -97,6 +97,14 @@ func Dial(gateway string) (*Client, error) {
 	return DialTimeout(gateway, DefaultTimeout)
 }
 
+// NewClient connects to the AMS router on localhost (127.0.0.1, the
+// conventional place for it) with the default per-request timeout, like the
+// C++ AdsLib client does when no gateway is given. Use Dial/DialTimeout to
+// reach a router elsewhere or with a custom timeout.
+func NewClient() (*Client, error) {
+	return Dial("")
+}
+
 // DialTimeout is Dial with an explicit per-request timeout.
 func DialTimeout(gateway string, timeout time.Duration) (*Client, error) {
 	if gateway == "" {

@@ -2,9 +2,10 @@
 // router on the same machine (127.0.0.1:48898), opens a local AMS port and
 // runs one command against a target device, then exits.
 //
-// There is no config file (mirroring cmd/adsserver): everything is flags —
-// the router address (-gateway), the target device's AMS port (-port) and
-// the per-request timeout (-timeout) — plus one subcommand:
+// There is no config file (mirroring cmd/adsserver): the AMS router is
+// always the one on this machine (127.0.0.1:48898, client.NewClient's
+// default) and requests use the default 5s timeout; the only flag is the
+// target device's AMS port (-port), plus one subcommand:
 //
 //	adsclient read NAME              read a symbol, print its value
 //	adsclient write NAME VALUE       write a value to a symbol
@@ -24,17 +25,12 @@ import (
 	"fmt"
 	"os"
 	"strconv"
-	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
 const (
-	// defaultGateway is the AMS router on this machine; client.Dial
-	// appends the router port (48898) when the gateway has none.
-	defaultGateway = "127.0.0.1"
-
 	// defaultPort is the AMS port addressed when -port is not given: 851
 	// is the TwinCAT 3 PLC runtime port (GO-PORT-ANALYSIS.md). The Go demo
 	// server (cmd/adsserver) listens on 26000 by default, so pass
@@ -43,11 +39,8 @@ const (
 )
 
 func main() {
-	gateway := flag.String("gateway", defaultGateway,
-		"AMS router to dial (host or host:port; default port 48898)")
 	port := flag.Int("port", defaultPort,
 		"AMS port of the target device (851 = TwinCAT 3 PLC runtime; the Go adsserver defaults to 26000)")
-	timeout := flag.Duration("timeout", client.DefaultTimeout, "per-request timeout")
 	flag.Usage = usage
 	flag.Parse()
 
@@ -56,7 +49,7 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
-	if err := mainRun(*gateway, *port, *timeout, args[0], args[1:]); err != nil {
+	if err := mainRun(*port, args[0], args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "adsclient:", err)
 		os.Exit(1)
 	}
@@ -64,7 +57,7 @@ func main() {
 
 // usage prints the command overview and the flag defaults.
 func usage() {
-	fmt.Fprint(os.Stderr, `Usage: adsclient [-gateway HOST[:PORT]] [-port N] [-timeout D] <command> [args]
+	fmt.Fprint(os.Stderr, `Usage: adsclient [-port N] <command> [args]
 
 Commands:
   read NAME              read a symbol, print its value
@@ -79,17 +72,17 @@ Commands:
 	flag.PrintDefaults()
 }
 
-// mainRun dials the router, opens a port and runs one command. The target
-// address is the router's NetId (learned from the OpenPort response) plus
-// the requested AMS port: the router forwards the frame to whichever
-// server registered that port.
-func mainRun(gateway string, port int, timeout time.Duration, cmd string, args []string) error {
+// mainRun dials the localhost router, opens a port and runs one command.
+// The target address is the router's NetId (learned from the OpenPort
+// response) plus the requested AMS port: the router forwards the frame to
+// whichever server registered that port.
+func mainRun(port int, cmd string, args []string) error {
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("port out of range: %d", port)
 	}
-	c, err := client.DialTimeout(gateway, timeout)
+	c, err := client.NewClient()
 	if err != nil {
-		return fmt.Errorf("dial %s: %w", gateway, err)
+		return fmt.Errorf("dial router: %w", err)
 	}
 	defer c.Close()
 	if err := c.OpenPort(); err != nil {
