@@ -150,8 +150,8 @@ func (s *Server) HandleFrame(src ads.Addr, hdr ads.Header, payload []byte) (ads.
 | `CmdReadState` (0x04) | return `{Result, AdsState, DevState}` |
 | `CmdWriteControl` (0x05) | parse `WriteControlRequest`; set state; return `{Result}` |
 | `CmdReadDeviceInfo` (0x01) | return `{Result, version, name}` (S4) |
-| `CmdAddDevNote` (0x06) | phase 2: allocate handle, return it |
-| `CmdDelDevNote` (0x07) | phase 2 |
+| `CmdAddDevNote` (0x06) | register a device notification, return `{Result, hNotify}` (S8) |
+| `CmdDelDevNote` (0x07) | cancel a notification by handle, return `{Result}` (S8) |
 | unknown | `{Result: ErrServiceNotSupported}` |
 
 Index-group dispatch for READ/WRITE:
@@ -361,18 +361,182 @@ So the C++ `example.cpp` flow (read `MAIN.byByte[4]`, notification on index
 
 ---
 
+## S7. Simpler construction & start API (PROPOSED 2026-12-22)
+
+**Request (2026-12-22, user sketch):** simpler usage —
+`server.NewServer(name, port)` + `err := server.Start()` instead of the
+name-only constructor plus the caller-owned lifecycle `cmd/adsserver`
+assembles today (bounded dial, register deadline, `go Serve`, signal
+select, conn join). The server-side counterpart of router roadmap R8;
+not implemented yet.
+
+Current vs proposed:
+```go
+// current (caller owns the conn and the whole lifecycle; cmd/adsserver serve()):
+s := server.NewServer(name)
+conn, err := net.DialTimeout("tcp", routerAddr, dialTimeout)
+conn.SetDeadline(time.Now().Add(registerTimeout))
+s.Register(conn, port)
+conn.SetDeadline(time.Time{})
+go s.Serve(conn) // + signal select, close, join
+
+// proposed (construct, then one call owning the lifecycle):
+s := server.NewServer("TestAdsServer1", 851)
+addSymbols(s.Table())
+err := s.Start() // dial + register + serve; returns on failure or shutdown
+if err == nil { ... }
+```
+
+Design (grounded in S5/S6; mirrors R8's shape):
+1. **Constructor takes the AMS port**: `NewServer(name string, port uint16)
+   *Server` (the user's sketch). Breaking for the 11 `NewServer(name)` call
+   sites outside the definition (server tests, cmd/adsserver, integration
+   test) — mechanical. The port then lives on the Server, so `Register`
+   could drop its port argument (open question 3).
+2. **`Start() error` owns the no-hang lifecycle** (S6): bounded dial (5 s)
+   to the localhost router (127.0.0.1:48898 — the documented convention;
+   the server never connects elsewhere), bounded registration exchange
+   (10 s), then serving. The Register-before-Serve ordering rule (S5) is
+   internalised. `Start` returns when the conn dies or `Stop()` closes it;
+   the clean-exit mapping (EOF/ErrClosed → nil) stays in `cmd/adsserver`.
+   The phase-2 cycle tickers (device notifications) stop when the serve
+   phase ends — lifecycle ownership stays with `Start`.
+3. **Router address**: the sketch shows `Start()` without arguments.
+   Recommended split mirroring R8 (`NewRouter` / `NewRouterWithNetId`):
+   `Start()` dials the default localhost router; `StartWithRouter(addr
+   string) error` covers tests running an in-process router on a random
+   port (today's `serve(routerAddr, ...)` parameter). Alternative: require
+   the address as `Start(routerAddr string)` — simpler surface, every
+   caller passes the default. Open question.
+4. **`Stop()`** closes the router conn, unblocking the serve phase (the
+   signal path in `cmd/adsserver` becomes `go s.Start()` + signal →
+   `Stop()`). Mirrors R8's `Stop`.
+5. **`Register`/`Serve` stay exported** as building blocks (tests drive
+   them directly; the facade is additive).
+
+Open questions before implementation:
+1. Argumentless `Start()` + `StartWithRouter` (recommended) vs
+   `Start(routerAddr)`.
+2. Does `Start()` block until shutdown (recommended — mirrors
+   ListenAndServe/Run) or return after registration with serving in the
+   background?
+3. `Register(conn, port)` → `Register(conn)` once the port lives on the
+   Server? (Breaking for register_test.go + cmd/adsserver.)
+
+Migration (when approved): mechanical — `NewServer(name, port)` at all call
+sites; `cmd/adsserver` shrinks to flags + signal wiring; tests switch to
+`StartWithRouter` / in-process router. ~6 files.
+
+---
+
+## S8. Device notifications (phase 2 — implemented 2026-12-22)
+
+`notification.go` implements the server side of device notifications: a
+client registers interest in one symbol (CmdAddDevNote 0x06), the server
+pushes its value (CmdDevNote 0x08) — periodically in SERVERCYCLE mode or on
+every change in SERVERONCHA mode — and the client cancels (CmdDelDevNote
+0x07). The vendored C++ reference is client-only, so the wire contract is
+grounded in `ADS/AdsLib/standalone/` (`NotificationDispatcher.cpp`,
+`AmsConnection.cpp`, `AmsRouter.cpp`, `AdsDef.h`, `AmsHeader.h`) and
+cross-checked end-to-end by the C++ interop harness
+(`integration/server/cxx/server_client.cpp`), which exercises both trans
+modes through the Go router.
+
+### Wire contract
+- **ADD request**: 40-byte `AdsAddDeviceNotificationRequest`
+  (AmsHeader.h:92-116 — six u32s + 16 reserved bytes). Short payload →
+  `ErrDeviceInvalidParam` (0x070B).
+- **ADD response**: exactly 8 bytes `{Result, hNotify}` with `hNotify != 0`.
+  The client declares a 4-byte buffer and `ReceiveFrame` bounds the payload
+  to `sizeof(AoEResponseHeader) + 4 = 8` (AmsConnection.cpp:317-332);
+  `AmsRouter::AddNotification` reads the handle from the buffer only when
+  Result is 0 (AmsRouter.cpp:262-264). Failures answer the 4-byte
+  `{Result}` shape.
+- **DEL request**: 4 bytes `{hNotify}`; response 4 bytes `{Result}`. Unknown
+  handle → `ErrNotifyHandleInvalid` (0x0714). Ownership is not checked —
+  handles are unique server-wide (one allocation counter), so a handle
+  identifies its notification unambiguously no matter which client asks.
+- **Push**: cmdId 0x08, `StateFlagRequest`, payload a single-stamp stream
+  from `ads.EncodeDevNotePush` —
+  `[L'][numStamps][stamp{ts u64, n u32}][sample{hNotify u32, size u32, data}...]`
+  with `L' = len(payload) − 4`. The client prepends the AoE header length as
+  a ring prefix and its dispatcher requires the first payload u32 to equal
+  `prefix − 4` (NotificationDispatcher.cpp:56-105, AmsConnection.cpp:354-392).
+  Push TargetNetId = the router's NetId (stays local), TargetPort = the ADD
+  request's source-addr port (router-internal), Source = the server identity;
+  the router restores the client's claimed port on the way back (router
+  `deliverPush`, R9). Timestamps are FILETIMEs (100ns since 1601).
+
+### Scope & validation
+- **Handle-based only**: only `IGrpSymValByHnd` (0xF005) is served; other
+  groups → `ErrInvalidGroup`. Name-based notification resolves to
+  `(0xF005, symbolHandle)` client-side (AdsDevice.cpp), so this is a
+  deliberate deviation from TwinCAT's `SRVNOTSUPP` — recorded here.
+- **Trans modes**: SERVERCYCLE (3) and SERVERONCHA (4); anything else →
+  `ErrTransModeNotSupported` (0x0713), checked before anything else.
+  MaxDelay is a client-side hint and ignored; in ONCHA the request's union
+  field is a change filter (AdsDef.h:386) — any change triggers, the filter
+  is ignored.
+- **cbLength**: the client's dispatcher aborts a push stream when a sample
+  exceeds the declared cbLength (NotificationDispatcher.cpp:156-164), so a
+  watch smaller than the symbol can never be served faithfully — ADD is
+  rejected with `ErrInvalidWatchSize` (0x0717) when cbLength < symbol size,
+  and the **full symbol value is always pushed**.
+- **Push needs a conn**: ADD with no registered conn (the in-process router
+  path, `handler != nil`) → `ErrNotifyClientUnknown` (0x0715).
+
+### Change detection & tickers
+- **ONCHA** pushes run on the writer's goroutine (the request path):
+  `notifyChanged` fires after a write/readWrite that changed the symbol and
+  pushes to every ONCHA notification watching that name whose last pushed
+  value differs. The baseline is each notification's `lastValue` (the last
+  pushed value), not the pre-write value; `SetWithOld`'s old copy is
+  bookkeeping only.
+- **SERVERCYCLE** uses one lazy ticker goroutine per notification (each
+  carries its own cycleTime in 100ns units; cycleTime == 0 →
+  `ErrDeviceInvalidParam`). This is the roadmap's **sole server-goroutine
+  exception**, scoped to the cycle ticker. Tickers start inside the notifyMu
+  critical section at ADD, so a concurrent DEL can never miss a ticker; the
+  ticker is passed to the goroutine as an argument (`stop()` nils the field,
+  so the goroutine never reads it — race-free).
+
+### Concurrency & teardown
+- All frames on the router conn — Serve's responses and every push —
+  serialize through `connW` (a mutex-guarded writer), so frames never
+  interleave. Lock order: `notifyMu` → `table.mu`; `connW.mu` is taken only
+  after both are released (no lock held across network I/O).
+- **Limitation (documented):** with multiple concurrent writers to the same
+  symbol, push *ordering* is not guaranteed — each writer pushes its own
+  value and they can interleave. Single-writer (the common case) is exact.
+- `Serve` registers `connW` on start and calls `stopNotifications` on exit:
+  tickers halted, registry cleared, `connW` detached — a later ADD then fails
+  with 0x0715 instead of pushing into a dead conn.
+
+Tests: `server/notification_test.go` — no-conn 0x0715; validation table
+(0x070B / 0x0713 / ErrInvalidGroup / 0x0710 / 0x0717); 8-byte ADD response +
+distinct handles + oversized cbSample accepted; DEL shapes (incl. 0x0714);
+ONCHA push via write and READ_WRITE (no push when unchanged); cycle ticker
+pushes + value change between ticks + DEL halts; Serve teardown empties the
+registry. The C++ interop harness adds the end-to-end round-trips.
+
+---
+
 ## Concurrency model
 - One mutex (`SymbolTable.mu`) guards all symbol state; handlers lock per
   request. READWRITE holds the lock across both operations.
-- No goroutines inside `server` — the router's per-conn reader calls
-  `HandleFrame` synchronously (or via a per-conn queue if that proves
-  limiting; v1: synchronous).
+- No goroutines inside `server` on the request path — the router's per-conn
+  reader calls `HandleFrame` synchronously. **Exception (S8):** each
+  SERVERCYCLE notification owns one lazy ticker goroutine; ONCHA pushes and
+  all frame writes run on the caller's goroutine / the `connW` serializer.
 
 ## Tests summary
 1. `symboltable_test.go` — store semantics + blob round-trip.
 2. `handler_test.go` — table-driven cmdId × IGroup matrix.
 3. `deviceinfo_test.go` — layout.
-4. Integration (milestone 2): client ↔ server over TCP through router.
+4. `notification_test.go` — device notifications (S8): validation, ONCHA,
+   cycle tickers, teardown.
+5. Integration (milestone 2): client ↔ server over TCP through router —
+   incl. the C++ AdsLib notification round-trips (S8).
 
 ## Deliverables & order
 1. `symboltable.go` + tests
@@ -380,5 +544,34 @@ So the C++ `example.cpp` flow (read `MAIN.byByte[4]`, notification on index
 3. `server.go` + `deviceinfo.go`
 4. `register.go` (after router R6 decision)
 5. Sample symbols + `cmd/adsserver`.
+ 6. `notification.go` + `payload.go` extensions (Phase 2: ADD/DEL/Push, tickers, router push-path)
 
 Estimated size: ~600–800 lines including tests.
+---
+
+## Hardening & Stability (Post-Implementation)
+
+The following items were identified during review:
+
+- [x] **S-H1: CycleTime Floor** (Priority: Medium)
+  - `cycleTime=1` (100ns) can cause CPU exhaustion and wire flooding.
+  - Implemented: `minCycleTime` = 10000 (1ms) in 100ns units; cycle-mode ADDs
+    below the floor are rejected with `ErrDeviceInvalidParam` in
+    `handleAddDevNote`. Test: `TestAddDevNoteValidation/cycle_below_1ms_floor`.
+
+- [x] **S-H2: Serve Concurrency Guard** (Priority: Low)
+  - `Server` assumes a single `Serve` call; concurrent calls corrupt `connW` and teardown state.
+  - Implemented: `Serve` rejects a second concurrent call (connW doubles as the
+    serving flag); after the first Serve exits the Server can be served again.
+    Test: `TestServeConcurrentGuard`.
+
+- [x] **S-H3: Strict Push Parsing** (Priority: Minor)
+  - `ParseDevNotePush` ignores trailing bytes if `numStamps` is small.
+  - Implemented: trailing-byte check added; a `numStamps` that is too small to
+    consume the payload is now an error. Test:
+    `TestParseDevNotePushErrors` (trailing-bytes case).
+
+- [x] **S-H4: SymbolTable.Set Consolidation** (Priority: Minor)
+  - `Set` is now test-only; refactor it to delegate to `SetWithOld` to unify rules.
+  - Implemented: `Set` is a thin wrapper over `SetWithOld` (discards the old
+    value), so the READONLY/size/not-found rules live in one place.

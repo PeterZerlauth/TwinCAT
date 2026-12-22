@@ -218,29 +218,126 @@ func TestParseDeviceInfoResponseNameTerminatesAtNUL(t *testing.T) {
 	}
 }
 
-func TestParseDevNotePush(t *testing.T) {
+// TestEncodeDecodeDevNotePushRoundTrip verifies a push payload built by
+// EncodeDevNotePush survives ParseDevNotePush: multiple stamps, multiple
+// samples per stamp (including an empty sample) and the L invariant —
+// L == len(payload)-4 — the C++ dispatcher requires (the first payload
+// u32 counts everything after itself, NotificationDispatcher.cpp:56-105).
+func TestEncodeDecodeDevNotePushRoundTrip(t *testing.T) {
+	stamps := []DevNoteStamp{
+		{
+			Timestamp: 116444736000000000 + 12345,
+			Samples: []DevNoteSample{
+				{Handle: 42, Data: []byte{0xAB, 0xCD}},
+				{Handle: 7, Data: []byte{1, 2, 3, 4, 5, 6, 7, 8}},
+			},
+		},
+		{
+			Timestamp: 116444736000000000 + 67890,
+			Samples: []DevNoteSample{
+				{Handle: 42, Data: nil}, // empty sample: size 0, no bytes
+			},
+		},
+	}
+	payload := EncodeDevNotePush(stamps)
+	if l := binary.LittleEndian.Uint32(payload[0:4]); int(l) != len(payload)-4 {
+		t.Errorf("L = %d, want len(payload)-4 = %d", l, len(payload)-4)
+	}
+	got, err := ParseDevNotePush(payload)
+	if err != nil {
+		t.Fatalf("ParseDevNotePush: %v", err)
+	}
+	if len(got.Stamps) != 2 {
+		t.Fatalf("stamps = %d, want 2", len(got.Stamps))
+	}
+	if got.Stamps[0].Timestamp != stamps[0].Timestamp {
+		t.Errorf("stamp 0 timestamp = %d, want %d", got.Stamps[0].Timestamp, stamps[0].Timestamp)
+	}
+	if len(got.Stamps[0].Samples) != 2 ||
+		got.Stamps[0].Samples[0].Handle != 42 ||
+		!bytes.Equal(got.Stamps[0].Samples[0].Data, []byte{0xAB, 0xCD}) ||
+		got.Stamps[0].Samples[1].Handle != 7 ||
+		!bytes.Equal(got.Stamps[0].Samples[1].Data, []byte{1, 2, 3, 4, 5, 6, 7, 8}) {
+		t.Errorf("stamp 0 samples = %+v", got.Stamps[0].Samples)
+	}
+	if got.Stamps[1].Timestamp != stamps[1].Timestamp ||
+		len(got.Stamps[1].Samples) != 1 ||
+		got.Stamps[1].Samples[0].Handle != 42 ||
+		len(got.Stamps[1].Samples[0].Data) != 0 {
+		t.Errorf("stamp 1 = %+v", got.Stamps[1])
+	}
+}
+
+// TestParseDevNotePushGolden checks the parser against a hand-built
+// payload in exactly the ring format the C++ reference builds:
+// [L][numStamps][stamp...], L counting everything after itself
+// (AdsLibUnitTest/main.cpp TestNotificationDispatcher::Payload,
+// standalone/NotificationDispatcher.cpp:56-105).
+func TestParseDevNotePushGolden(t *testing.T) {
+	// One stamp, one sample: hNotify 0xdeadbeef, size 2, data AB CD.
+	// L = 4 (numStamps) + 12 (stamp header) + 8 (sample header) + 2.
 	payload := []byte{
+		26, 0, 0, 0, // L = len(payload) - 4
+		1, 0, 0, 0, // numStamps
 		0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // timestamp
-		0x2A, 0x00, 0x00, 0x00, // handle 42
-		0x02, 0x00, 0x00, 0x00, // sample size 2
-		0xAB, 0xCD,
+		1, 0, 0, 0, // numSamples
+		0xEF, 0xBE, 0xAD, 0xDE, // hNotify 0xdeadbeef
+		0x02, 0, 0, 0, // sample size
+		0xAB, 0xCD, // sample data
 	}
 	n, err := ParseDevNotePush(payload)
 	if err != nil {
 		t.Fatalf("ParseDevNotePush: %v", err)
 	}
-	if n.Handle != 42 || n.SampleSize != 2 || !bytes.Equal(n.Sample, []byte{0xAB, 0xCD}) {
-		t.Errorf("ParseDevNotePush = %+v", n)
+	if len(n.Stamps) != 1 || len(n.Stamps[0].Samples) != 1 {
+		t.Fatalf("ParseDevNotePush = %+v", n)
 	}
+	st := n.Stamps[0]
+	if st.Timestamp != 1 {
+		t.Errorf("timestamp = %d, want 1", st.Timestamp)
+	}
+	s := st.Samples[0]
+	if s.Handle != 0xdeadbeef || !bytes.Equal(s.Data, []byte{0xAB, 0xCD}) {
+		t.Errorf("sample = %+v", s)
+	}
+}
 
-	// Sample size mismatch → error.
-	bad := append([]byte{}, payload...)
-	bad[12] = 0x05
+// TestParseDevNotePushErrors checks the strict bounds: a length-field
+// mismatch, a truncated stamp or sample, and an undersized payload are
+// all errors — the same bounds the C++ dispatcher enforces before it
+// skips a malformed notification.
+func TestParseDevNotePushErrors(t *testing.T) {
+	good := EncodeDevNotePush([]DevNoteStamp{{
+		Timestamp: 1,
+		Samples:   []DevNoteSample{{Handle: 42, Data: []byte{0xAB, 0xCD}}},
+	}})
+
+	bad := append([]byte{}, good...)
+	bad[0] = 0xFF // L no longer matches len(payload)-4
 	if _, err := ParseDevNotePush(bad); err == nil {
-		t.Errorf("sample size mismatch: want error")
+		t.Errorf("L mismatch: want error")
 	}
-	if _, err := ParseDevNotePush(payload[:15]); err == nil {
-		t.Errorf("short payload: want error")
+	if _, err := ParseDevNotePush(good[:8]); err == nil {
+		t.Errorf("truncated stamp header: want error")
+	}
+	// Truncated sample data with the L invariant kept intact, so the
+	// parser reaches the sample-data bound rather than the L check.
+	trunc := append([]byte{}, good[:len(good)-1]...)
+	binary.LittleEndian.PutUint32(trunc[0:4], uint32(len(trunc)-4))
+	if _, err := ParseDevNotePush(trunc); err == nil {
+		t.Errorf("truncated sample data: want error")
+	}
+	if _, err := ParseDevNotePush(good[:7]); err == nil {
+		t.Errorf("undersized payload: want error")
+	}
+	// Trailing bytes after the declared stamps, with L kept consistent so
+	// the parser reaches the trailing-byte check: a numStamps that is too
+	// small must not silently swallow the extra bytes (S-H3).
+	trailing := append([]byte{}, good...)
+	trailing = append(trailing, 0x00, 0x00, 0x00)
+	binary.LittleEndian.PutUint32(trailing[0:4], uint32(len(trailing)-4))
+	if _, err := ParseDevNotePush(trailing); err == nil {
+		t.Errorf("trailing bytes: want error")
 	}
 }
 

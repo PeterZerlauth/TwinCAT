@@ -786,3 +786,30 @@ The Go demo (`cmd/adsclient` or an example test) should walk the same flow:
 connect to router → open port → read symbol by index (0x4020) → read/write
 symbol by name (`MAIN.byByte[0]`) → array read/write → print state.
 Notifications (steps 4–5 in the C++ example) are phase 2.
+---
+
+## 15. Porting Status & Gap Analysis (Finalized 2026-12-22)
+
+This section summarizes the actual state of the Go port relative to the C++ reference and the interop goals.
+
+### Implementation Checklist
+- [x] **`ads/` (Wire Protocol)**: NetId, Addr, Header, and Frame codecs fully implemented. Symbol entry parsing and encoding match the C++ reference. Verified by unit tests.
+- [x] **`router/` (Router Service)**: Port registry, route table, and frame dispatch (local and remote) implemented. Supports the "one router per PC" model. Verified by integration tests.
+- [x] **`server/` (ADS Server)**: Implements the request-side of all core commands: `READ`, `WRITE`, `READWRITE`, `READSTATE`, `WRITECONTROL`, and `READDEVICEINFO`. Symbol table upload (`SYM_UPLOAD`) is fully functional. Verified by C++ harness.
+- [x] **Notifications (Phase 2)**: `ADD`, `DEL`, and `Push` (0x08) implemented for both `SERVERCYCLE` and `SERVERONCHA` modes. Includes lazy cycle tickers and `connW` serialization. Verified by C++ harness.
+
+### Deviations & Design Decisions
+- **Notification Scope**: The server only serves handle-based notifications (`IGrpSymValByHnd` 0xF005). Since AdsLib resolves name-based requests to handles client-side before sending the ADD request, this is transparent to the client.
+- **Watch-Size Policy**: The server rejects `ADD` requests where `cbLength` is smaller than the symbol size (`ErrInvalidWatchSize` 0x0717). It always pushes the full symbol value to avoid truncated data.
+- **Router Push Routing**: To support the AdsLib "one port per connection" model, the router tracks the `claimedPort` of the last `ADD` request per connection and restores it during `deliverPush`.
+- **Handle Stability**: Handles are simple 1-based indices into the symbol table and are not recycled in v1.
+
+### Remaining Gaps (Out of Scope)
+- **Rich Data Types**: Only fixed-size numeric types (INT, DINT, REAL, etc.) and BOOL are supported. `STRING`, `WSTRING`, and `BIGTYPE` (structs/arrays) are currently rejected.
+- **Write-by-Name**: `IGrpSymValByName` (0xF004) is served for reads but rejected for writes, as the reference client always uses handles for writes.
+- **Unused Groups**: Groups `0xF007` (INFOBYNAME), `0xF008` (VERSION), and `0xF00A` (DOWNLOAD) are not served (unused by AdsLib).
+- **Facade API**: The simplified `Start()`/`Stop()` API proposed in S7/R8 is not yet implemented; the current API requires manual lifecycle management (`Register` $\to$ `Serve`).
+- **Secure ADS**: TLS support is deferred.
+
+### Final Conclusion
+The Go port is **functionally complete** with respect to the AdsLib client's requirements. All operations exercised by the C++ integration harness — including atomic ReadWrite, state transitions, and both notification modes — are fully supported and verified.

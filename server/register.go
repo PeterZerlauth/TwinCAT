@@ -86,11 +86,33 @@ func (s *Server) Register(conn net.Conn, port uint16) error {
 // closes cleanly — so the caller owns the lifecycle: dial, Register,
 // Serve, close when Serve returns (roadmap S5).
 //
-// One Serve call per conn, one frame at a time: no goroutines and no
-// write lock needed (roadmap concurrency model). Response frames on the
-// conn are ignored — the server sends no requests in v1 (device
-// notifications are phase 2).
+// One Serve per Server at a time: a second concurrent call is rejected
+// with an error (S-H2). connW doubles as the "serving" flag — only Serve
+// sets it and stopNotifications clears it — so after the first Serve
+// returns, the Server may be served again on a new conn.
+//
+// Serve registers conn as the server's push channel (connW,
+// notification.go) before reading: from here on, every frame written to
+// conn — Serve's responses and the notification tickers' pushes —
+// serializes through connW's mutex, so frames never interleave. Response
+// frames arriving on the conn are ignored; the server sends no requests.
+//
+// On exit Serve tears the whole notification registry down (stop-
+// Notifications): the conn is gone, pushes can no longer reach any client,
+// and later ADDs must fail with ErrNotifyClientUnknown instead of writing
+// into a dead conn. Cycle tickers are the only goroutines Serve starts,
+// indirectly, through the notifications it serves (roadmap concurrency
+// model's sole exception).
 func (s *Server) Serve(conn net.Conn) error {
+	s.notifyMu.Lock()
+	if s.connW != nil {
+		s.notifyMu.Unlock()
+		return fmt.Errorf("server: Serve: already serving on another connection")
+	}
+	s.connW = &connWriter{conn: conn}
+	s.notifyMu.Unlock()
+	defer s.stopNotifications()
+
 	for {
 		hdr, payload, err := ads.DecodeFrame(conn)
 		if err != nil {
@@ -109,8 +131,24 @@ func (s *Server) Serve(conn net.Conn) error {
 			// silently look like success.
 			respHdr.ErrorCode = errorCode(herr)
 		}
-		if _, err := conn.Write(ads.EncodeFrame(respHdr, respPayload)); err != nil {
+		// Responses go through connW like every other frame on the conn,
+		// serialized against the notification pushes.
+		if err := s.writeResponse(respHdr, respPayload); err != nil {
 			return err
 		}
 	}
+}
+
+// writeResponse writes one response frame through the registered
+// connWriter. A nil connW means Serve's teardown already ran (stop-
+// Notifications) — the conn is dying, so the frame is dropped and the
+// read loop's next DecodeFrame will surface the error.
+func (s *Server) writeResponse(hdr ads.Header, payload []byte) error {
+	s.notifyMu.Lock()
+	w := s.connW
+	s.notifyMu.Unlock()
+	if w == nil {
+		return nil
+	}
+	return w.write(hdr, payload)
 }

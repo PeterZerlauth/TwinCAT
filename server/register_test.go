@@ -316,3 +316,80 @@ func TestRegisterAndServeThroughRouter(t *testing.T) {
 		t.Error("Serve returned nil after conn close, want the close error")
 	}
 }
+
+// TestServeConcurrentGuard verifies S-H2: a second concurrent Serve on the
+// same Server is rejected immediately instead of corrupting connW, and once
+// the first Serve exits the Server can be served again on a new conn.
+func TestServeConcurrentGuard(t *testing.T) {
+	s := testServer(t)
+
+	// First Serve: occupies connW.
+	srvConn1, cliConn1 := net.Pipe()
+	t.Cleanup(func() { srvConn1.Close(); cliConn1.Close() })
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(srvConn1) }()
+
+	// Wait until the first Serve has registered connW (poll, since Serve
+	// sets it synchronously before reading).
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		s.notifyMu.Lock()
+		set := s.connW != nil
+		s.notifyMu.Unlock()
+		if set {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("first Serve never registered connW")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	// Second concurrent Serve: rejected, and the rejection does not tear
+	// anything down (connW stays, first Serve keeps running).
+	srvConn2, cliConn2 := net.Pipe()
+	t.Cleanup(func() { srvConn2.Close(); cliConn2.Close() })
+	if err := s.Serve(srvConn2); err == nil {
+		t.Fatal("concurrent Serve: want error, got nil")
+	}
+	s.notifyMu.Lock()
+	stillSet := s.connW != nil
+	s.notifyMu.Unlock()
+	if !stillSet {
+		t.Error("rejected Serve cleared connW")
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("first Serve exited early: %v", err)
+	default:
+	}
+
+	// First conn dies: Serve tears down; a fresh Serve on a new conn then
+	// succeeds (sequential reuse).
+	cliConn1.Close()
+	if err := <-done; err != io.EOF {
+		t.Fatalf("first Serve err = %v, want io.EOF", err)
+	}
+	srvConn3, cliConn3 := net.Pipe()
+	t.Cleanup(func() { srvConn3.Close(); cliConn3.Close() })
+	done3 := make(chan error, 1)
+	go func() { done3 <- s.Serve(srvConn3) }()
+
+	// Prove the third Serve is live: a READ over cliConn3 is answered.
+	reqPayload := readPayload(ads.IGrpSymValByName, 0, 4, []byte("MAIN.nCounter")...)
+	req := reqHeader(ads.CmdRead)
+	req.Length = uint32(len(reqPayload))
+	if _, err := cliConn3.Write(ads.EncodeFrame(req, reqPayload)); err != nil {
+		t.Fatalf("write request: %v", err)
+	}
+	hdr, payload, err := ads.DecodeFrame(cliConn3)
+	if err != nil {
+		t.Fatalf("no response from reused Serve: %v", err)
+	}
+	if hdr.CmdId != ads.CmdRead || hdr.StateFlags != ads.StateFlagResponse ||
+		len(payload) != 12 {
+		t.Fatalf("response = %+v %x", hdr, payload)
+	}
+	cliConn3.Close()
+	<-done3
+}

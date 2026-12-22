@@ -11,6 +11,7 @@ package server
 
 import (
 	"sync"
+	"sync/atomic"
 
 	"github.com/PeterZerlauth/Beckhoff/ads"
 )
@@ -42,15 +43,29 @@ type Server struct {
 	state State
 	port  uint16    // assigned AMS port, set at registration (S5)
 	netId ads.NetId // router's NetId, set at registration (S5)
+
+	// Device-notification state (phase 2, roadmap S3). notifyMu guards
+	// the notification registry, connW and nextNotify. connW is the
+	// router connection Serve registered and is nil until Serve runs —
+	// an in-process server (router handler path) has no conn and rejects
+	// ADD with ErrNotifyClientUnknown. Lock order: notifyMu → table.mu,
+	// and connW.mu only after both are released (never held across state
+	// changes). See notification.go.
+	notifyMu     sync.Mutex
+	notifies     map[uint32]*notification // hNotify → notification
+	nextNotify   uint32                   // last hNotify allocated (0 = none yet)
+	connW        *connWriter              // set by Serve, guarded by notifyMu
+	pushInvokeID atomic.Uint32            // invoke ids for pushes (never 0)
 }
 
 // NewServer creates a server named name with an empty symbol table, in
 // state CONFIG (adsState 15, devState 0).
 func NewServer(name string) *Server {
 	return &Server{
-		name:  name,
-		table: NewSymbolTable(),
-		state: State{AdsState: ads.StateConfig, DevState: 0},
+		name:     name,
+		table:    NewSymbolTable(),
+		state:    State{AdsState: ads.StateConfig, DevState: 0},
+		notifies: make(map[uint32]*notification),
 	}
 }
 

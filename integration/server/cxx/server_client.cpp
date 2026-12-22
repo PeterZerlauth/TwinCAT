@@ -38,10 +38,13 @@
 #include "AdsLib.h"
 #include "AdsDef.h" // make_AmsNetId, ADSERR_*/ROUTERERR_* codes
 
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 namespace {
@@ -77,6 +80,74 @@ void checkEq(long got, long want, const char *what)
 		printf("FAIL: %s: got 0x%lx, want 0x%lx\n", what, got, want);
 		++failures;
 	}
+}
+
+// ---- device-notification callback plumbing ------------------------------
+//
+// AdsLib delivers pushes asynchronously on its own NotificationDispatcher
+// thread (AmsConnection::ReceiveNotification feeds a ring; the dispatcher
+// parses it and invokes the user callback). The callback therefore must not
+// block and cannot be the place we assert — it records, the main thread
+// waits on a condition variable. One file-scope state is enough because the
+// checks register and delete notifications one at a time.
+//
+// Callback buffer layout (AdsNotification.h Notification::Notify): the
+// AdsNotificationHeader (non-TwinCAT order: nTimeStamp u64, hNotification
+// u32, cbSampleSize u32 — AdsDef.h:412) is followed by cbSampleSize bytes
+// of sample data in little-endian, copied out of the ring.
+constexpr uint32_t kNotifyHSentinel = 0x4E4F5446u; // 'NOTF', passed as hUser
+
+struct NotifyState {
+	std::mutex mu;
+	std::condition_variable cv;
+	int pushCount = 0;
+	uint32_t lastHNotify = 0;
+	uint32_t lastCbSampleSize = 0;
+	int32_t lastValue = 0;
+	uint16_t lastAddrPort = 0;
+};
+NotifyState g_notify;
+
+void notifyCallback(const AmsAddr *pAddr, const AdsNotificationHeader *pHeader,
+		    uint32_t hUser)
+{
+	if (hUser != kNotifyHSentinel) {
+		return;
+	}
+	std::lock_guard<std::mutex> lock(g_notify.mu);
+	++g_notify.pushCount;
+	g_notify.lastHNotify = pHeader->hNotification;
+	g_notify.lastCbSampleSize = pHeader->cbSampleSize;
+	// Assemble the DINT little-endian by hand so the check is correct on
+	// big-endian hosts too (the ring bytes are the server's LE encoding).
+	const uint8_t *data = reinterpret_cast<const uint8_t *>(pHeader + 1);
+	int32_t value = 0;
+	for (uint32_t i = 0; i < sizeof(value) && i < pHeader->cbSampleSize; ++i) {
+		value |= static_cast<int32_t>(static_cast<uint8_t>(data[i])) << (8 * i);
+	}
+	g_notify.lastValue = value;
+	if (pAddr) {
+		g_notify.lastAddrPort = pAddr->port;
+	}
+	g_notify.cv.notify_all();
+}
+
+// Wait up to timeout for at least minPushes callbacks; true if reached.
+bool waitForPushes(int minPushes, std::chrono::milliseconds timeout)
+{
+	std::unique_lock<std::mutex> lock(g_notify.mu);
+	return g_notify.cv.wait_for(lock, timeout,
+				    [&] { return g_notify.pushCount >= minPushes; });
+}
+
+void resetNotifyState()
+{
+	std::lock_guard<std::mutex> lock(g_notify.mu);
+	g_notify.pushCount = 0;
+	g_notify.lastHNotify = 0;
+	g_notify.lastCbSampleSize = 0;
+	g_notify.lastValue = 0;
+	g_notify.lastAddrPort = 0;
 }
 
 } // namespace
@@ -292,6 +363,126 @@ int main(int argc, char **argv)
 		checkEq(res, 0, "atomic READ_WRITE 0xF005");
 		check(bytesRead == sizeof(readVal), "READ_WRITE byte count");
 		check(readVal == writeVal, "READ_WRITE returns the post-write value");
+	}
+
+	// ---- device notifications (phase 2: 0x06 / 0x07 / push 0x08) ---------
+	//
+	// The Go server serves handle-based notifications only (IGrpSymValByHnd
+	// 0xF005; name-based resolves to a handle client-side) and pushes the
+	// full symbol value. cbLength must be >= the symbol size (4 for the
+	// DINT) or the client's dispatcher would abort the stream, so the server
+	// rejects a too-small watch with 0x0717 — here we declare exactly 4.
+	//
+	// SERVERONCHA: the server pushes when a write changes the value. The
+	// callback fires on the dispatcher thread, so we wait on a condition
+	// variable rather than expecting synchronous delivery.
+	{
+		resetNotifyState();
+		AdsNotificationAttrib attrib{};
+		attrib.cbLength = sizeof(int32_t);
+		attrib.nTransMode = ADSTRANS_SERVERONCHA;
+		attrib.nMaxDelay = 0;
+		attrib.nCycleTime = 0; // change filter, ignored by the server
+		uint32_t hNotify = 0;
+		const long addRes = AdsSyncAddDeviceNotificationReqEx(
+			port, &addr, kIdxGrpSymValByHnd, handle, &attrib,
+			notifyCallback, kNotifyHSentinel, &hNotify);
+		checkEq(addRes, 0, "ADD ONCHA notification (0x06)");
+		check(hNotify != 0, "ADD returned a non-zero handle");
+		if (addRes == 0 && hNotify != 0) {
+			const int32_t newValue = 555555;
+			const long writeRes = AdsSyncWriteReqEx(port, &addr,
+								kIdxGrpSymValByHnd,
+								handle, sizeof(newValue), &newValue);
+			checkEq(writeRes, 0, "write to trigger ONCHA push");
+			check(waitForPushes(1, std::chrono::seconds(5)),
+			      "ONCHA push arrived");
+			{
+				std::lock_guard<std::mutex> lock(g_notify.mu);
+				check(g_notify.lastHNotify == hNotify,
+				      "push carries the ADD handle");
+				check(g_notify.lastCbSampleSize == sizeof(int32_t),
+				      "push sample size == 4");
+				check(g_notify.lastValue == newValue,
+				      "pushed value == written value");
+				check(g_notify.lastAddrPort == serverPort,
+				      "push addressed to the server port");
+			}
+			const long delRes = AdsSyncDelDeviceNotificationReqEx(
+				port, &addr, hNotify);
+			checkEq(delRes, 0, "DEL notification (0x07)");
+		}
+	}
+
+	// ---- ADD with an unsupported trans mode is rejected (0x0713) ---------
+	{
+		AdsNotificationAttrib attrib{};
+		attrib.cbLength = sizeof(int32_t);
+		attrib.nTransMode = ADSTRANS_NOTRANS; // server serves only 3 and 4
+		attrib.nMaxDelay = 0;
+		attrib.nCycleTime = 0;
+		uint32_t hNotify = 0;
+		const long addRes = AdsSyncAddDeviceNotificationReqEx(
+			port, &addr, kIdxGrpSymValByHnd, handle, &attrib,
+			notifyCallback, kNotifyHSentinel, &hNotify);
+		checkEq(addRes, ADSERR_DEVICE_TRANSMODENOTSUPP,
+			"ADD with bad trans mode rejected (0x0713)");
+	}
+
+	// ---- DEL of a handle that was never registered fails cleanly --------
+	// AdsLib tracks notifications per client port and short-circuits a DEL
+	// whose handle is not in its local table with ADSERR_CLIENT_REMOVEHASH,
+	// before any request reaches the server (AmsPort.cpp:41-51). So the
+	// server's own "unknown handle" answer (ErrNotifyHandleInvalid, 0x0714)
+	// is not reachable through this API — it is covered by the Go unit test
+	// server/notification_test.go. This check only confirms the bogus DEL
+	// fails cleanly (no crash, no hang).
+	{
+		const long delRes = AdsSyncDelDeviceNotificationReqEx(
+			port, &addr, 0xFFFFFFFFu);
+		checkEq(delRes, ADSERR_CLIENT_REMOVEHASH,
+			"DEL unregistered handle fails cleanly (client REMOVEHASH)");
+	}
+
+	// ---- SERVERCYCLE: the server pushes the current value periodically ---
+	// cycleTime is in 100ns units; 100ms keeps the first tick quick without
+	// spamming. The first push carries the symbol's value at tick time.
+	{
+		resetNotifyState();
+		int32_t current = 0;
+		uint32_t bytesRead = 0;
+		const long readRes = AdsSyncReadReqEx2(port, &addr,
+						       kIdxGrpSymValByHnd,
+						       handle, sizeof(current),
+						       &current, &bytesRead);
+		checkEq(readRes, 0, "read current value before cycle watch");
+		AdsNotificationAttrib attrib{};
+		attrib.cbLength = sizeof(int32_t);
+		attrib.nTransMode = ADSTRANS_SERVERCYCLE;
+		attrib.nMaxDelay = 0;
+		attrib.nCycleTime = 1000000; // 100ms in 100ns units
+		uint32_t hNotify = 0;
+		const long addRes = AdsSyncAddDeviceNotificationReqEx(
+			port, &addr, kIdxGrpSymValByHnd, handle, &attrib,
+			notifyCallback, kNotifyHSentinel, &hNotify);
+		checkEq(addRes, 0, "ADD SERVERCYCLE notification (0x06)");
+		check(hNotify != 0, "cycle ADD returned a non-zero handle");
+		if (addRes == 0 && hNotify != 0) {
+			check(waitForPushes(1, std::chrono::seconds(5)),
+			      "SERVERCYCLE push arrived");
+			{
+				std::lock_guard<std::mutex> lock(g_notify.mu);
+				check(g_notify.lastHNotify == hNotify,
+				      "cycle push carries the ADD handle");
+				check(g_notify.lastCbSampleSize == sizeof(int32_t),
+				      "cycle push sample size == 4");
+				check(g_notify.lastValue == current,
+				      "cycle push carries the current value");
+			}
+			const long delRes = AdsSyncDelDeviceNotificationReqEx(
+				port, &addr, hNotify);
+			checkEq(delRes, 0, "DEL cycle notification (0x07)");
+		}
 	}
 
 	// ---- write to a read-only symbol is denied (0x0723) ------------------

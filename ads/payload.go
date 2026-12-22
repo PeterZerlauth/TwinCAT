@@ -228,30 +228,117 @@ func ParseDeviceInfoResponse(payload []byte) (DeviceInfoResponse, error) {
 	}, nil
 }
 
-// DevNotePush is a device notification push (CmdDevNote): the standalone
-// AdsNotificationHeader (timestamp u64, handle u32, sample size u32)
-// followed by the sample bytes.
-type DevNotePush struct {
-	TimeStamp  uint64
-	Handle     uint32
-	SampleSize uint32
-	Sample     []byte
+// Device notification push (CmdDevNote, 0x08) wire format. The payload is
+// a length-prefixed stream of stamps, each stamp carrying one FILETIME
+// timestamp and the samples of that event:
+//
+//	[u32 L][u32 numStamps]
+//	  per stamp: [u64 timestamp][u32 numSamples]
+//	    per sample: [u32 hNotify][u32 size][size data bytes]
+//
+// L counts the bytes after the L field itself (numStamps + stamps +
+// samples), so L == len(payload)-4. The client prepends the AoE header
+// length P to this stream in its ring buffer and the dispatcher requires
+// the first payload u32 to equal P-4 (standalone/NotificationDispatcher.cpp
+// :56-194, standalone/AmsConnection.cpp:354-392); a sample's size must not
+// exceed the cbLength the client declared in its ADD request. One stamp per
+// event with any number of samples is valid.
+//
+// DevNoteSample is one symbol sample of a push: the notification handle
+// (hNotify) it belongs to and the sample bytes.
+type DevNoteSample struct {
+	Handle uint32
+	Data   []byte
 }
 
-// ParseDevNotePush parses a CmdDevNote notification payload.
+// DevNoteStamp is one timestamped group of a push. TwinCAT batches every
+// sample produced for one event under a single timestamp.
+type DevNoteStamp struct {
+	Timestamp uint64 // FILETIME: 100ns ticks since 1601-01-01
+	Samples   []DevNoteSample
+}
+
+// DevNotePush is a decoded CmdDevNote push payload: the stamp stream.
+type DevNotePush struct {
+	Stamps []DevNoteStamp
+}
+
+// EncodeDevNotePush serializes a push payload (the server side of the
+// format above). The returned payload's AoE header Length must be set to
+// len(result) by the caller — EncodeFrame does not rewrite it.
+func EncodeDevNotePush(stamps []DevNoteStamp) []byte {
+	body := 4 // numStamps field
+	for _, st := range stamps {
+		body += 12 // timestamp u64 + numSamples u32
+		for _, s := range st.Samples {
+			body += 8 + len(s.Data) // hNotify u32 + size u32 + data
+		}
+	}
+	b := make([]byte, 4+body)
+	binary.LittleEndian.PutUint32(b[0:4], uint32(body)) // L = bytes after L
+	binary.LittleEndian.PutUint32(b[4:8], uint32(len(stamps)))
+	off := 8
+	for _, st := range stamps {
+		binary.LittleEndian.PutUint64(b[off:off+8], st.Timestamp)
+		off += 8
+		binary.LittleEndian.PutUint32(b[off:off+4], uint32(len(st.Samples)))
+		off += 4
+		for _, s := range st.Samples {
+			binary.LittleEndian.PutUint32(b[off:off+4], s.Handle)
+			off += 4
+			binary.LittleEndian.PutUint32(b[off:off+4], uint32(len(s.Data)))
+			off += 4
+			copy(b[off:], s.Data)
+			off += len(s.Data)
+		}
+	}
+	return b
+}
+
+// ParseDevNotePush parses a CmdDevNote push payload (the bytes after the
+// 32-byte AoE header). It is strict: a length mismatch or a truncated
+// stamp/sample is an error, mirroring the bounds the C++ dispatcher enforces
+// before it skips a malformed notification.
 func ParseDevNotePush(payload []byte) (DevNotePush, error) {
-	if len(payload) < 16 {
-		return DevNotePush{}, fmt.Errorf("ads: device notification too short: %d < 16", len(payload))
+	if len(payload) < 8 {
+		return DevNotePush{}, fmt.Errorf("ads: notification push too short: %d < 8", len(payload))
 	}
-	n := DevNotePush{
-		TimeStamp:  binary.LittleEndian.Uint64(payload[0:8]),
-		Handle:     binary.LittleEndian.Uint32(payload[8:12]),
-		SampleSize: binary.LittleEndian.Uint32(payload[12:16]),
-		Sample:     payload[16:],
+	l := binary.LittleEndian.Uint32(payload[0:4])
+	if int(l) != len(payload)-4 {
+		return DevNotePush{}, fmt.Errorf("ads: notification length mismatch: L=%d, payload=%d bytes",
+			l, len(payload))
 	}
-	if uint32(len(n.Sample)) != n.SampleSize {
-		return DevNotePush{}, fmt.Errorf("ads: notification sample size mismatch: header %d, frame %d",
-			n.SampleSize, len(n.Sample))
+	numStamps := binary.LittleEndian.Uint32(payload[4:8])
+	off, end := 8, len(payload)
+	var push DevNotePush
+	for i := uint32(0); i < numStamps; i++ {
+		if off+12 > end {
+			return DevNotePush{}, fmt.Errorf("ads: notification truncated in stamp %d", i)
+		}
+		st := DevNoteStamp{Timestamp: binary.LittleEndian.Uint64(payload[off : off+8])}
+		off += 8
+		numSamples := binary.LittleEndian.Uint32(payload[off : off+4])
+		off += 4
+		for j := uint32(0); j < numSamples; j++ {
+			if off+8 > end {
+				return DevNotePush{}, fmt.Errorf("ads: notification truncated in sample header")
+			}
+			s := DevNoteSample{Handle: binary.LittleEndian.Uint32(payload[off : off+4])}
+			off += 4
+			size := binary.LittleEndian.Uint32(payload[off : off+4])
+			off += 4
+			if uint32(end-off) < size {
+				return DevNotePush{}, fmt.Errorf("ads: notification truncated in sample data")
+			}
+			s.Data = append(make([]byte, 0, size), payload[off:off+int(size)]...)
+			off += int(size)
+			st.Samples = append(st.Samples, s)
+		}
+		push.Stamps = append(push.Stamps, st)
 	}
-	return n, nil
+	if off != end {
+		return DevNotePush{}, fmt.Errorf(
+			"ads: notification has %d trailing byte(s) after %d stamp(s)", end-off, numStamps)
+	}
+	return push, nil
 }

@@ -72,7 +72,9 @@ func (r *Router) resolveTarget(netId ads.NetId) ads.NetId {
 //
 // Frames addressed to client ports are not delivered to them: the requester
 // gets a port-not-registered error like for unknown ports (client ports
-// never serve requests; DEVICENOTE pushes come in phase 2).
+// never serve requests). Device notification pushes (0x08) never reach
+// dispatch: handleFrame classifies them by cmdId first and delivers them
+// with deliverPush.
 func (r *Router) dispatchLocal(src *amsConn, hdr ads.Header, payload []byte) {
 	r.mu.Lock()
 	p := r.portOf(hdr.TargetPort)
@@ -97,6 +99,10 @@ func (r *Router) dispatchLocal(src *amsConn, hdr ads.Header, payload []byte) {
 // dispatchLocalInProcess calls the port's Go handler synchronously and
 // writes the response back to the requesting conn.
 func (r *Router) dispatchLocalInProcess(src *amsConn, hdr ads.Header, payload []byte, p *portEntry) {
+	// Same push contract as the forwarded paths: an ADD (0x06) records the
+	// client's claimed port so deliverPush can restore it on pushes the
+	// handler's server sends back over its own conn.
+	r.recordPushPort(src, hdr)
 	srcAddr := ads.Addr{NetId: hdr.SourceNetId, Port: hdr.SourcePort}
 	_, respPayload, err := p.handler.HandleFrame(srcAddr, hdr, payload)
 
@@ -131,11 +137,33 @@ func (r *Router) dispatchLocalForwarded(src *amsConn, hdr ads.Header, payload []
 	fwd.Length = uint32(len(payload))
 	key := pendingKey{port: src.port, invokeId: hdr.InvokeId}
 	r.addPending(key, &pendingReq{conn: src, clientPort: hdr.SourcePort, deadline: r.pendingTimeout()})
+	r.recordPushPort(src, hdr)
 
 	if err := writeFrame(p.conn, fwd, payload); err != nil {
 		r.dropPendingKey(key)
 		r.sendError(src, hdr, ads.ErrTcpSend)
 	}
+}
+
+// recordPushPort remembers the port a client conn claimed when it
+// forwarded an ADD (0x06), so deliverPush can restore the claimed port on
+// the pushes coming back: the server addresses a push to the request's
+// source addr, which dispatchLocalForwarded/dispatchRemote stamped with
+// the conn's router-internal port (fwd.SourcePort = src.port). The C++
+// client's dispatcher is keyed on {targetPort, sourceAms} using the port
+// the client opened (standalone/AmsConnection.cpp:356-357), so the push
+// must go back out with that port, not the internal one.
+//
+// Last ADD wins per conn: AdsLib uses one port per connection, so the slot
+// never has to distinguish concurrent ADDs from one conn (documented
+// limitation). The caller must not hold r.mu.
+func (r *Router) recordPushPort(src *amsConn, hdr ads.Header) {
+	if hdr.CmdId != ads.CmdAddDevNote {
+		return
+	}
+	r.mu.Lock()
+	src.claimedPort = hdr.SourcePort
+	r.mu.Unlock()
 }
 
 // dispatchRemote forwards a request addressed to a remote NetId.
@@ -156,6 +184,7 @@ func (r *Router) dispatchRemote(src *amsConn, hdr ads.Header, payload []byte, ta
 	// back to the local client conn.
 	r.addPending(pendingKey{port: src.port, invokeId: hdr.InvokeId},
 		&pendingReq{conn: src, clientPort: hdr.SourcePort, deadline: r.pendingTimeout()})
+	r.recordPushPort(src, hdr)
 
 	// Stamp Source with the local addr of the requesting port and Length
 	// with the payload size (EncodeFrame does not rewrite it).
@@ -194,6 +223,60 @@ func (r *Router) deliverResponse(hdr ads.Header, payload []byte) {
 	out := hdr
 	out.TargetPort = pr.clientPort
 	writeFrame(pr.conn, out, payload)
+}
+
+// deliverPush routes a device notification push (CmdDevNote, 0x08) from a
+// server conn to the client conn the notification belongs to. The server
+// addressed the push to the client's router-internal port — the ADD
+// request's source port, stamped by dispatchLocalForwarded /
+// dispatchRemote — with the router's NetId as target. The router restores
+// the client's claimed port (recorded on the conn by recordPushPort) so
+// the client's dispatcher, keyed on {targetPort, sourceAms} with the port
+// the client opened, finds the notification's ring
+// (standalone/AmsConnection.cpp:356-357).
+//
+// Pushes are never matched against the pending table: they answer no
+// outstanding request, and the C++ client classifies 0x08 by cmdId before
+// any response handling (standalone/AmsConnection.cpp:426-429). An
+// unknown or non-client target port drops the push silently — there is no
+// requester to answer.
+func (r *Router) deliverPush(src *amsConn, hdr ads.Header, payload []byte) {
+	r.mu.Lock()
+	// Source validation (H4): only server or route connections may push.
+	// A route conn is not bound in the port table (src.port == 0). A
+	// server conn owns a registered kindServer port — its src.port is
+	// still the pool port serveConn bound as kindClient, so the port
+	// table, not src.port, is what identifies it. A local client conn
+	// owns only a pool port and is rejected: it cannot push notifications.
+	if src.port != 0 && !r.ownsServerPort(src) {
+		r.mu.Unlock()
+		return // Drop: local clients cannot push
+	}
+	// The push must be addressed to this router's NetId: only this router
+	// can deliver it to a local client port. A push addressed elsewhere is
+	// malformed (or a cross-router push this router has no delivery path
+	// for) and is dropped (H4 note).
+	if hdr.TargetNetId != r.netId {
+		r.mu.Unlock()
+		return
+	}
+
+	p := r.portOf(hdr.TargetPort)
+	var conn *amsConn
+	var claimed uint16
+	if p != nil && p.kind == kindClient {
+		conn = p.conn
+		claimed = conn.claimedPort
+	}
+	r.mu.Unlock()
+	if conn == nil {
+		return
+	}
+	out := hdr
+	if claimed != 0 {
+		out.TargetPort = claimed
+	}
+	writeFrame(conn, out, payload)
 }
 
 // sendError writes an error response (no payload) back to the requesting

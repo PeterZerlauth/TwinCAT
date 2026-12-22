@@ -50,6 +50,23 @@ func (r *Router) portOf(port uint16) *portEntry {
 	return r.ports[port]
 }
 
+// ownsServerPort reports whether conn owns a registered server port (bound
+// via CmdRegisterPort with a real port). deliverPush (H4) uses it to
+// permit pushes from server connections: a server conn's amsConn.port is
+// still the router-allocated pool port serveConn bound as kindClient —
+// bindPort does not overwrite conn.port — so the kindServer entry in the
+// port table, not conn.port, is what identifies a server conn. Route conns
+// are never bound (conn.port == 0) and are handled separately. The caller
+// must hold r.mu.
+func (r *Router) ownsServerPort(conn *amsConn) bool {
+	for _, p := range r.ports {
+		if p.conn == conn && p.kind == kindServer {
+			return true
+		}
+	}
+	return false
+}
+
 // bindPort registers port on conn. For kindServer the port must be free and
 // outside the client pool (30000..30127) — server ports are config-declared
 // conventions (851 PLC, 300 IO, …). The caller must hold r.mu.

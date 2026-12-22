@@ -59,8 +59,8 @@ func (r *Router) releasePort(port uint16)
 func (r *Router) registerPort(port uint16, h FrameHandler) error
 ```
 `AmsPort.cpp` semantics: a port owns a timeout + notification list; in our
-first version the port is just a (conn, handler) pair — notifications come in
-phase 2.
+first version the port is just a (conn, handler) pair — device-notification
+pushes are forwarded in phase 2 (R9).
 
 ## R3. `route.go` — routes to remote routers
 
@@ -86,7 +86,8 @@ func (r *Router) DelRoute(netId ads.NetId) error  // refs--; last user closes co
 - `ads.DecodeFrame` from the remote conn;
 - response frames (StateFlags=Response) → match by `InvokeId` + target port →
   deliver to the local client conn that sent the original request;
-- DEVICENOTE pushes (phase 2) → deliver to local port.
+- DEVICENOTE pushes (cmdId 0x08, phase 2) → deliver to the local client port
+  (R9), classified before the response check.
 
 ## R4. `listener.go` — inbound connections
 
@@ -268,6 +269,38 @@ Migration:
 
 ---
 
+## R9. Device notification push forwarding (phase 2 — implemented 2026-12-22)
+
+A server pushes device-notification values (CmdDevNote 0x08) addressed to the
+client that registered them (`server/roadmap.md` S8 has the full wire
+contract). The router must return each push to the right client conn and
+restore the client's claimed pool port. Grounded in the client side —
+`AmsConnection::ReceiveNotification` and `NotificationDispatcher::Run`.
+
+- **Classification before state flags**: `handleFrame` classifies cmdId 0x08
+  as a push *before* the `StateFlagResponse` check — a push is a
+  server-initiated frame, never a response, so it must not be matched against
+  the pending-response table (the C++ client does the same cmdId-first split,
+  AmsConnection.cpp:426-429). Pushes go to `deliverPush`.
+- **Claimed port**: each client conn records the pool port it claimed
+  (`amsConn.claimedPort`), stamped by `recordPushPort` on all three dispatch
+  paths (`dispatchLocalForwarded`, `dispatchRemote`, and
+  `dispatchLocalInProcess` — the last added for uniformity). A push's
+  TargetPort is the *router-internal* port of the client conn (the ADD
+  request's source addr); `deliverPush` restores it to the claimed pool port
+  so the client's dispatcher — keyed by `{TargetPort, SourceNetId+SourcePort}`
+  (AmsConnection.cpp:356-357) — finds its ring.
+- **Drop semantics**: `deliverPush` silently drops a push whose target port is
+  unknown or belongs to a server port (not a client). A client conn with no
+  claimed port gets the internal port unchanged (defensive).
+- Tests: `router/dispatch_test.go` — `TestDeliverPushRestoresClientPort`
+  (ADD → push flow, port restoration, a StateFlagResponse push still
+  delivered as a push, the pending ADD entry survives pushes) and
+  `TestDeliverPushDropsNonClientTarget` (unknown port and server port
+  dropped; unclaimed client conn keeps the internal port).
+
+---
+
 ## Concurrency model
 | Thing | Goroutines |
 |-------|-----------|
@@ -287,8 +320,22 @@ mutex (or rely on single writer per conn).
 
 ## Hardening & Stability (Post-Implementation)
 
-The following item was identified during review and has been addressed:
+The following items were identified during review:
 
 - [x] **H3: Pending Table Reaper** (Priority: Low)
   - Lost responses in long-lived connections leak memory in `r.pending`.
   - Implemented a background ticker in `router.go` to prune expired pending requests every 10s.
+
+- [x] **H4: Notification Injection Guard** (Priority: Medium)
+  - deliverPush (R9) currently accepts 0x08 frames from any connection.
+  - An attacker could inject fake notifications by guessing a client's port and handle.
+  - Implemented: `deliverPush` now validates the source conn role and the target
+    NetId. Only server conns (own a registered `kindServer` port — see
+    `Router.ownsServerPort`; a server conn's `amsConn.port` is still its
+    pool port, so the port table is the identity) and route conns (`port == 0`)
+    may push; local client conns are dropped. Pushes addressed to a NetId other
+    than this router's are also dropped. Tests: `TestDeliverPushRejectsClientSource`,
+    `TestDeliverPushRejectsForeignNetId`.
+  - Note: the initial guard keyed on `src.port`'s kind, which wrongly dropped
+    every server push (a server conn's `conn.port` is its pool port); fixed by
+    checking `ownsServerPort`. Caught by the C++ integration harness.

@@ -17,18 +17,21 @@ import (
 // payload's Result code, the AoEResponseHeader pattern the C++ client
 // parses. The error return is always nil in v1 and exists for interface
 // symmetry (an in-process router would lift it into the header's
-// ErrorCode). src is the request's source address; nothing in v1 needs it.
+// ErrorCode). src is the request's source address: the device-notification
+// ADD (0x06) uses it as the push destination (the router restores the
+// client's claimed port when it delivers the push back).
 func (s *Server) HandleFrame(src ads.Addr, hdr ads.Header, payload []byte) (ads.Header, []byte, error) {
-	_ = src
-	respPayload := s.dispatch(hdr.CmdId, payload)
+	respPayload := s.dispatch(src, hdr.CmdId, payload)
 	return responseHeader(hdr, respPayload), respPayload, nil
 }
 
-// dispatch routes one request by cmdId. Commands the server does not
-// implement (device notifications 0x06–0x08, anything unknown) answer
+// dispatch routes one request by cmdId. Device notifications are served
+// here: ADD (0x06) registers a watch and DEL (0x07) cancels it; the push
+// (0x08) is server-initiated and never arrives inbound. Commands the server
+// does not implement (anything unknown, including an inbound 0x08) answer
 // ErrServiceNotSupported — a 4-byte {Result} payload, well-formed for the
 // client's AoEResponseHeader parse.
-func (s *Server) dispatch(cmdId uint16, payload []byte) []byte {
+func (s *Server) dispatch(src ads.Addr, cmdId uint16, payload []byte) []byte {
 	switch cmdId {
 	case ads.CmdReadDeviceInfo:
 		return s.deviceInfoPayload()
@@ -42,6 +45,10 @@ func (s *Server) dispatch(cmdId uint16, payload []byte) []byte {
 		return s.handleWriteControl(payload)
 	case ads.CmdReadWrite:
 		return s.handleReadWrite(payload)
+	case ads.CmdAddDevNote:
+		return s.handleAddDevNote(src, payload)
+	case ads.CmdDelDevNote:
+		return s.handleDelDevNote(payload)
 	default:
 		return resultPayload(uint32(ads.ErrServiceNotSupported.Code))
 	}
@@ -178,6 +185,10 @@ func (s *Server) handleWrite(payload []byte) []byte {
 
 // write applies one write index group. Handles are stable in v1 (no
 // removal), so resolving a handle to its name and writing is race-free.
+// A successful value write triggers the ONCHA notifications watching the
+// symbol (notification.go notifyChanged) — the write lands before the
+// trigger runs, so a push racing a later write still carries this write's
+// value.
 func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 	switch iGroup {
 	case ads.IGrpSymValByHnd:
@@ -185,7 +196,14 @@ func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 		if err != nil {
 			return err
 		}
-		return s.table.Set(sym.Name, data)
+		// SetWithOld captures the pre-write value atomically; the
+		// ONCHA baseline is each notification's last pushed value
+		// (notifyChanged), so the old copy is only bookkeeping here.
+		if _, err := s.table.SetWithOld(sym.Name, data); err != nil {
+			return err
+		}
+		s.notifyChanged(sym.Name, data)
+		return nil
 	case ads.IGrpSymReleaseHnd:
 		// AdsLib puts the handle in the write data with offset 0
 		// (AdsDevice.cpp:48); the roadmap's offset convention is
@@ -288,11 +306,14 @@ func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
 			return nil, err
 		}
 		// Write-then-read under one table lock; the post-write value
-		// is what comes back (SymbolTable.ReadWrite).
+		// is what comes back (SymbolTable.ReadWrite). A successful
+		// value write also triggers the ONCHA notifications watching
+		// the symbol, exactly as the CMD_WRITE path does.
 		out, err := s.table.ReadWrite(sym.Name, req.WriteData)
 		if err != nil {
 			return nil, err
 		}
+		s.notifyChanged(sym.Name, out)
 		return clampRead(out, req.ReadSize), nil
 	default:
 		return nil, symError(ads.ErrInvalidGroup.Code,

@@ -14,6 +14,14 @@ type amsConn struct {
 	net.Conn
 	writeMu sync.Mutex
 	port    uint16 // router-allocated internal port
+
+	// claimedPort is the port the client claimed on the ADD (0x06) it
+	// last forwarded (hdr.SourcePort of that request), used to restore
+	// the client's port on device notification pushes (deliverPush).
+	// Guarded by r.mu. AdsLib uses one port per connection, so one slot
+	// per conn suffices; a conn claiming several ports keeps the last
+	// (documented limitation).
+	claimedPort uint16
 }
 
 // writeFrame serializes one frame and writes it to the connection.
@@ -74,10 +82,19 @@ func (r *Router) cleanupConn(ac *amsConn) {
 
 // handleFrame applies the unified frame logic to one decoded frame:
 //
+//   - Device notification pushes (CmdDevNote 0x08) are classified by cmdId
+//     first and delivered to their client conn (deliverPush): a push is
+//     server-initiated, never matches the pending table, and the C++
+//     client's Recv does the same cmdId-first classification
+//     (standalone/AmsConnection.cpp:426-429);
 //   - Response frames are matched against the pending-request table and
 //     delivered to the local client conn that sent the original request;
 //   - Request frames are dispatched (local port, error, or remote route).
 func (r *Router) handleFrame(src *amsConn, hdr ads.Header, payload []byte) {
+	if hdr.CmdId == ads.CmdDevNote {
+		r.deliverPush(src, hdr, payload)
+		return
+	}
 	if hdr.StateFlags == ads.StateFlagResponse {
 		r.deliverResponse(hdr, payload)
 		return

@@ -188,15 +188,26 @@ func TestHandleFrameWriteControl(t *testing.T) {
 
 func TestHandleFrameUnknownCmd(t *testing.T) {
 	s := testServer(t)
-	// Device notifications (0x06–0x08) are phase 2; everything unknown
-	// answers ErrServiceNotSupported in a 4-byte {Result} payload.
-	for _, cmdId := range []uint16{ads.CmdAddDevNote, ads.CmdDelDevNote, ads.CmdDevNote, 0x7F} {
-		_, payload := call(t, s, cmdId, nil)
+	// ADD (0x06) and DEL (0x07) are served (notification.go): an empty
+	// payload fails their length checks with ErrDeviceInvalidParam in a
+	// 4-byte {Result} payload. An inbound push (0x08 — the server never
+	// receives one; pushes are server-initiated) and anything else unknown
+	// answer ErrServiceNotSupported, also 4 bytes.
+	for _, tc := range []struct {
+		cmdId uint16
+		want  uint32
+	}{
+		{ads.CmdAddDevNote, ads.ErrDeviceInvalidParam.Code},
+		{ads.CmdDelDevNote, ads.ErrDeviceInvalidParam.Code},
+		{ads.CmdDevNote, ads.ErrServiceNotSupported.Code},
+		{0x7F, ads.ErrServiceNotSupported.Code},
+	} {
+		_, payload := call(t, s, tc.cmdId, nil)
 		if len(payload) != 4 {
-			t.Fatalf("cmd 0x%04X: payload = %d bytes, want 4", cmdId, len(payload))
+			t.Fatalf("cmd 0x%04X: payload = %d bytes, want 4", tc.cmdId, len(payload))
 		}
-		if got := u32At(payload, 0); got != ads.ErrServiceNotSupported.Code {
-			t.Errorf("cmd 0x%04X: result = 0x%X, want ErrServiceNotSupported", cmdId, got)
+		if got := u32At(payload, 0); got != tc.want {
+			t.Errorf("cmd 0x%04X: result = 0x%X, want 0x%X", tc.cmdId, got, tc.want)
 		}
 	}
 }

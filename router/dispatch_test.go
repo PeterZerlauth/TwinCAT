@@ -1,6 +1,7 @@
 package router
 
 import (
+	"bytes"
 	"net"
 	"testing"
 	"time"
@@ -304,6 +305,173 @@ func TestDeliverResponseRestoresClientPort(t *testing.T) {
 	}
 }
 
+// TestDeliverPushRestoresClientPort is the regression test for push
+// forwarding: a server's CmdDevNote push (0x08), addressed to the
+// client's router-internal port, must be re-addressed to the port the
+// client claimed on its ADD (0x06) before delivery. It also pins two
+// ordering contracts:
+//
+//   - 0x08 is classified by cmdId before the response check (a push with
+//     StateFlagResponse set is still delivered as a push; misrouted to
+//     deliverResponse it would be dropped as an unmatched response), and
+//   - pushes never consume pending-table entries: the ADD's response still
+//     arrives after the pushes.
+func TestDeliverPushRestoresClientPort(t *testing.T) {
+	r := newTestRouter()
+
+	cliAc, cliPc := newPipeConn()
+	cliAc.port = 30001 // internal port, as serveConn would allocate
+	r.mu.Lock()
+	_ = r.bindPort(30001, kindClient, cliAc, nil)
+	r.mu.Unlock()
+
+	srvAc, srvPc := newPipeConn()
+	r.mu.Lock()
+	_ = r.bindPort(851, kindServer, srvAc, nil)
+	r.mu.Unlock()
+
+	// The client claims port 30000 and sends ADD (0x06) to server port 851.
+	addPay := ads.AddDevNoteRequest{
+		IGroup:    ads.IGrpSymValByHnd,
+		IOffset:   1,
+		CbSample:  4,
+		TransMode: ads.TransServerOnCha,
+	}.Encode()
+	r.handleFrame(cliAc, requestHeader(ads.CmdAddDevNote, 5, testNetId, 851, 30000, addPay), addPay)
+
+	// The server conn sees the ADD stamped with the router-internal port.
+	fhdr, fpay := srvPc.nextFrame(t)
+	if fhdr.CmdId != ads.CmdAddDevNote || fhdr.SourcePort != 30001 {
+		t.Fatalf("forwarded ADD = %+v, want cmdId 0x06 from internal port 30001", fhdr)
+	}
+	if !bytes.Equal(fpay, addPay) {
+		t.Fatalf("forwarded ADD payload = %x, want %x", fpay, addPay)
+	}
+
+	// The server pushes a notification addressed to the internal port (the
+	// ADD's source port) with the router's NetId as target.
+	pushPay := ads.EncodeDevNotePush([]ads.DevNoteStamp{{
+		Timestamp: 116444736000000000 + 1,
+		Samples:   []ads.DevNoteSample{{Handle: 42, Data: []byte{1, 2, 3, 4}}},
+	}})
+	push := ads.Header{
+		TargetNetId: testNetId,
+		TargetPort:  30001,
+		SourceNetId: testNetId,
+		SourcePort:  851,
+		CmdId:       ads.CmdDevNote,
+		StateFlags:  ads.StateFlagRequest,
+		InvokeId:    9,
+		Length:      uint32(len(pushPay)),
+	}
+	r.handleFrame(srvAc, push, pushPay)
+
+	// The client receives the push re-addressed to its claimed port.
+	hdr, payload := cliPc.nextFrame(t)
+	if hdr.TargetPort != 30000 {
+		t.Fatalf("delivered TargetPort = %d, want client-claimed 30000", hdr.TargetPort)
+	}
+	if hdr.CmdId != ads.CmdDevNote || hdr.SourcePort != 851 || hdr.InvokeId != 9 {
+		t.Fatalf("delivered push header = %+v", hdr)
+	}
+	if !bytes.Equal(payload, pushPay) {
+		t.Fatalf("delivered payload = %x, want %x", payload, pushPay)
+	}
+
+	// A push carrying StateFlagResponse is still classified as a push by
+	// cmdId first — deliverResponse would drop it as an unmatched response.
+	respFlagged := push
+	respFlagged.StateFlags = ads.StateFlagResponse
+	r.handleFrame(srvAc, respFlagged, pushPay)
+	hdr, payload = cliPc.nextFrame(t)
+	if hdr.CmdId != ads.CmdDevNote || hdr.TargetPort != 30000 {
+		t.Fatalf("response-flagged push = %+v, want delivered as push to port 30000", hdr)
+	}
+	if !bytes.Equal(payload, pushPay) {
+		t.Fatalf("response-flagged push payload = %x, want %x", payload, pushPay)
+	}
+
+	// The pushes consumed no pending entry: the ADD's response still
+	// arrives, re-addressed to the claimed port like any reply.
+	resp := ads.Header{
+		TargetNetId: testNetId,
+		TargetPort:  30001,
+		SourceNetId: testNetId,
+		SourcePort:  851,
+		CmdId:       ads.CmdAddDevNote,
+		StateFlags:  ads.StateFlagResponse,
+		InvokeId:    5,
+		Length:      8,
+	}
+	r.handleFrame(srvAc, resp, []byte{0, 0, 0, 0, 1, 0, 0, 0})
+	hdr, _ = cliPc.nextFrame(t)
+	if hdr.CmdId != ads.CmdAddDevNote || hdr.TargetPort != 30000 || hdr.InvokeId != 5 {
+		t.Fatalf("ADD response after pushes = %+v, want 0x06 to port 30000, invoke 5", hdr)
+	}
+}
+
+// TestDeliverPushDropsNonClientTarget checks that a push addressed to an
+// unknown port or to a server port is dropped silently — only client conns
+// receive pushes, and there is no requester to answer for unknown ports.
+// A push to a client conn that never claimed a port (no ADD forwarded) is
+// delivered with its internal port unchanged: defensive, not a drop.
+func TestDeliverPushDropsNonClientTarget(t *testing.T) {
+	r := newTestRouter()
+
+	cliAc, cliPc := newPipeConn()
+	cliAc.port = 30001
+	r.mu.Lock()
+	_ = r.bindPort(30001, kindClient, cliAc, nil)
+	r.mu.Unlock()
+
+	srvAc, srvPc := newPipeConn()
+	r.mu.Lock()
+	_ = r.bindPort(851, kindServer, srvAc, nil)
+	r.mu.Unlock()
+
+	pushPay := ads.EncodeDevNotePush([]ads.DevNoteStamp{{
+		Timestamp: 1,
+		Samples:   []ads.DevNoteSample{{Handle: 42, Data: []byte{1}}},
+	}})
+	mkPush := func(targetPort uint16) ads.Header {
+		return ads.Header{
+			TargetNetId: testNetId,
+			TargetPort:  targetPort,
+			SourceNetId: testNetId,
+			SourcePort:  851,
+			CmdId:       ads.CmdDevNote,
+			StateFlags:  ads.StateFlagRequest,
+			InvokeId:    9,
+			Length:      uint32(len(pushPay)),
+		}
+	}
+
+	// Unknown target port: dropped, nothing written anywhere.
+	r.handleFrame(srvAc, mkPush(30099), pushPay)
+	// Target is a server port: also dropped.
+	r.handleFrame(srvAc, mkPush(851), pushPay)
+
+	cliPc.mu.Lock()
+	cliN := len(cliPc.writes)
+	cliPc.mu.Unlock()
+	srvPc.mu.Lock()
+	srvN := len(srvPc.writes)
+	srvPc.mu.Unlock()
+	if cliN != 0 || srvN != 0 {
+		t.Fatalf("drops wrote frames: client %d, server %d, want 0/0", cliN, srvN)
+	}
+
+	// Client conn that never claimed a port: push delivered unchanged.
+	r.handleFrame(srvAc, mkPush(30001), pushPay)
+	hdr, payload := cliPc.nextFrame(t)
+	if hdr.TargetPort != 30001 || hdr.CmdId != ads.CmdDevNote {
+		t.Fatalf("unclaimed-client push = %+v, want internal port 30001 unchanged", hdr)
+	}
+	if !bytes.Equal(payload, pushPay) {
+		t.Fatalf("unclaimed-client payload = %x, want %x", payload, pushPay)
+	}
+}
+
 // TestDelRouteRefcount checks the C++ mapping refcount semantics: routes
 // are reused, and only the last DelRoute closes the connection.
 func TestDelRouteRefcount(t *testing.T) {
@@ -434,5 +602,96 @@ func TestReapPending(t *testing.T) {
 	}
 	if _, ok := r.pending[keyFresh]; !ok {
 		t.Error("fresh pending entry was incorrectly reaped")
+	}
+}
+
+// TestDeliverPushRejectsClientSource verifies that a push (0x08) originating
+// from a local client connection is dropped (H4: Notification Injection Guard).
+func TestDeliverPushRejectsClientSource(t *testing.T) {
+	r := newTestRouter()
+
+	// Attacker client connection
+	cliAc, _ := newPipeConn()
+	cliAc.port = 30001
+	r.mu.Lock()
+	_ = r.bindPort(30001, kindClient, cliAc, nil)
+	r.mu.Unlock()
+
+	// Victim client connection
+	victimAc, victimPc := newPipeConn()
+	victimAc.port = 30002
+	r.mu.Lock()
+	_ = r.bindPort(30002, kindClient, victimAc, nil)
+	victimAc.claimedPort = 30002
+	r.mu.Unlock()
+
+	pushPay := []byte{0x01, 0x02, 0x03, 0x04}
+	hdr := ads.Header{
+		CmdId:      ads.CmdDevNote,
+		TargetPort: 30002,
+	}
+
+	// Attacker tries to push to victim
+	r.handleFrame(cliAc, hdr, pushPay)
+
+	// Victim should have received nothing
+	victimPc.mu.Lock()
+	n := len(victimPc.writes)
+	victimPc.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("victim received %d frames from client source, want 0", n)
+	}
+}
+
+// TestDeliverPushRejectsForeignNetId verifies that a push (0x08) addressed to
+// a NetId other than this router's is dropped, even when it originates from a
+// valid server conn (H4 note: TargetNetId validation).
+func TestDeliverPushRejectsForeignNetId(t *testing.T) {
+	r := newTestRouter()
+
+	// Victim client connection.
+	victimAc, victimPc := newPipeConn()
+	victimAc.port = 30002
+	r.mu.Lock()
+	_ = r.bindPort(30002, kindClient, victimAc, nil)
+	victimAc.claimedPort = 30002
+	r.mu.Unlock()
+
+	// Valid server source: owns a kindServer port, so the source-role check
+	// passes and only the TargetNetId check can drop the push.
+	srvAc, _ := newPipeConn()
+	r.mu.Lock()
+	_ = r.bindPort(851, kindServer, srvAc, nil)
+	r.mu.Unlock()
+
+	pushPay := ads.EncodeDevNotePush([]ads.DevNoteStamp{{
+		Timestamp: 1,
+		Samples:   []ads.DevNoteSample{{Handle: 42, Data: []byte{1}}},
+	}})
+	hdr := ads.Header{
+		TargetNetId: ads.NetId{10, 0, 0, 0, 1, 1}, // not this router's NetId
+		TargetPort:  30002,
+		SourceNetId: testNetId,
+		SourcePort:  851,
+		CmdId:       ads.CmdDevNote,
+		StateFlags:  ads.StateFlagRequest,
+		InvokeId:    9,
+		Length:      uint32(len(pushPay)),
+	}
+	r.handleFrame(srvAc, hdr, pushPay)
+
+	victimPc.mu.Lock()
+	n := len(victimPc.writes)
+	victimPc.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("victim received %d frames with foreign TargetNetId, want 0", n)
+	}
+
+	// Sanity: the same push with this router's NetId is delivered.
+	hdr.TargetNetId = testNetId
+	r.handleFrame(srvAc, hdr, pushPay)
+	gotHdr, _ := victimPc.nextFrame(t)
+	if gotHdr.CmdId != ads.CmdDevNote || gotHdr.TargetPort != 30002 {
+		t.Fatalf("delivered push = %+v, want 0x08 to port 30002", gotHdr)
 	}
 }

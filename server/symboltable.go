@@ -133,26 +133,43 @@ func (t *SymbolTable) Release(h uint32) error {
 	return nil
 }
 
-// Set writes value to the named symbol, respecting READONLY (writes to a
-// read-only symbol return *ads.Error(ErrAccessDenied)). The length must
-// match the symbol's value size exactly — partial writes are not a v1
-// concept. Unknown symbols return *ads.Error(ErrSymbolNotFound).
+// Set writes value to the named symbol, discarding the pre-write value.
+// It is a thin wrapper over SetWithOld so the READONLY and size rules live
+// in exactly one place (S-H4): a write to a read-only symbol returns
+// *ads.Error(ErrAccessDenied), a length mismatch *ads.Error(ErrDeviceInvalidParam),
+// and an unknown symbol *ads.Error(ErrSymbolNotFound). Partial writes are
+// not a v1 concept — the length must match the symbol's value size exactly.
 func (t *SymbolTable) Set(name string, value []byte) error {
+	_, err := t.SetWithOld(name, value)
+	return err
+}
+
+// SetWithOld writes value to the named symbol and returns the symbol's
+// pre-write value, both under one lock hold — the atomic old/new capture
+// the ONCHA notification trigger needs (a write that does not change the
+// value does not notify). The post-write value is value itself: Set
+// validates the length, so the written bytes are exactly the stored bytes.
+// This is the canonical write path: READONLY returns
+// *ads.Error(ErrAccessDenied), a length mismatch
+// *ads.Error(ErrDeviceInvalidParam), an unknown symbol
+// *ads.Error(ErrSymbolNotFound); Set delegates here (S-H4).
+func (t *SymbolTable) SetWithOld(name string, value []byte) ([]byte, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s, ok := t.symbols[name]
 	if !ok {
-		return symError(ads.ErrSymbolNotFound.Code, "set symbol "+strconv.Quote(name))
+		return nil, symError(ads.ErrSymbolNotFound.Code, "set symbol "+strconv.Quote(name))
 	}
 	if !s.Writable {
-		return symError(ads.ErrAccessDenied.Code, "set read-only symbol "+strconv.Quote(name))
+		return nil, symError(ads.ErrAccessDenied.Code, "set read-only symbol "+strconv.Quote(name))
 	}
 	if len(value) != len(s.Value) {
-		return symError(ads.ErrDeviceInvalidParam.Code,
+		return nil, symError(ads.ErrDeviceInvalidParam.Code,
 			fmt.Sprintf("set symbol %s: needs %d bytes, got %d", strconv.Quote(name), len(s.Value), len(value)))
 	}
+	old := append(make([]byte, 0, len(s.Value)), s.Value...)
 	copy(s.Value, value)
-	return nil
+	return old, nil
 }
 
 // ReadWrite atomically applies value to the named symbol and returns the
@@ -161,7 +178,7 @@ func (t *SymbolTable) Set(name string, value []byte) error {
 // write-then-read ordering follows Beckhoff's description of the service;
 // the vendored C++ reference does not implement 0x09, so re-confirm it
 // when a 0x09 interop test exists. READONLY and size rules apply as in
-// Set.
+// SetWithOld.
 func (t *SymbolTable) ReadWrite(name string, value []byte) ([]byte, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
