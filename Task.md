@@ -1,5 +1,24 @@
 # Task.md
 
+**Watcher execution rules:**
+
+1. **Synchronize repository first:** Before doing anything else, run `git pull` to fetch and integrate the latest changes from the remote repository. Do not start working with an outdated local state.
+
+2. **Check user commands:** After pulling, read `commands.md` and check for new jobs or instructions added by the user. Treat these as additional work items and prioritize them over the regular backlog in `Task.md`.
+
+3. **Check the backlog:** Read `Task.md` and select the topmost unchecked checkbox under `Open`, unless a higher-priority job exists in `commands.md`.
+
+4. **Execute:** Implement the selected task, run the relevant tests and verify the result.
+
+5. **Commit and push:** Commit the completed changes and push them to the remote repository.
+
+6. **Update task status:** Only after successful implementation, testing, commit and push, mark the corresponding checkbox as completed (`[x]`) and add a short one-line result note.
+
+7. **Preserve user instructions:** Never delete, overwrite or silently ignore user-added entries in `commands.md`. Do not modify or remove pending commands unless explicitly instructed by the user.
+
+8. **Handle failures safely:** If pulling, testing, committing or pushing fails, stop and report the problem. Never mark a task as completed when any required step has failed.
+
+
 Task backlog for the OpenCode watcher (runs hourly, steers the TwinCAT session).
 Add work as unchecked checkboxes under **Open** — the watcher picks up the topmost
 one, implements it, tests it, commits and pushes, then checks it off with a one-line
