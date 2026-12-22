@@ -432,6 +432,30 @@ tests.
   read/write, read-only rejection, error codes), client scripted-fake
   (decode, cache, type/size/count rejections before wire traffic), e2e over
   real TCP (DINT + BOOL arrays, flattened element access, error paths).
+- Struct support (user priority order item 4, 2026-12-22).
+  **Done 2026-12-23:** a struct is one BIGTYPE symbol whose wire image is
+  the **packed** little-endian concatenation of its field encodings in
+  declaration order — no alignment padding. That is a server-defined
+  convention (like RPC 0xF00D and write-by-name 0xF004): a real TwinCAT
+  target may pad fields, but the symbol table carries no type definition, so
+  the Go server and client agree on the packed layout. The field layout is
+  declared in Go, not on the wire — `ads.StructField{Name, DataType, Size}`
+  (Name is for diagnostics/correspondence only; Size is the STRING/WSTRING
+  buffer, ignored for fixed types) — mirroring how the array element type is
+  explicit at the API level. Typed whole-struct IO: `ads.StructFieldSize` /
+  `EncodeStructValue` / `DecodeStructValue` (ads/struct.go, built on the
+  shared `RpcEncodeParam`/`RpcDecodeParam` codec, so fields may be any
+  fixed-size type or STRING/WSTRING; BIGTYPE/VOID/nested-composite fields are
+  rejected — future work), `SymbolTable.AddStructSymbol` +
+  `Server.AddStructSymbol` / `AddReadOnlyStructSymbol` (server/struct.go),
+  client `ReadStruct(name, fields)` / `WriteStruct(name, fields, values)`
+  (client/struct.go, BIGTYPE exact-size rule enforced client-side).
+  Single-member access stays available through flattened `name.field`
+  symbols. Tests: ads codec (packed-image layout, round-trips, truncated /
+  oversized / composite-field errors), server registration (image layout,
+  wire IO, read-only rejection, error codes), client scripted-fake (decode,
+  cache, type/size/count rejections before wire traffic), e2e over real TCP
+  (mixed + WSTRING structs, flattened member access, error paths).
 - **AdsTool integration point (user, 2026-12-22):** the vendored C++
   AdsTool (Beckhoff's official CLI client) joins the integration harness as
   an independent external client against the Go server/router (route
