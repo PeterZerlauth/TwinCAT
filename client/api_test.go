@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"net"
@@ -318,6 +319,9 @@ func TestOperationsRequireConnect(t *testing.T) {
 	if err := c.SetState(ads.StateRun, 0); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("SetState unconnected: err = %v, want ErrNotConnected", err)
 	}
+	if err := c.DownloadSymbols(nil); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("DownloadSymbols unconnected: err = %v, want ErrNotConnected", err)
+	}
 	if _, err := c.ReadDeviceInfo(); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("ReadDeviceInfo unconnected: err = %v, want ErrNotConnected", err)
 	}
@@ -512,6 +516,112 @@ func TestStateAPI(t *testing.T) {
 	})
 	if _, err := c3.GetState(); err == nil {
 		t.Fatal("GetState short payload should fail")
+	}
+}
+
+func TestSetStateWithData(t *testing.T) {
+	// The variadic data buffer rides along after the 8-byte write-control
+	// header {adsState, devState, dataLen} (AdsSyncWriteControlReqEx).
+	var got []byte
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdWriteControl {
+			got = append([]byte(nil), payload...)
+			return &fakeResp{payload: okResult4()}
+		}
+		return nil
+	})
+	data := []byte{1, 2, 3, 4, 5}
+	if err := c.SetState(ads.StateInit, 0, data...); err != nil {
+		t.Fatalf("SetState with data: %v", err)
+	}
+	if len(got) != 8+len(data) {
+		t.Fatalf("write-control payload = %v, want 8-byte header + %d data bytes", got, len(data))
+	}
+	if binary.LittleEndian.Uint16(got[0:2]) != ads.StateInit ||
+		binary.LittleEndian.Uint16(got[2:4]) != 0 ||
+		binary.LittleEndian.Uint32(got[4:8]) != uint32(len(data)) ||
+		!bytes.Equal(got[8:], data) {
+		t.Errorf("write-control payload = %v, want {StateInit, 0, %d} + data", got, len(data))
+	}
+
+	// Without data the wire shape stays the 8-byte header with dataLen=0.
+	got = nil
+	if err := c.SetState(ads.StateStop, 0); err != nil {
+		t.Fatalf("SetState without data: %v", err)
+	}
+	if len(got) != 8 || binary.LittleEndian.Uint32(got[4:8]) != 0 {
+		t.Errorf("no-data write-control payload = %v, want 8 bytes with dataLen 0", got)
+	}
+
+	// Error results propagate with data attached, too.
+	c2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdWriteControl {
+			return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
+		}
+		return nil
+	})
+	if err := c2.SetState(ads.StateStop, 0, 0xFF); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("SetState error = %v, want ErrDeviceError", err)
+	}
+}
+
+// --- timeout -----------------------------------------------------------------
+
+func TestTimeoutAPI(t *testing.T) {
+	// Timeout reports the deadline in effect; SetTimeout replaces it.
+	c := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdReadState {
+			return &fakeResp{payload: stateRespPayload(ads.StateRun, 0), delay: 50 * time.Millisecond}
+		}
+		return nil
+	})
+	if c.Timeout() != time.Second {
+		t.Errorf("Timeout = %s, want the fake's 1s", c.Timeout())
+	}
+	if err := c.SetTimeout(500 * time.Millisecond); err != nil {
+		t.Fatalf("SetTimeout: %v", err)
+	}
+	if c.Timeout() != 500*time.Millisecond {
+		t.Errorf("Timeout after SetTimeout = %s, want 500ms", c.Timeout())
+	}
+	// The new deadline governs subsequent requests: the 50ms-delayed
+	// response still arrives within it.
+	if _, err := c.GetState(); err != nil {
+		t.Fatalf("GetState within the new deadline: %v", err)
+	}
+
+	// Non-positive timeouts are rejected and leave the old value in place.
+	if err := c.SetTimeout(0); err == nil {
+		t.Error("SetTimeout(0) should fail")
+	}
+	if err := c.SetTimeout(-time.Second); err == nil {
+		t.Error("SetTimeout(-1s) should fail")
+	}
+	if c.Timeout() != 500*time.Millisecond {
+		t.Errorf("Timeout after rejected SetTimeout = %s, want 500ms", c.Timeout())
+	}
+
+	// A response slower than the shortened deadline fails with
+	// ErrSyncTimeout (the request keeps its own deadline once started).
+	c2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdReadState {
+			return &fakeResp{payload: stateRespPayload(ads.StateRun, 0), delay: 300 * time.Millisecond}
+		}
+		return nil
+	})
+	if err := c2.SetTimeout(20 * time.Millisecond); err != nil {
+		t.Fatalf("SetTimeout: %v", err)
+	}
+	if _, err := c2.GetState(); !errors.Is(err, ads.ErrSyncTimeout) {
+		t.Errorf("GetState past the deadline = %v, want ErrSyncTimeout", err)
+	}
+
+	// After Close the timeout is frozen: SetTimeout reports ErrClosed.
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := c.SetTimeout(time.Second); !errors.Is(err, ErrClosed) {
+		t.Errorf("SetTimeout after Close = %v, want ErrClosed", err)
 	}
 }
 
@@ -786,6 +896,78 @@ func TestSymbolInfoAndTypedIO(t *testing.T) {
 	})
 	if _, err := emptyInfo.SymbolInfo("MAIN.x"); err == nil {
 		t.Error("SymbolInfo with an empty blob should fail")
+	}
+}
+
+// --- symbol download ---------------------------------------------------------
+
+func TestDownloadSymbolsAPI(t *testing.T) {
+	entries := []ads.SymbolEntry{
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 1, Size: 4, DataType: ads.DTDInt, Name: "MAIN.a", Type: "DINT"},
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 2, Size: 1, DataType: ads.DTBool, Name: "MAIN.b", Type: "BOOL", Flags: ads.SymFlagReadOnly},
+	}
+	blob := ads.EncodeSymbolEntries(entries)
+
+	// The wire carries the encoded blob to IGrpSymDownload at offset 0,
+	// and a successful download clears the symbol caches (the next handle
+	// lookup goes back to the wire).
+	var hits int32
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdWrite:
+			group, offset, size, data := parseReadReq(t, payload)
+			if group != ads.IGrpSymDownload || offset != 0 ||
+				size != uint32(len(blob)) || !bytes.Equal(data, blob) {
+				t.Errorf("download request = group %#x offset %d size %d, data %v",
+					group, offset, size, data)
+			}
+			return &fakeResp{payload: okResult4()}
+		case ads.CmdRead:
+			group, _, _, _ := parseReadReq(t, payload)
+			if group == ads.IGrpSymHndByName {
+				atomic.AddInt32(&hits, 1)
+				return &fakeResp{payload: readDataPayload(u32LE(1))}
+			}
+		}
+		return nil
+	})
+	if _, err := c.GetHandle("MAIN.a"); err != nil {
+		t.Fatalf("GetHandle: %v", err)
+	}
+	if err := c.DownloadSymbols(entries); err != nil {
+		t.Fatalf("DownloadSymbols: %v", err)
+	}
+	if _, err := c.GetHandle("MAIN.a"); err != nil {
+		t.Fatalf("GetHandle after download: %v", err)
+	}
+	if atomic.LoadInt32(&hits) != 2 {
+		t.Errorf("handle lookups on the wire = %d, want 2 (download cleared the cache)", hits)
+	}
+
+	// An empty download sends an empty blob and still clears the caches.
+	empty := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdWrite {
+			group, _, size, data := parseReadReq(t, payload)
+			if group != ads.IGrpSymDownload || size != 0 || len(data) != 0 {
+				t.Errorf("empty download = group %#x size %d data %v", group, size, data)
+			}
+			return &fakeResp{payload: okResult4()}
+		}
+		return nil
+	})
+	if err := empty.DownloadSymbols(nil); err != nil {
+		t.Fatalf("DownloadSymbols(nil): %v", err)
+	}
+
+	// Error results propagate.
+	c2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
+		if hdr.CmdId == ads.CmdWrite {
+			return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
+		}
+		return nil
+	})
+	if err := c2.DownloadSymbols(entries); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("DownloadSymbols error = %v, want ErrDeviceError", err)
 	}
 }
 

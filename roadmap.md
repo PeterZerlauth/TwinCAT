@@ -81,6 +81,25 @@ Recorded from the user on 2026-12-22:
    **pending**: the file on disk was never re-saved (mtime unchanged), so
    only the verbally communicated item 1 is recorded. Pick up the rest as
    soon as they land.
+3. **Server handler override hooks.** The user wants the server's handler
+   functions to be overridable so applications can replace the default
+   index-group handling later; their sketch:
+
+       s.mu.RLock()
+       var err ads.ErrorCode
+       if s.OnRead != nil {
+           err = s.OnRead(indexGroup, indexOffset, data)
+       } else {
+           err = ads.DeviceInvalidOffset
+       }
+       s.mu.RUnlock()
+
+   — **pending** (Next steps item 3). Design notes: the actual dispatch is
+   `Server.read(iGroup, iOffset, size, tail)` / `Server.write(iGroup,
+   iOffset, data)` (server/handler.go), so the hooks must cover the size /
+   tail parameters and the `([]byte, error)` result; the sketch's
+   `ads.DeviceInvalidOffset` does not exist yet (closest is
+   `ads.ErrInvalidOffset`, 0x0703).
 
 ## Next steps (2026-12-22)
 
@@ -91,15 +110,22 @@ Mirrors the Open list in Task.md, topmost first:
    readSize, writeData)` (the Go counterpart of `AdsSyncReadWriteReqEx2`)
    and `ReadWriteByHandle(handle, readSize, writeData)` (atomic 0xF005
    write-then-read); unit + e2e tests green.
-2. **Client API parity remainder.** SetState optional data buffer (C++
-   `AdsSyncWriteControlReqEx` takes one; ours sends dataLen=0), client-side
-   symbol download against the server's 0xF00A (IGrpSymDownload), and
-   timeout get/set (C++ `AdsSyncGetTimeout`/`AdsSyncSetTimeout`).
-3. **Secure ADS (TLS).** `TlsConfig`/`TlsSocket` semantics are documented
+2. ~~**Client API parity remainder.**~~ **Done 2026-12-22** — SetState
+   takes a variadic write-control data buffer (`AdsSyncWriteControlReqEx`
+   counterpart), `DownloadSymbols` registers symbols client-side against
+   0xF00A (shared `ads.EncodeSymbolEntries` encoder, caches cleared on
+   success), and `Timeout`/`SetTimeout` get/set the per-request deadline
+   (client-side, like the C++ router's timeout table); unit + ads encoder
+   + e2e tests green.
+3. **Server handler override hooks (user suggestion, high priority).**
+   Make the server's read/write dispatch overridable (sketch in the User
+   suggestions section above) so applications can plug in custom
+   index-group handling later.
+4. **Secure ADS (TLS).** `TlsConfig`/`TlsSocket` semantics are documented
    in GO-PORT-ANALYSIS.md §10/§13 for later.
-4. **Phase 2 remainder.** More index groups (beyond 0xF003–0xF00C), file
+5. **Phase 2 remainder.** More index groups (beyond 0xF003–0xF00C), file
    access (AdsFile/SysServAccess equivalent).
-5. **Phase 3.** RPC method invocation (see Phase 3 below). The typed
+6. **Phase 3.** RPC method invocation (see Phase 3 below). The typed
    `AdsVariable<T>`-style helpers are **subsumed** by the redesigned
    target-bound `Read`/`Write` (done 2026-12-22) and no longer pending.
 

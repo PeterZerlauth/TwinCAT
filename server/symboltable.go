@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/binary"
 	"fmt"
 	"strconv"
 	"sync"
@@ -321,43 +320,22 @@ func (t *SymbolTable) blobLocked() []byte {
 	return blob
 }
 
-// entryHeaderSize is the AdsSymbolEntry header: 6 x u32 + 3 x u16
-// (standalone/AdsDef.h:462; mirrored by ads.parseSymbolEntry).
-const entryHeaderSize = 30
-
-// encodeSymbolEntry builds one symbol entry: the 30-byte header followed
-// by three NUL-terminated strings (name, type, comment); the declared u16
-// lengths exclude the NUL. IGroup/IOffset announce the value access path
+// encodeSymbolEntry builds one symbol entry for an upload/download blob
+// (ads.EncodeSymbolEntry): IGroup/IOffset announce the value access path
 // (IGrpSymValByHnd + handle) — the runtime value handler must accept
 // exactly that pair (roadmap S2: functional self-consistency). The type
-// string is the PLC type name from the ADSDATATYPEID table.
+// string is the PLC type name from the ADSDATATYPEID table; the comment is
+// always empty in v1.
 func encodeSymbolEntry(s *Symbol) []byte {
-	name := []byte(s.Name)
-	typ := []byte(dataTypeName(s.DataType))
-	body := len(name) + 1 + len(typ) + 1 + 1 // comment is always empty in v1
-	b := make([]byte, entryHeaderSize+body)
-	binary.LittleEndian.PutUint32(b[0:4], uint32(entryHeaderSize+body)) // EntryLength
-	binary.LittleEndian.PutUint32(b[4:8], ads.IGrpSymValByHnd)          // IGroup
-	binary.LittleEndian.PutUint32(b[8:12], s.Handle)                    // IOffset
-	binary.LittleEndian.PutUint32(b[12:16], uint32(len(s.Value)))       // Size
-	binary.LittleEndian.PutUint32(b[16:20], s.DataType)
-	binary.LittleEndian.PutUint32(b[20:24], s.Flags)
-	binary.LittleEndian.PutUint16(b[24:26], uint16(len(name)))
-	binary.LittleEndian.PutUint16(b[26:28], uint16(len(typ)))
-	binary.LittleEndian.PutUint16(b[28:30], 0) // comment length
-	off := entryHeaderSize
-	off = putNulString(b, off, name)
-	off = putNulString(b, off, typ)
-	putNulString(b, off, nil) // empty comment: just the NUL
-	return b
-}
-
-// putNulString copies s plus a terminating NUL into b at off and returns
-// the new offset.
-func putNulString(b []byte, off int, s []byte) int {
-	copy(b[off:], s)
-	b[off+len(s)] = 0
-	return off + len(s) + 1
+	return ads.EncodeSymbolEntry(ads.SymbolEntry{
+		IGroup:   ads.IGrpSymValByHnd,
+		IOffset:  s.Handle,
+		Size:     uint32(len(s.Value)),
+		DataType: s.DataType,
+		Flags:    s.Flags,
+		Name:     s.Name,
+		Type:     dataTypeName(s.DataType),
+	})
 }
 
 // typeSize returns the fixed wire size of a v1 data type. STRING, WSTRING,

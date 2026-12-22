@@ -105,6 +105,43 @@ func parseSymbolEntry(b []byte) (SymbolEntry, int, error) {
 	return e, int(e.EntryLength), nil
 }
 
+// EncodeSymbolEntry serializes one symbol entry: the 30-byte header
+// followed by the three NUL-terminated strings (name, type, comment). The
+// declared string lengths do not count the NUL; EntryLength is computed
+// here and chains the entry — the exact inverse of parseSymbolEntry.
+func EncodeSymbolEntry(e SymbolEntry) []byte {
+	name, typ, comment := []byte(e.Name), []byte(e.Type), []byte(e.Comment)
+	body := len(name) + 1 + len(typ) + 1 + len(comment) + 1
+	b := make([]byte, symHeaderSize+body)
+	binary.LittleEndian.PutUint32(b[0:4], uint32(symHeaderSize+body)) // EntryLength
+	binary.LittleEndian.PutUint32(b[4:8], e.IGroup)
+	binary.LittleEndian.PutUint32(b[8:12], e.IOffset)
+	binary.LittleEndian.PutUint32(b[12:16], e.Size)
+	binary.LittleEndian.PutUint32(b[16:20], e.DataType)
+	binary.LittleEndian.PutUint32(b[20:24], e.Flags)
+	binary.LittleEndian.PutUint16(b[24:26], uint16(len(name)))
+	binary.LittleEndian.PutUint16(b[26:28], uint16(len(typ)))
+	binary.LittleEndian.PutUint16(b[28:30], uint16(len(comment)))
+	off := symHeaderSize
+	for _, s := range [][]byte{name, typ, comment} {
+		off += copy(b[off:], s)
+		b[off] = 0 // terminating NUL
+		off++
+	}
+	return b
+}
+
+// EncodeSymbolEntries serializes entries into a blob — the concatenation of
+// the encoded entries, the form the symbol upload (0xF00B) and download
+// (0xF00A) index groups carry. ParseSymbolEntries is its inverse.
+func EncodeSymbolEntries(entries []SymbolEntry) []byte {
+	var blob []byte
+	for _, e := range entries {
+		blob = append(blob, EncodeSymbolEntry(e)...)
+	}
+	return blob
+}
+
 // EncodeValue encodes v according to the ADS data type code.
 //
 // Each integer ADS type accepts its native Go type (int16, uint32, …) and a

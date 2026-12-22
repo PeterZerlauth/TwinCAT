@@ -586,3 +586,117 @@ func TestClientConcurrentRequests(t *testing.T) {
 		}
 	}
 }
+
+// --- write-control data buffer ----------------------------------------------
+
+func TestClientSetStateWithData(t *testing.T) {
+	netID, err := ads.ParseNetId(routerNetIDStr)
+	if err != nil {
+		t.Fatalf("parse router netid: %v", err)
+	}
+	r := startRouter(t, netID)
+	startGoServer(t, r)
+	c := newTestClient(t, r)
+
+	// The write-control data buffer (AdsSyncWriteControlReqEx) rides
+	// along after the 8-byte header; the server accepts it and stores
+	// only the state pair.
+	ctrl := []byte{0xDE, 0xAD, 0xBE, 0xEF}
+	if err := c.SetState(ads.StateInit, 0, ctrl...); err != nil {
+		t.Fatalf("SetState with data: %v", err)
+	}
+	st, err := c.GetState()
+	if err != nil {
+		t.Fatalf("GetState: %v", err)
+	}
+	if st.AdsState != ads.StateInit {
+		t.Errorf("AdsState = %d, want StateInit (%d)", st.AdsState, ads.StateInit)
+	}
+}
+
+// --- client-side symbol download ---------------------------------------------
+
+func TestClientDownloadSymbols(t *testing.T) {
+	netID, err := ads.ParseNetId(routerNetIDStr)
+	if err != nil {
+		t.Fatalf("parse router netid: %v", err)
+	}
+	r := startRouter(t, netID)
+	startGoServer(t, r)
+	c := newTestClient(t, r)
+
+	// A new symbol: registered zero-initialized at its declared size,
+	// visible through SymbolInfo and ListSymbols, reads as its zero value.
+	fresh := []ads.SymbolEntry{
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 100, Size: 4, DataType: ads.DTDInt, Name: "MAIN.dlNew", Type: "DINT"},
+	}
+	if err := c.DownloadSymbols(fresh); err != nil {
+		t.Fatalf("DownloadSymbols: %v", err)
+	}
+	info, err := c.SymbolInfo("MAIN.dlNew")
+	if err != nil {
+		t.Fatalf("SymbolInfo after download: %v", err)
+	}
+	if info.Name != "MAIN.dlNew" || info.DataType != ads.DTDInt || info.Size != 4 {
+		t.Errorf("info after download = %+v", info)
+	}
+	v, err := c.Read("MAIN.dlNew")
+	if err != nil {
+		t.Fatalf("Read after download: %v", err)
+	}
+	if v != int32(0) {
+		t.Errorf("value = %v, want int32(0)", v)
+	}
+	syms, err := c.ListSymbols()
+	if err != nil {
+		t.Fatalf("ListSymbols: %v", err)
+	}
+	found := false
+	for _, s := range syms {
+		if s.Name == "MAIN.dlNew" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("MAIN.dlNew missing from ListSymbols after download")
+	}
+
+	// A read-only download refuses writes (SymFlagReadOnly).
+	ro := []ads.SymbolEntry{
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 101, Size: 4, DataType: ads.DTDInt, Name: "MAIN.dlRO", Type: "DINT", Flags: ads.SymFlagReadOnly},
+	}
+	if err := c.DownloadSymbols(ro); err != nil {
+		t.Fatalf("DownloadSymbols(read-only): %v", err)
+	}
+	if err := c.Write("MAIN.dlRO", int32(7)); !errors.Is(err, ads.ErrAccessDenied) {
+		t.Errorf("write to read-only download = %v, want ErrAccessDenied", err)
+	}
+
+	// An existing symbol keeps its value when re-downloaded at the same
+	// size (in-place update; the handle and the stored value survive).
+	if err := c.Write("MAIN.nCounter", int32(99)); err != nil {
+		t.Fatalf("Write MAIN.nCounter: %v", err)
+	}
+	again := []ads.SymbolEntry{
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 1, Size: 4, DataType: ads.DTDInt, Name: "MAIN.nCounter", Type: "DINT"},
+	}
+	if err := c.DownloadSymbols(again); err != nil {
+		t.Fatalf("re-download: %v", err)
+	}
+	v, err = c.Read("MAIN.nCounter")
+	if err != nil {
+		t.Fatalf("Read after re-download: %v", err)
+	}
+	if v != int32(99) {
+		t.Errorf("value after re-download = %v, want int32(99)", v)
+	}
+
+	// A definition the server rejects (size disagrees with the type)
+	// fails the whole download with ErrDeviceInvalidParam.
+	bad := []ads.SymbolEntry{
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 102, Size: 3, DataType: ads.DTDInt, Name: "MAIN.dlBad", Type: "DINT"},
+	}
+	if err := c.DownloadSymbols(bad); !errors.Is(err, ads.ErrDeviceInvalidParam) {
+		t.Errorf("DownloadSymbols(size mismatch) = %v, want ErrDeviceInvalidParam", err)
+	}
+}

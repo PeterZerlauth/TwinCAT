@@ -105,7 +105,8 @@ type Client struct {
 	notifyMu sync.Mutex
 	notifies map[uint32]chan ads.Sample
 
-	// timeout is the per-request deadline.
+	// timeout is the per-request deadline, guarded by stateMu and
+	// changeable via SetTimeout (request reads it once per request).
 	timeout time.Duration
 
 	// resp carries decoded response frames from the readLoop. Buffered so
@@ -178,6 +179,33 @@ func newClient(conn net.Conn, timeout time.Duration) *Client {
 	}
 	go c.readLoop()
 	return c
+}
+
+// Timeout returns the per-request deadline currently in effect (the
+// counterpart of the C++ AdsSyncGetTimeoutEx, which reads the timeout the
+// AdsLib router keeps for the local port).
+func (c *Client) Timeout() time.Duration {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	return c.timeout
+}
+
+// SetTimeout changes the per-request deadline used by subsequent requests
+// (the counterpart of AdsSyncSetTimeoutEx — also purely client-side: no
+// wire traffic is involved). Requests already in flight keep the deadline
+// they started with. d must be positive; after Close, SetTimeout returns
+// ErrClosed.
+func (c *Client) SetTimeout(d time.Duration) error {
+	if d <= 0 {
+		return fmt.Errorf("client: SetTimeout: timeout must be positive, got %s", d)
+	}
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	if c.closed {
+		return ErrClosed
+	}
+	c.timeout = d
+	return nil
 }
 
 // Connect binds the client to one target device: every device operation
@@ -334,6 +362,7 @@ func (c *Client) request(dst ads.Addr, cmd uint16, payload []byte) (ads.Header, 
 
 	c.stateMu.Lock()
 	port := c.port
+	timeout := c.timeout
 	c.stateMu.Unlock()
 
 	if port == 0 && !isControlCmd(cmd) {
@@ -351,12 +380,12 @@ func (c *Client) request(dst ads.Addr, cmd uint16, payload []byte) (ads.Header, 
 	}
 
 	frame := ads.EncodeFrame(hdr, payload)
-	_ = c.conn.SetWriteDeadline(time.Now().Add(c.timeout))
+	_ = c.conn.SetWriteDeadline(time.Now().Add(timeout))
 	if _, err := c.conn.Write(frame); err != nil {
 		return ads.Header{}, nil, fmt.Errorf("client: write: %w", err)
 	}
 
-	deadline := time.After(c.timeout)
+	deadline := time.After(timeout)
 	for {
 		select {
 		case f := <-c.resp:

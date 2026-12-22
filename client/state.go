@@ -33,14 +33,16 @@ func (c *Client) GetState() (State, error) {
 }
 
 // SetState requests a new device state (CmdWriteControl). The payload is
-// the 8-byte write-control header {adsState, devState, dataLen=0} plus no
-// data; any state value below 20 is accepted by a conforming server.
-func (c *Client) SetState(adsState, devState uint16) error {
+// the 8-byte write-control header {adsState, devState, dataLen} plus the
+// optional data buffer — some state transitions carry control data (the C++
+// AdsSyncWriteControlReq takes none, AdsSyncWriteControlReqEx a buffer);
+// any state value below 20 is accepted by a conforming server.
+func (c *Client) SetState(adsState, devState uint16, data ...byte) error {
 	dst, err := c.target()
 	if err != nil {
 		return err
 	}
-	req := ads.WriteControlRequest{AdsState: adsState, DevState: devState}
+	req := ads.WriteControlRequest{AdsState: adsState, DevState: devState, Data: data}
 	_, respPayload, err := c.request(dst, ads.CmdWriteControl, req.Encode())
 	if err != nil {
 		return err

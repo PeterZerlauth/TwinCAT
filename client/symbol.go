@@ -200,6 +200,36 @@ func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error) {
 	return entry, nil
 }
 
+// DownloadSymbols registers symbol definitions on the target device
+// (index group 0xF00A, IGrpSymDownload) — the client-side counterpart of
+// the symbol download a TwinCAT project performs when it activates
+// configuration. The wire carries definitions, not values: on the server
+// each new symbol starts zero-initialized at its declared size, and a name
+// that already exists is updated in place (handle stable). After a
+// successful download the client's symbol caches are cleared — a
+// re-registration may have changed a symbol's type, size or writability.
+func (c *Client) DownloadSymbols(entries []ads.SymbolEntry) error {
+	dst, err := c.target()
+	if err != nil {
+		return err
+	}
+	blob := ads.EncodeSymbolEntries(entries)
+	req := ads.WriteRequest{IGroup: ads.IGrpSymDownload, Size: uint32(len(blob)), Data: blob}
+	_, respPayload, err := c.request(dst, ads.CmdWrite, req.Encode())
+	if err != nil {
+		return err
+	}
+	wr, err := ads.ParseWriteResponse(respPayload)
+	if err != nil {
+		return err
+	}
+	if wr.Result != 0 {
+		return ads.Check(wr.Result, "client.DownloadSymbols")
+	}
+	c.clearCaches()
+	return nil
+}
+
 // symInfoFor returns the symbol info for name, fetching it via SymbolInfo
 // when not cached. Read/Write use it to learn the dataType and size
 // without a round-trip per access.

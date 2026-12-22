@@ -226,6 +226,37 @@ client has no typed `ReadWrite` yet: the name-based `Write` stays a plain
 write, so a typed atomic pair would need a read-type/write-type split the
 symbol entry does not carry.
 
+## Client API parity remainder (2026-12-22)
+
+The last three gaps against the C++ AdsLib client surface, all closed:
+
+- **`SetState(adsState, devState, data ...byte)`** — variadic control-data
+  buffer after the 8-byte write-control header, the counterpart of
+  `AdsSyncWriteControlReqEx` (`AdsSyncWriteControlReq` keeps working
+  unchanged: no data, dataLen=0 on the wire).
+- **`DownloadSymbols(entries []ads.SymbolEntry)`** — client-side symbol
+  download against `IGrpSymDownload` (0xF00A): the encoded blob goes to
+  offset 0, and a successful download clears the handle/symbol caches (a
+  re-registration may change type, size or writability; handles stay
+  stable). The blob encoding lives in `ads` now — `EncodeSymbolEntry` /
+  `EncodeSymbolEntries`, the exact inverse of `ParseSymbolEntries` — and
+  the server's upload encoder delegates to it, so upload and download
+  share one source of truth (golden-byte tests still green).
+- **`Timeout()` / `SetTimeout(d)`** — per-request deadline get/set, the
+  counterparts of `AdsSyncGetTimeoutEx` / `AdsSyncSetTimeoutEx`. Both are
+  purely client-side (the C++ router keeps a per-port timeout table; there
+  is no wire command). `SetTimeout` rejects non-positive durations and
+  reports `ErrClosed` after `Close`; `request` reads the deadline once per
+  request, so in-flight requests keep the deadline they started with.
+
+Tests: unit (wire-format assertions for the data buffer and the download
+blob, timeout round-trip/rejection/`ErrSyncTimeout`/`ErrClosed`, cache
+clear after download, `ErrNotConnected` coverage), ads encoder golden +
+round-trip tests, and e2e (SetState-with-data acceptance, download: new
+symbol zero-initialized and listable, read-only flag denies writes,
+same-size re-download keeps the value, size mismatch fails the whole
+download).
+
 ## Device notifications (phase 2)
 
 Implemented in `notify.go`: `Notifications(name, transMode, cycleTime)

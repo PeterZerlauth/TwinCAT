@@ -148,6 +148,85 @@ func TestParseSymbolEntriesEmbeddedNUL(t *testing.T) {
 	}
 }
 
+func TestEncodeSymbolEntryGolden(t *testing.T) {
+	// EncodeSymbolEntry must produce the same bytes the hand-built
+	// builder (and the server's upload blob) produce for the same fields.
+	e := SymbolEntry{
+		IGroup:   0xF002,
+		IOffset:  0x1000,
+		Size:     4,
+		DataType: DTDInt,
+		Flags:    SymFlagReadOnly,
+		Name:     "nCounter",
+		Type:     "DINT",
+		Comment:  "the counter",
+	}
+	// The input's EntryLength is zero; the encoder must compute it and
+	// the blob must chain itself (EntryLength field == blob size).
+	e.EntryLength = 999 // garbage input: the encoder ignores it
+	got := EncodeSymbolEntry(e)
+	e.EntryLength = 0
+	want := buildSymbolEntry("nCounter", "DINT", "the counter", 0xF002, 0x1000, 4, DTDInt)
+	// The builder hardcodes flags=0; patch it so the comparison covers Flags.
+	binary.LittleEndian.PutUint32(want[20:24], SymFlagReadOnly)
+	if !bytes.Equal(got, want) {
+		t.Errorf("EncodeSymbolEntry = %x,\nwant %x", got, want)
+	}
+	if n := binary.LittleEndian.Uint32(got[0:4]); int(n) != len(got) {
+		t.Errorf("EntryLength field = %d, want %d", n, len(got))
+	}
+	parsed, err := ParseSymbolEntries(got)
+	if err != nil || len(parsed) != 1 {
+		t.Fatalf("ParseSymbolEntries(EncodeSymbolEntry(e)): %d entries, %v", len(parsed), err)
+	}
+	e.EntryLength = uint32(len(got))
+	if parsed[0] != e {
+		t.Errorf("round-trip mismatch:\n got %+v\nwant %+v", parsed[0], e)
+	}
+}
+
+func TestEncodeSymbolEntriesRoundTrip(t *testing.T) {
+	entries := []SymbolEntry{
+		{IGroup: IGrpSymValByHnd, IOffset: 1, Size: 4, DataType: DTDInt, Name: "MAIN.a", Type: "DINT"},
+		{IGroup: IGrpSymValByHnd, IOffset: 2, Size: 1, DataType: DTBool, Name: "MAIN.b", Type: "BOOL", Comment: "flag"},
+		{IGroup: IGrpSymValByHnd, IOffset: 3, Size: 2, DataType: DTWord, Name: "MAIN.c", Type: "WORD", Flags: SymFlagReadOnly},
+	}
+	blob := EncodeSymbolEntries(entries)
+
+	parsed, err := ParseSymbolEntries(blob)
+	if err != nil {
+		t.Fatalf("ParseSymbolEntries: %v", err)
+	}
+	if len(parsed) != len(entries) {
+		t.Fatalf("got %d entries, want %d", len(parsed), len(entries))
+	}
+	// EntryLength chains: each entry's declared length matches its slice,
+	// and the lengths sum to the blob size.
+	off := 0
+	for i, e := range entries {
+		enc := EncodeSymbolEntry(e)
+		if int(parsed[i].EntryLength) != len(enc) {
+			t.Errorf("entry %d EntryLength = %d, want %d", i, parsed[i].EntryLength, len(enc))
+		}
+		off += int(parsed[i].EntryLength)
+		// All fields but EntryLength round-trip unchanged (the parser
+		// fills EntryLength in from the blob).
+		got, want := parsed[i], e
+		got.EntryLength, want.EntryLength = 0, 0
+		if got != want {
+			t.Errorf("entry %d:\n got %+v\nwant %+v", i, got, want)
+		}
+	}
+	if off != len(blob) {
+		t.Errorf("EntryLength chain sums to %d, blob is %d", off, len(blob))
+	}
+
+	// The empty blob encodes to nothing and parses back to nothing.
+	if len(EncodeSymbolEntries(nil)) != 0 {
+		t.Error("EncodeSymbolEntries(nil) should be empty")
+	}
+}
+
 func TestEncodeDecodeValueRoundTrip(t *testing.T) {
 	tests := []struct {
 		dataType uint32
