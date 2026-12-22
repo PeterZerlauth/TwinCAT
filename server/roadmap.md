@@ -207,8 +207,9 @@ AmsConnection.cpp:303-352):
   payload's Result. Returning a Go error from `HandleFrame` makes the router
   set the header `ErrorCode` for you.
 
-Note: `IGrpSymInfoByName` (0xF007) and `IGrpSymVersion` (0xF008) exist but are
-unused by the C++ client — optional for v1.
+Note: `IGrpSymInfoByName` (0xF007), `IGrpSymVersion` (0xF008), and
+`IGrpSymDownload` (0xF00A) are unused by the C++ client but are required by
+the standing directive's parity range 0xF003–0xF00C — see **S9** below.
 
 Tests (table-driven, one per row above): each cmdId + each IGroup, success
 and error paths; READWRITE atomicity (concurrent read+write sees consistent
@@ -545,17 +546,64 @@ registry. The C++ interop harness adds the end-to-end round-trips.
    incl. the C++ AdsLib notification round-trips (S8).
 
 ## Deliverables & order
-1. `symboltable.go` + tests
-2. `handler.go` + tests (READ/WRITE first, then state/deviceinfo)
-3. `server.go` + `deviceinfo.go`
-4. `register.go` (after router R6 decision)
-5. Sample symbols + `cmd/adsserver`.
- 6. `notification.go` + `payload.go` extensions (Phase 2: ADD/DEL/Push, tickers, router push-path)
+1. `symboltable.go` + tests — **done**
+2. `handler.go` + tests (READ/WRITE first, then state/deviceinfo) — **done**
+3. `server.go` + `deviceinfo.go` — **done**
+4. `register.go` (after router R6 decision) — **done**
+5. Sample symbols + `cmd/adsserver` — **done**
+6. `notification.go` + `payload.go` extensions (Phase 2: ADD/DEL/Push,
+   tickers, router push-path) — **done** (S8)
+7. `lifecycle.go` — `Start`/`StartWithRouter`/`Stop` facade (S7) — **done**
+8. S9: symbol parity groups 0xF007 / 0xF008 / 0xF00A — **pending** (root
+   roadmap Milestone 5)
+9. Phase 3: symbol attributes & RPC — **deferred** (root roadmap Phase 3)
 
-Estimated size: ~600–800 lines including tests.
+## S9. Symbol Parity Completion (Milestone 5)
+
+To reach full functional parity with the range 0xF003–0xF00C specified in the
+standing directive, the following index groups must be handled by the server
+(wire formats: GO-PORT-ANALYSIS.md §15):
+
+- [ ] `IGrpSymInfoByName` (0xF007): Return basic symbol information (name, type,
+  size) by name. (Investigation: `SymbolInfoByName` is the non-extended version
+  of 0xF009).
+- [ ] `IGrpSymVersion` (0xF008): Return the version/revision of a symbol.
+- [ ] `IGrpSymDownload` (0xF00A): Handle symbol table download requests. In an
+  in-memory server, this might be a no-op or an error (ERR_NOT_SUPPORTED)
+  unless a mechanism to "load" symbols is added.
+
+Tests: Table-driven tests in `handler_test.go` covering each group's request/response.
+
 ---
 
-## Hardening & Stability (Post-Implementation)
+## Phase 3. Symbol Attributes & RPC Support (Advanced)
+
+Deferred advanced feature (root roadmap Phase 3). Implements the ability to
+mark symbols with attributes (e.g. `TcRpcEnable`) and invoke RPC methods on
+the server. Full investigation: GO-PORT-ANALYSIS.md §16.
+
+Key findings so far:
+- **Discovery**: RPC-enabled symbols are flagged via
+  `ADSSYMBOLFLAG_TCCOMIFACEPTR` (bit 4) in `AdsSymbolEntry.flags`; type
+  definitions uploaded via 0xF00E can carry attributes describing RPC
+  capabilities.
+- **Invocation**: not a plain memory read/write — a method call on a PLC
+  object, targeting a symbol path + method name with serialized parameters
+  and a return value; exact wire format (dedicated cmdId vs. index group)
+  still to be verified against a real target.
+
+Implementation outline:
+1. **Attribute Storage**: Extend `Symbol` struct to store a list of attributes
+   (name, value) or a bitmask.
+2. **Wire Format**: Ensure `UploadBlob` carries the `TCCOMIFACEPTR` flag /
+   attribute metadata so clients can discover RPC-capable symbols.
+3. **RPC Execution**: Add a handler path for RPC method calls: find object →
+   verify RPC flag → look up method → execute → return result.
+4. **Parameter Mapping**: Implement encoding/decoding of method parameters
+   (input, output, and return values) based on the symbol's type information.
+
+Tests: `server/rpc_test.go` — mock RPC method, call via client, verify return
+value and output parameters.
 
 The following items were identified during review:
 
