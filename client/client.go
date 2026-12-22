@@ -136,7 +136,9 @@ func Dial(gateway string) (*Client, error) {
 // conventional place for it) with the default per-request timeout, like the
 // C++ AdsLib client does when no gateway is given. Use Dial/DialTimeout to
 // reach a router elsewhere or with a custom timeout.
-func NewClient() (*Client, error) {
+func NewClient() (*Client, error) { // with new i just wan to return the Struct Client..... as you do it already with new client,
+	// starting the dial to the router i want in the connect(.....) function, lets iprove that, the gateway is always 127.0.0.1 dont care
+	// timeout you can take 5s its the default ads timeout
 	return Dial("")
 }
 
