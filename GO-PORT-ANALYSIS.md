@@ -790,7 +790,58 @@ symbol by name (`MAIN.byByte[0]`) → array read/write → print state.
 Notifications (steps 4–5 in the C++ example) are phase 2.
 ---
 
-## 15. Porting Status & Gap Analysis (Finalized 2026-12-22)
+## 15. Detailed Analysis: Remaining Symbol Groups (S3 Parity)
+
+To reach full functional parity with the specified range 0xF003–0xF00C, the server must handle the following previously unused groups:
+
+### 15.1 `IGrpSymInfoByName` (0xF007)
+- **Purpose**: Returns basic symbol metadata without the full entry header and strings.
+- **Wire Format (Response)**: A simple pair of `uint32` values: `[DataType, Size]`.
+- **Server Implementation**: Extract `DataType` and `size` (from `typeSize`) from the `Symbol` struct and return as a 8-byte buffer.
+
+### 15.2 `IGrpSymVersion` (0xF008)
+- **Purpose**: Returns the version/revision of a specific symbol.
+- **Wire Format (Response)**: A single `uint32` representing the symbol version.
+- **Server Implementation**: Return a constant `1` (v1) or add a `Version` field to the `Symbol` struct to support symbol updates without handle invalidation.
+
+### 15.3 `IGrpSymDownload` (0xF00A)
+- **Purpose**: Allows a client to provide symbol definitions to the server (e.g. from an external .sym file).
+- **Wire Format (Request)**: A `Write` operation containing a blob of `AdsSymbolEntry` structures, identical in format to the `SYM_UPLOAD` (0xF00B) blob.
+- **Server Implementation**: Parse the incoming blob; for each entry, call `SymbolTable.Add` (or a new `Update` method) to register the symbol.
+
+---
+
+## 16. Symbol Attributes & RPC Support (Advanced)
+
+Implements the ability to mark symbols with attributes (e.g. `TcRpcEnable`) and
+invoke RPC methods on the server.
+
+### 16.1 Attribute Mechanism
+- **Discovery**: RPC-enabled symbols (typically Function Block instances) are identified in the symbol table via the `ADSSYMBOLFLAG_TCCOMIFACEPTR` flag (bit 4) in the `AdsSymbolEntry.flags` field. Similarly, type definitions (uploaded via `0xF00E`) can carry attributes that define the structure's RPC capabilities.
+- **Storage**: The server's `Symbol` struct should be extended to include an `Attributes` bitmask or a map of attribute names to values.
+
+### 16.2 RPC Invocation (`InvokeRpcMethod`)
+Based on the .NET API and TwinCAT specifications, RPC is not a simple memory read/write but a method call on a PLC object.
+- **Address**: The request targets a symbol path (e.g. `MAIN.fbTest`) and a specific method name (e.g. `Method1`).
+- **Wire Format**: RPC calls likely utilize a specialized ADS command or a dedicated Index Group (outside the standard `0xF...` range). The payload contains:
+    1. Method name (NUL-terminated string).
+    2. Input parameters (serialized as a sequence of values).
+    3. Return value specification.
+- **Execution Flow**:
+    `Client` $\rightarrow$ `S-RPC Command` $\rightarrow$ `Server` $\rightarrow$ `Find Symbol (FB instance)` $\rightarrow$ `Verify RPC Flag` $\rightarrow$ `Lookup Method` $\rightarrow$ `Execute` $\rightarrow$ `Return Result`.
+
+### 16.3 Implementation Plan
+1. **Attribute Storage**: Extend `Symbol` struct to store attributes.
+2. **Wire Format**: Ensure `UploadBlob` includes the `TCCOMIFACEPTR` flag for RPC-enabled symbols.
+3. **RPC Execution**: Implement a handler for the RPC command/index group.
+4. **Parameter Mapping**: Implement encoding/decoding of method parameters based on the symbol's type information.
+
+Tests: `server/rpc_test.go` — mock RPC method, call via client, verify return
+value and output parameters.
+
+---
+
+## 17. Porting Status & Gap Analysis (Finalized 2026-12-22)
 
 This section summarizes the actual state of the Go port relative to the C++ reference and the interop goals.
 
@@ -806,12 +857,13 @@ This section summarizes the actual state of the Go port relative to the C++ refe
 - **Router Push Routing**: To support the AdsLib "one port per connection" model, the router tracks the `claimedPort` of the last `ADD` request per connection and restores it during `deliverPush`.
 - **Handle Stability**: Handles are simple 1-based indices into the symbol table and are not recycled in v1.
 
-### Remaining Gaps (Out of Scope)
+### Remaining Gaps
 - **Rich Data Types**: Only fixed-size numeric types (INT, DINT, REAL, etc.) and BOOL are supported. `STRING`, `WSTRING`, and `BIGTYPE` (structs/arrays) are currently rejected.
 - **Write-by-Name**: `IGrpSymValByName` (0xF004) is served for reads but rejected for writes, as the reference client always uses handles for writes.
-- **Unused Groups**: Groups `0xF007` (INFOBYNAME), `0xF008` (VERSION), and `0xF00A` (DOWNLOAD) are not served (unused by AdsLib).
-- **Facade API**: The simplified `Start()`/`Stop()` API proposed in S7/R8 is not yet implemented; the current API requires manual lifecycle management (`Register` $\to$ `Serve`).
+- **Symbol parity groups (planned — root roadmap Milestone 5)**: Groups `0xF007` (INFOBYNAME), `0xF008` (VERSION), and `0xF00A` (DOWNLOAD) are not yet served. They are unused by AdsLib, but the standing directive requires parity across 0xF003–0xF00C (wire formats: §15, server/roadmap.md S9).
+- **Client API validation coverage**: full public-API end-to-end tests (root roadmap Milestone 4).
+- **RPC**: symbol attributes & `InvokeRpcMethod` deferred to Phase 3 (§16, server/roadmap.md Phase 3).
 - **Secure ADS**: TLS support is deferred.
 
 ### Final Conclusion
-The Go port is **functionally complete** with respect to the AdsLib client's requirements. All operations exercised by the C++ integration harness — including atomic ReadWrite, state transitions, and both notification modes — are fully supported and verified.
+The Go port is **functionally complete** with respect to the AdsLib client's requirements. All operations exercised by the C++ integration harness — including atomic ReadWrite, state transitions, and both notification modes — are fully supported and verified. Remaining work against the standing directive's full parity range: Milestone 4 (full client API validation coverage), Milestone 5 (symbol index groups 0xF007/0xF008/0xF00A), Milestone 6 (CLI polish); RPC and Secure ADS are Phase 3.

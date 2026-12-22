@@ -227,5 +227,8 @@ Deviations from the phase-2 sketch (`Notifications(dst, name)
 2. `port.go`
 3. `read.go` / `write.go` / `state.go` / `device.go` / `symbol.go`
 4. Integration test: client ↔ `server` package over real TCP (milestone 2).
+5. Full API Validation: End-to-end tests using an in-process Router, Server,
+   and Client to exercise all public API methods (Read, Write, State, etc.)
+   and verifying the server's internal symbol table state.
 
 Estimated size: ~600–800 lines including tests.
