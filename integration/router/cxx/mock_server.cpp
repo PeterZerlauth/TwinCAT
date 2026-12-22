@@ -58,6 +58,10 @@ constexpr uint16_t kCmdWriteControl    = 0x05;
 constexpr size_t kTcpHeaderSize = 6;
 constexpr size_t kAoEHeaderSize = 32;
 
+// kMaxFrameSize mirrors ads.MaxFrameSize (the Go router's cap): a frame
+// claiming more than this is hostile — reject rather than allocate.
+constexpr uint32_t kMaxFrameSize = 10 * 1024 * 1024;
+
 // ---- little-endian helpers ----------------------------------------------
 void putU16(uint8_t *p, uint16_t v) { p[0] = uint8_t(v); p[1] = uint8_t(v >> 8); }
 void putU32(uint8_t *p, uint32_t v)
@@ -133,7 +137,7 @@ class MockServer {
 		if (listenFD < 0) {
 			return;
 		}
-		log("listening on " + m_ListenAddr);
+		log("listening on " + m_ListenAddr + " as " + m_NetIdStr);
 		for (;;) {
 			const int fd = accept(listenFD, nullptr, nullptr);
 			if (fd < 0) {
@@ -227,8 +231,20 @@ class MockServer {
 			return false;
 		}
 		const uint32_t tcpLen = getU32(tcpHdr + 2);
+		if (tcpLen > kMaxFrameSize) {
+			// Hostile length: never allocate it, drop the connection.
+			log("frame too large, dropping connection");
+			return false;
+		}
 		if (tcpLen < kAoEHeaderSize) {
-			return true; // too short to be AoE: ignore, resync
+			// Too short to be AoE: consume the body bytes anyway so
+			// the stream stays aligned for the next frame (best-effort
+			// resync). Bounded — tcpLen < 32 — so no large allocation.
+			std::vector<uint8_t> discard(tcpLen);
+			if (!readExact(fd, discard.data(), discard.size())) {
+				return false;
+			}
+			return true;
 		}
 		std::vector<uint8_t> body(tcpLen);
 		if (!readExact(fd, body.data(), tcpLen)) {
@@ -326,7 +342,12 @@ class MockServer {
 		}
 		const uint32_t group = getU32(req.payload.data() + 0);
 		const uint32_t offset = getU32(req.payload.data() + 4);
-		const uint32_t want = getU32(req.payload.data() + 8);
+		uint32_t want = getU32(req.payload.data() + 8);
+		// Clamp a hostile length before any resize: the pattern fallback
+		// would otherwise allocate up to 4 GiB (bad_alloc).
+		if (want > kMaxFrameSize) {
+			want = kMaxFrameSize;
+		}
 
 		std::vector<uint8_t> data;
 		{
@@ -368,7 +389,10 @@ class MockServer {
 		const uint32_t offset = getU32(req.payload.data() + 4);
 		const uint32_t len = getU32(req.payload.data() + 8);
 		std::vector<uint8_t> data;
-		if (req.payload.size() >= 12 + len) {
+		// size() - 12 cannot underflow (payload.size() >= 12 is checked
+		// above); the old `size() >= 12 + len` wrapped uint32 for a huge
+		// len and then read out of bounds.
+		if (len <= req.payload.size() - 12) {
 			data.assign(req.payload.data() + 12,
 				    req.payload.data() + 12 + len);
 		}

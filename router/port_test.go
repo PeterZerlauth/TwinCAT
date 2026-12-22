@@ -337,3 +337,36 @@ func TestClosePortForeign(t *testing.T) {
 		t.Fatal("port 30000 released by foreign close")
 	}
 }
+
+// TestServeConnPoolExhaustion checks the known-limitation path in
+// serveConn: with the client pool full, an inbound conn gets a bare TCP
+// close instead of the 0x0508 error openPort would return lazily (the
+// rejection is logged; see serveConn's doc comment). The exhausted path
+// never reads from the conn, so calling serveConn synchronously is safe.
+func TestServeConnPoolExhaustion(t *testing.T) {
+	r := newTestRouter()
+
+	// Fill the whole client pool.
+	r.mu.Lock()
+	for i := 0; i < ads.NumPortsMax; i++ {
+		port, err := r.allocatePort()
+		if err != nil {
+			r.mu.Unlock()
+			t.Fatalf("allocatePort %d: %v", i, err)
+		}
+		if err := r.bindPort(port, kindClient, nil, nil); err != nil {
+			r.mu.Unlock()
+			t.Fatal(err)
+		}
+	}
+	r.mu.Unlock()
+
+	a, b := net.Pipe()
+	r.serveConn(a) // must return immediately, closing a
+
+	// The conn was closed: reads on the other end of the pipe fail
+	// immediately instead of blocking.
+	if _, err := b.Read(make([]byte, 1)); err == nil {
+		t.Fatal("inbound conn still open after pool exhaustion")
+	}
+}
