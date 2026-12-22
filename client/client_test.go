@@ -3,7 +3,6 @@ package client
 import (
 	"encoding/binary"
 	"errors"
-	"net"
 	"testing"
 	"time"
 
@@ -42,49 +41,7 @@ type fakeResp struct {
 // frame; t.Cleanup tears both ends down.
 func newFakeClient(t *testing.T, timeout time.Duration, handle func(ads.Header, []byte) *fakeResp) *Client {
 	t.Helper()
-	cconn, sconn := net.Pipe()
-	routNetId := mustTestNetId(t)
-
-	c := newClient(cconn, timeout)
-	go func() {
-		for {
-			hdr, payload, err := ads.DecodeFrame(sconn)
-			if err != nil {
-				return
-			}
-			resp := handle(hdr, payload)
-			if resp == nil {
-				continue
-			}
-			if resp.delay > 0 {
-				time.Sleep(resp.delay)
-			}
-			respHdr := ads.Header{
-				TargetNetId: hdr.SourceNetId,
-				TargetPort:  hdr.SourcePort,
-				SourceNetId: routNetId,
-				SourcePort:  hdr.TargetPort,
-				CmdId:       hdr.CmdId,
-				StateFlags:  ads.StateFlagResponse,
-				Length:      uint32(len(resp.payload)),
-				ErrorCode:   resp.code,
-				InvokeId:    hdr.InvokeId,
-			}
-			if resp.stateRequest {
-				respHdr.StateFlags = ads.StateFlagRequest
-			}
-			if resp.invokeId != nil {
-				respHdr.InvokeId = *resp.invokeId
-			}
-			if _, err := sconn.Write(ads.EncodeFrame(respHdr, resp.payload)); err != nil {
-				return
-			}
-		}
-	}()
-	t.Cleanup(func() {
-		_ = sconn.Close()
-		_ = c.Close()
-	})
+	c, _ := newPushFake(t, timeout, handle)
 	return c
 }
 

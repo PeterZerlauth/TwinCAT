@@ -2,14 +2,20 @@
 // dials a router, opens a local AMS port through the router's private
 // control plane, and issues blocking READ / WRITE / READ_STATE /
 // WRITE_CONTROL / READ_DEVICE_INFO requests against a remote server port.
+// It also carries device notifications (roadmap phase 2, notify.go):
+// Notifications registers a symbol watch, the server pushes samples that
+// the readLoop routes to per-notification channels, and DelNotification
+// cancels.
 //
 // Concurrency model (roadmap C1): one outstanding request per client. Every
 // public method serializes on reqMu, so a request is written, its response
-// awaited, and only then is the next one sent. Two smaller mutexes keep the
-// bookkeeping safe: stateMu guards port/netId/invokeId/closed briefly, and
-// the readLoop goroutine owns the response channel. Close never blocks
-// behind an in-flight request — it marks the client closed and drops the
-// connection; a blocked request wakes on the closed channel.
+// awaited, and only then is the next one sent. Smaller mutexes keep the
+// bookkeeping safe: stateMu guards port/netId/invokeId/closed briefly,
+// cacheMu the symbol caches, notifyMu the notification registry (notify.go),
+// and the readLoop goroutine owns the response channel. Close never blocks
+// behind an in-flight request — it marks the client closed, closes the
+// notification channels, and drops the connection; a blocked request wakes
+// on the closed channel.
 //
 // Response matching follows the C++ reference (AmsConnection.cpp): a
 // response whose InvokeId does not match the waiter's is a stale frame —
@@ -70,6 +76,13 @@ type Client struct {
 	handles    map[string]uint32
 	handleName map[uint32]string
 	symInfo    map[uint32]*ads.SymbolEntry
+
+	// Device-notification registry (roadmap phase 2, notify.go):
+	// hNotify → sample channel. notifyMu is a leaf mutex (see the
+	// concurrency notes in notify.go); Close clears and closes the
+	// registry, DelNotification removes single entries.
+	notifyMu sync.Mutex
+	notifies map[uint32]chan ads.Sample
 
 	// timeout is the per-request deadline.
 	timeout time.Duration
@@ -140,6 +153,7 @@ func newClient(conn net.Conn, timeout time.Duration) *Client {
 		handles:    make(map[string]uint32),
 		handleName: make(map[uint32]string),
 		symInfo:    make(map[uint32]*ads.SymbolEntry),
+		notifies:   make(map[uint32]chan ads.Sample),
 	}
 	go c.readLoop()
 	return c
@@ -156,8 +170,9 @@ func (c *Client) LocalAddr() ads.Addr {
 
 // Close closes the connection and fails any in-flight or future request.
 // It is safe to call multiple times and never blocks behind a request.
-// The router frees the client port when the connection dies, so no
-// ClosePort round-trip is needed here.
+// Every live notification channel is closed (a ranging consumer ends). The
+// router frees the client port when the connection dies, so no ClosePort
+// round-trip is needed here.
 func (c *Client) Close() error {
 	c.closeOnce.Do(func() {
 		c.stateMu.Lock()
@@ -165,6 +180,7 @@ func (c *Client) Close() error {
 		c.stateMu.Unlock()
 		close(c.closedCh)
 		c.clearCaches()
+		c.closeNotifications()
 		_ = c.conn.Close()
 	})
 	return nil
@@ -178,14 +194,22 @@ func (c *Client) isClosed() bool {
 }
 
 // readLoop decodes frames until the connection dies or Close is called.
-// Every frame is pushed to resp; waiters discard frames whose InvokeId
-// does not match theirs (stale frames from timed-out requests), so the
-// matching logic lives in request, not here.
+// Device notification pushes (CmdDevNote 0x08) are server-initiated and are
+// classified by cmdId before any response handling — the C++ client does the
+// same (AmsConnection.cpp:426-429) — so they never reach the request
+// waiters and go to dispatchPush instead. Every other frame is pushed to
+// resp; waiters discard frames whose InvokeId does not match theirs (stale
+// frames from timed-out requests), so the matching logic lives in request,
+// not here.
 func (c *Client) readLoop() {
 	for {
 		hdr, payload, err := ads.DecodeFrame(c.conn)
 		if err != nil {
 			return
+		}
+		if hdr.CmdId == ads.CmdDevNote {
+			c.dispatchPush(payload)
+			continue
 		}
 		select {
 		case c.resp <- adsFrame{hdr: hdr, payload: payload}:

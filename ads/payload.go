@@ -3,6 +3,7 @@ package ads
 import (
 	"encoding/binary"
 	"fmt"
+	"time"
 )
 
 // Request payload structs. Each Encode() returns the bytes that follow the
@@ -341,4 +342,26 @@ func ParseDevNotePush(payload []byte) (DevNotePush, error) {
 			"ads: notification has %d trailing byte(s) after %d stamp(s)", end-off, numStamps)
 	}
 	return push, nil
+}
+
+// FiletimeEpoch is the FILETIME offset: 100ns ticks between 1601-01-01 and
+// 1970-01-01. Push timestamps are FILETIMEs (AdsNotificationHeader
+// .nTimeStamp, AdsDef.h:412).
+const FiletimeEpoch = 116444736000000000
+
+// FiletimeToTime converts a FILETIME (100ns ticks since 1601-01-01) to a
+// time.Time.
+func FiletimeToTime(ft uint64) time.Time {
+	return time.Unix(0, int64(ft-FiletimeEpoch)*100)
+}
+
+// Sample is one decoded device notification sample: a single symbol value
+// at the push's timestamp, as delivered on a client's Notifications channel
+// (roadmap phase 2). Handle is the notification handle (hNotify) the sample
+// belongs to: the client routes samples by it, and callers pass it to
+// DelNotification to cancel the notification.
+type Sample struct {
+	Timestamp time.Time // push timestamp (wire format: FILETIME)
+	Handle    uint32    // notification handle (hNotify)
+	Value     []byte    // raw symbol value
 }

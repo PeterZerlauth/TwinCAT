@@ -14,7 +14,7 @@ package, an AMS **router** service, a synchronous **client**, and an ADS
 | `ads/` | [ads/roadmap.md](ads/roadmap.md) | wire protocol: NetId, Addr, cmd ids, errors, headers, frame codec, symbols (A1–A7) |
 | `router/` | [router/roadmap.md](router/roadmap.md) | AMS router service: ports, routes, listener, dispatch, registration (R1–R7) |
 | `client/` | [client/roadmap.md](client/roadmap.md) | synchronous client: dial, port, read/write, state, device info (C1–C7) |
-| `server/` | [server/roadmap.md](server/roadmap.md) | ADS server: symbol table, command handler, device info, registration (S1–S6) |
+| `server/` | [server/roadmap.md](server/roadmap.md) | ADS server: symbol table, command handler, device info, registration, notifications (S1–S9 + Phase 3) |
 
 ## Ground rules
 - **No external dependencies** — standard library only (`net`, `encoding/binary`, `sync`, …).
@@ -22,6 +22,9 @@ package, an AMS **router** service, a synchronous **client**, and an ADS
   per port, no async/callback machinery.
 - **Flat & simple** — no nested/closure-heavy functions unless truly needed.
 - **Minimal** — only what is required to speak ADS end-to-end.
+- **Binaries in `cmd/` are for deployment**; unit tests and coverage targets are
+  focused on the library packages (`ads`, `router`, `client`, `server`).
+
 
 ## Explicitly NOT in scope (for the start)
 - `ECatAccess`, `MasterDcStatAccess` (EtherCAT) — not needed.
@@ -30,8 +33,9 @@ package, an AMS **router** service, a synchronous **client**, and an ADS
 - `RegistryAccess`, `RTimeAccess`, `LicenseAccess`, `SysServAccess`, `AdsFile`
   (system-service modules) — not needed.
 - `RouterAccess` (PCI scan etc.) — not needed.
-- Async client + notification ring-buffer/dispatcher threads — deferred
-  (notifications are phase 2).
+- Async client — deferred. Notifications (phase 2) are implemented without a
+  dedicated dispatcher thread: buffered per-notification channels with a
+  drop-oldest ring policy (`client/notify.go`).
 - TwinCAT SDK DLL shims (`TwinCAT/`) — not needed.
 - A bundled "standalone server+router" monolith — router / client / server stay
   separate, individually runnable services.
@@ -57,6 +61,9 @@ package, an AMS **router** service, a synchronous **client**, and an ADS
 
 ## Build order (milestones)
 
+**Status (2026-12-22):** Milestones 1–3 done; Phase 2 (notifications) done.
+Remaining work in order: **M4 → M5 → M6**, then Phase 3.
+
 ### Milestone 1 — `ads/` protocol package
 Steps A1–A7 in [ads/roadmap.md](ads/roadmap.md). Pure functions + unit tests
 (NetId, headers, frame codec, symbol blob). No networking yet.
@@ -74,15 +81,36 @@ real TCP on 127.0.0.1.
 client on router A reads/writes a symbol served by router B's server.
 **Exit:** cross-router integration test green.
 
-### Milestone 4 — CLI polish
+### Milestone 4 — Full Client API Validation
+Comprehensive end-to-end tests: start a `router` and `server` in-process,
+connect a `client`, exercise all public API methods (READ/WRITE/STATE/INFO),
+and verify that the `server`'s internal symbol table is updated correctly.
+**Exit:** `go test ./client` and `go test ./integration/client` achieve $>90\%$
+statement coverage.
+
+### Milestone 5 — Symbol Parity Completion
+Implement the remaining symbol index groups required by the standing directive
+(the S3 gaps): `IGrpSymInfoByName` (0xF007), `IGrpSymVersion` (0xF008), and
+`IGrpSymDownload` (0xF00A).
+**Exit:** All three groups are served by the server and verified by integration
+tests.
+
+### Milestone 6 — CLI Polish
 `cmd/adsrouter`, `cmd/adsserver`, `cmd/adsclient` with flags
 (`--netid`, `--listen`, `--route`, `--name`, `--value`, …); clean error output.
 
-### Phase 2 (deferred)
-- Notifications: server-side ADD/DELDEVICENOTE + DEVICENOTE push; client
-  `Notifications(dst, name) <-chan ads.Sample` (blocking, one reader).
+### Phase 2
+- Notifications: **done** — server-side ADD/DELDEVICENOTE + DEVICENOTE push
+  (`server/notification.go`); client `Notifications(dst, name, transMode,
+  cycleTime) (uint32, <-chan ads.Sample, error)` + `DelNotification`
+  (`client/notify.go`; deviations from the sketch documented in
+  client/roadmap.md).
+
+### Phase 3 — Advanced Features
+- RPC Method Invocation (`InvokeRpcMethod`) — symbol attributes & RPC handler
+  (investigation: GO-PORT-ANALYSIS.md §16, server/roadmap.md Phase 3).
 - Secure ADS (TLS) — `TlsConfig`/`TlsSocket` semantics are documented in
-  GO-PORT-ANALYSIS.md §10 for later.
+  GO-PORT-ANALYSIS.md §10/§13 for later.
 - More index groups, file access, typed `AdsVariable<T>`-style helpers.
 
 ## Design decisions (RESOLVED 2026-12-21, amended 2026-12-22)
