@@ -234,7 +234,12 @@ Mirrors the Open list in Task.md, topmost first:
    (name + NUL + value in the write data). See the user suggestions
    above.
 8. **Secure ADS (TLS).** `TlsConfig`/`TlsSocket` semantics are documented
-   in GO-PORT-ANALYSIS.md §10/§13 for later (§17 gap: TLS deferred).
+   in GO-PORT-ANALYSIS.md §10/§13; the full port specification (wire format,
+   trust modes, Go mapping, test plan) lives in **SECURE_ADS_SPEC.md**.
+   Deep dive done 2026-12-22: topology verified router-to-router (spec §10),
+   function inventory (§11), config.json design (§12), and a detailed
+   difficulty-ordered implementation roadmap S1–S6 with SSC/fingerprint
+   first (§13). Implementation starts once the user approves the plan.
 9. **Phase 2 remainder.** More index groups (beyond 0xF003–0xF00C), file
    access (AdsFile/SysServAccess equivalent).
 10. **Phase 3.** RPC method invocation — symbol attributes +
@@ -244,6 +249,17 @@ Mirrors the Open list in Task.md, topmost first:
     longer pending.
 11. **Phase 4 — Benchmarks (user suggestion).** Go vs. C++ AdsLib across
     every ADS command, small-to-big load (see Phase 4 below).
+12. **MQTT bridge (optional, user decision — investigated 2026-12-22).**
+    MQTT is *not* part of ADS or AdsLib (zero matches in the vendored
+    reference). In the TwinCAT world it is a PLC-side IoT bridge (TF6701 TC3
+    IoT Communication, `Tc3_IotBase` / `FB_IotMqttClient`, MQTT 3.1.1 + MQTT5,
+    QoS 0/1/2, TLS via PSK or CA). A Go equivalent would be a **new
+    app-layer service** (e.g. `cmd/` daemon mapping ADS symbols/notifications
+    ↔ MQTT topics), not an AdsLib port — and it conflicts with the
+    stdlib-only rule unless a minimal MQTT client is hand-rolled or a
+    dependency exception is made. Not scheduled; user decides whether (and
+    where) it belongs. See SECURE_ADS_SPEC.md §9.4 for the investigation
+    notes.
 
 ## CI / release pipeline (2026-12-22)
 
