@@ -120,12 +120,13 @@ switch agrees. **BOOL is ADST_BIT = 0x21 — there is no data type code 0x01**
 | 0x12 | `DTWord` | WORD | | | | |
 | 0x13 | `DTDWord` | DWORD | | | | |
 
-v1 server symbols use only the integer/real/bool codes; `ads.EncodeValue` /
-`ads.DecodeValue` support SINT and LINT as of the 2026-12-21 fix. STRING /
-WSTRING / BIGTYPE have constants but no encode/decode yet — per the
-`SYMINFOSTRUCT` doc, real TwinCAT reports *all* structs/arrays/user types as
-BIGTYPE (0x41) and distinguishes them only via the type-name string; v1
-exposes array elements as individual symbols, so BIGTYPE never appears.
+Server symbols use the integer/real/bool codes plus the variable-size
+STRING / WSTRING / BIGTYPE codes. `ads.EncodeValue` / `ads.DecodeValue`
+support SINT and LINT as of the 2026-12-21 fix; STRING / WSTRING ride the
+NUL-terminated PLC buffer codecs (ads/plcstring.go, 2026-12-22) and BIGTYPE
+the raw little-endian memory image (2026-12-22) — per the `SYMINFOSTRUCT`
+doc, real TwinCAT reports *all* structs/arrays/user types as BIGTYPE (0x41)
+and distinguishes them only via the type-name string.
 
 Handle semantics decision: **stable handles = insertion-order index** (simple,
 no free-list). Real TwinCAT recycles handles; we don't need to for v1.

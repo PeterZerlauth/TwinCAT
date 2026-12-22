@@ -152,19 +152,23 @@ func reservedPortWarning(port int) string {
 // addSampleSymbols seeds the demo symbol table (roadmap S6), mirroring the
 // MAIN.* variables of the C++ example project. All are writable — this is a
 // demo server — and the values are chosen to be recognizable on the wire:
-// 42 ('*'), 0x0102, 1000, -7, 3.5 (IEEE 754 LE), true.
+// 42 ('*'), 0x0102, 1000, -7, 3.5 (IEEE 754 LE), true, "hello" (STRING),
+// "hi" (WSTRING). The string symbols carry the whole NUL-terminated PLC
+// buffer (text + NUL + zero padding), the wire form of STRING(n)/WSTRING(n).
 func addSampleSymbols(s *server.Server) error {
 	symbols := []struct {
 		name     string
 		dataType uint32
 		value    []byte
 	}{
-		{"MAIN.byByte", ads.DTByte, []byte{42}},                       // 42
-		{"MAIN.byWord", ads.DTWord, []byte{0x02, 0x01}},               // 0x0102
-		{"MAIN.dwDWord", ads.DTDWord, []byte{0xE8, 0x03, 0x00, 0x00}}, // 1000
-		{"MAIN.iInt", ads.DTInt, []byte{0xF9, 0xFF}},                  // -7
-		{"MAIN.rReal", ads.DTReal, []byte{0x00, 0x00, 0x60, 0x40}},    // 3.5
-		{"MAIN.bBool", ads.DTBool, []byte{1}},                         // true
+		{"MAIN.byByte", ads.DTByte, []byte{42}},                                         // 42
+		{"MAIN.byWord", ads.DTWord, []byte{0x02, 0x01}},                                 // 0x0102
+		{"MAIN.dwDWord", ads.DTDWord, []byte{0xE8, 0x03, 0x00, 0x00}},                   // 1000
+		{"MAIN.iInt", ads.DTInt, []byte{0xF9, 0xFF}},                                    // -7
+		{"MAIN.rReal", ads.DTReal, []byte{0x00, 0x00, 0x60, 0x40}},                      // 3.5
+		{"MAIN.bBool", ads.DTBool, []byte{1}},                                           // true
+		{"MAIN.sGreeting", ads.DTString, []byte("hello\x00\x00\x00\x00\x00\x00")},       // STRING(10) "hello"
+		{"MAIN.wName", ads.DTWString, []byte{0x68, 0x00, 0x69, 0x00, 0, 0, 0, 0, 0, 0}}, // WSTRING(4) "hi"
 	}
 	for _, sym := range symbols {
 		if err := s.AddSymbol(sym.name, sym.dataType, sym.value); err != nil {

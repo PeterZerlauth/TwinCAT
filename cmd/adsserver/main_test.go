@@ -85,8 +85,8 @@ func TestAddSampleSymbols(t *testing.T) {
 	if err := addSampleSymbols(s); err != nil {
 		t.Fatalf("addSampleSymbols: %v", err)
 	}
-	if got := s.Table().Len(); got != 6 {
-		t.Errorf("table Len = %d, want 6", got)
+	if got := s.Table().Len(); got != 8 {
+		t.Errorf("table Len = %d, want 8", got)
 	}
 	for _, tc := range []struct {
 		name     string
@@ -99,6 +99,8 @@ func TestAddSampleSymbols(t *testing.T) {
 		{"MAIN.iInt", ads.DTInt, []byte{0xF9, 0xFF}},
 		{"MAIN.rReal", ads.DTReal, []byte{0x00, 0x00, 0x60, 0x40}},
 		{"MAIN.bBool", ads.DTBool, []byte{1}},
+		{"MAIN.sGreeting", ads.DTString, []byte("hello\x00\x00\x00\x00\x00\x00")},
+		{"MAIN.wName", ads.DTWString, []byte{0x68, 0x00, 0x69, 0x00, 0, 0, 0, 0, 0, 0}},
 	} {
 		sym, err := s.Table().Get(tc.name)
 		if err != nil {
@@ -163,6 +165,17 @@ func TestServeLifecycle(t *testing.T) {
 	}
 
 	// A signal must end serve cleanly, after the serve goroutine returned.
+	// First the string sample: the typed Read decodes the whole NUL-terminated
+	// buffer back to the Go string (registration is atomic per table, so once
+	// byByte is readable the strings are too).
+	v, rerr := c.Read("MAIN.sGreeting")
+	if rerr != nil {
+		t.Fatalf("Read MAIN.sGreeting: %v", rerr)
+	}
+	if v != "hello" {
+		t.Errorf("MAIN.sGreeting = %v, want %q", v, "hello")
+	}
+
 	sigCh <- syscall.SIGTERM
 	select {
 	case err := <-done:

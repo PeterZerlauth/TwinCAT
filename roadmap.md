@@ -400,6 +400,18 @@ tests.
   parameters ride the outSpecifiers overloads. AdsLib has no RPC, so the
   wire format is a documented server-defined convention (like write-by-name
   0xF004), extensible toward real-target verification later.
+- String-type support complete (user priority order item 2, 2026-12-22).
+  **Done 2026-12-23:** audit found STRING/WSTRING already first-class
+  across the stack — PLC buffer codecs (ads/plcstring.go: Latin-1 / UTF-16LE
+  with NUL termination, surrogate pairs, overflow rejection), typed client
+  Read/Write (Go string ⇄ whole buffer), symbol upload/download blobs
+  (variableSize rules), RPC parameters (0xF00D/0xF00E), CLI formatting,
+  e2e typed-IO tests. Remaining gaps closed: STRING/WSTRING device
+  notification e2e test (ONCHA samples carry the whole NUL-terminated
+  buffer and decode back to the Go string; unchanged-buffer writes push
+  nothing), STRING/WSTRING samples in the adsserver demo table (with a
+  typed-read lifecycle check), and the stale "no encode/decode yet" note in
+  server/roadmap.md corrected.
 - **AdsTool integration point (user, 2026-12-22):** the vendored C++
   AdsTool (Beckhoff's official CLI client) joins the integration harness as
   an independent external client against the Go server/router (route

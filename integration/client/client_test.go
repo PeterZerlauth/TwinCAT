@@ -708,6 +708,96 @@ func TestClientNotificationsOnCha(t *testing.T) {
 	}
 }
 
+// TestClientStringNotifications drives STRING/WSTRING symbols through
+// device notifications: a push carries the symbol's whole NUL-terminated
+// buffer, and ads.DecodeValue turns it back into the Go string. Before this
+// test the notification path had only been exercised with DINT/BOOL
+// symbols; strings are the variable-size type class, so the sample-size
+// rules (CbSample = the symbol's wire size) get their end-to-end check
+// here.
+func TestClientStringNotifications(t *testing.T) {
+	netID, err := ads.ParseNetId(routerNetIDStr)
+	if err != nil {
+		t.Fatalf("parse router netid: %v", err)
+	}
+	r := startRouter(t, netID)
+	startGoServer(t, r)
+
+	c := newTestClient(t, r)
+
+	// STRING(6): the wire buffer is 7 bytes (text + NUL + zero padding).
+	h, ch, err := c.Notifications("MAIN.greeting", ads.TransServerOnCha, 0)
+	if err != nil {
+		t.Fatalf("Notifications STRING: %v", err)
+	}
+	if err := c.Write("MAIN.greeting", "world"); err != nil {
+		t.Fatalf("Write STRING: %v", err)
+	}
+	select {
+	case s := <-ch:
+		if s.Handle != h {
+			t.Errorf("sample handle = %d, want %d", s.Handle, h)
+		}
+		if len(s.Value) != 7 {
+			t.Fatalf("sample value = % X, want the whole 7-byte STRING buffer", s.Value)
+		}
+		v, derr := ads.DecodeValue(ads.DTString, s.Value)
+		if derr != nil {
+			t.Fatalf("decode STRING sample: %v", derr)
+		}
+		if v != "world" {
+			t.Errorf("decoded STRING sample = %q, want %q", v, "world")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no ONCHA sample after STRING write")
+	}
+
+	// Rewriting the same text changes nothing: no push (the ONCHA compare
+	// covers the whole buffer, padding included).
+	if err := c.Write("MAIN.greeting", "world"); err != nil {
+		t.Fatalf("Write same STRING: %v", err)
+	}
+	select {
+	case s := <-ch:
+		t.Fatalf("unexpected sample on unchanged STRING write: %+v", s)
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	if err := c.DelNotification(h); err != nil {
+		t.Fatalf("DelNotification STRING: %v", err)
+	}
+
+	// WSTRING(2): the wire buffer is 6 bytes (UTF-16LE + NUL word + padding).
+	wh, wch, err := c.Notifications("MAIN.wname", ads.TransServerOnCha, 0)
+	if err != nil {
+		t.Fatalf("Notifications WSTRING: %v", err)
+	}
+	if err := c.Write("MAIN.wname", "ho"); err != nil {
+		t.Fatalf("Write WSTRING: %v", err)
+	}
+	select {
+	case s := <-wch:
+		if s.Handle != wh {
+			t.Errorf("sample handle = %d, want %d", s.Handle, wh)
+		}
+		if len(s.Value) != 6 {
+			t.Fatalf("sample value = % X, want the whole 6-byte WSTRING buffer", s.Value)
+		}
+		v, derr := ads.DecodeValue(ads.DTWString, s.Value)
+		if derr != nil {
+			t.Fatalf("decode WSTRING sample: %v", derr)
+		}
+		if v != "ho" {
+			t.Errorf("decoded WSTRING sample = %q, want %q", v, "ho")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no ONCHA sample after WSTRING write")
+	}
+	if err := c.DelNotification(wh); err != nil {
+		t.Fatalf("DelNotification WSTRING: %v", err)
+	}
+}
+
 func TestClientNotificationsCycle(t *testing.T) {
 	netID, err := ads.ParseNetId(routerNetIDStr)
 	if err != nil {
