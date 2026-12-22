@@ -3,7 +3,7 @@
 #
 # build.sh — build the C++ binaries used by the router integration tests:
 #
-#   1. AdsLib            (static, from the vendored ADS/ clone, via cmake)
+#   1. AdsLib            (static, from the vendored third_party/ADS/ clone, via cmake)
 #   2. mock_server       (standalone AMS responder; no AdsLib dependency)
 #   3. client            (drives the original C++ AdsLib through the router)
 #
@@ -18,8 +18,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # .../integration/router/cxx
 REPO="$(cd "$HERE/../../.." && pwd)"                   # repository root
-ADS_SRC="$REPO/ADS/AdsLib"          # include root for AdsLib headers
-ADS_REPO="$REPO/ADS"                # cmake source dir
+ADS_SRC="$REPO/third_party/ADS/AdsLib"          # include root for AdsLib headers
+ADS_REPO="$REPO/third_party/ADS"                # cmake source dir
 BUILD="$HERE/../build"              # .../integration/router/build (shared with the Go test)
 
 mkdir -p "$BUILD"

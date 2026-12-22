@@ -1,6 +1,6 @@
 // Package integration holds end-to-end tests that drive the Go AMS server
 // (server.Register/Serve over an in-memory symbol table) with the original
-// C++ AdsLib client from the vendored ADS/ clone, through the Go router.
+// C++ AdsLib client from the vendored third_party/ADS/ clone, through the Go router.
 //
 //	client (C++ AdsLib) -> Go router (:ephemeral) -> Go server (port 851)
 //

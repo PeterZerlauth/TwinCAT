@@ -1,5 +1,5 @@
 // End-to-end tests that drive the Go AMS router with the original C++
-// AdsLib client from the vendored ADS/ clone.
+// AdsLib client from the vendored third_party/ADS/ clone.
 //
 // These tests skip themselves (runtime skip) when the C++ binaries have not
 // been built, so the default `go test ./...` stays green and fast without a

@@ -1,6 +1,6 @@
 # Beckhoff ADS C++ Library — Analysis for the Go Port
 
-Source analysed: `Beckhoff/ADS` (cloned into `ADS/`, MIT license) — the official
+Source analysed: `Beckhoff/ADS` (cloned into `third_party/ADS/`, MIT license) — the official
 cross-platform C++ ADS client library. Module target: `github.com/PeterZerlauth/TwinCAT`.
 
 This document maps the C++ architecture onto the intended Go project
@@ -568,7 +568,7 @@ case-by-case blueprint derived from the C++ test suites is in **§14**.
 
 ---
 
-## 13. Complete file inventory (every file in `ADS/`)
+## 13. Complete file inventory (every file in `third_party/ADS/`)
 
 Verdicts: **IN** = build now · **DEFER** = phase 2+ · **OUT** = never (for this project).
 

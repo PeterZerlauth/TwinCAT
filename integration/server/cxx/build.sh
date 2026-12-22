@@ -3,7 +3,7 @@
 #
 # build.sh — build the C++ binary used by the server integration tests:
 #
-#   1. AdsLib        (static, from the vendored ADS/ clone, via cmake)
+#   1. AdsLib        (static, from the vendored third_party/ADS/ clone, via cmake)
 #   2. server_client (drives the original C++ AdsLib against the Go server)
 #
 # Outputs land in integration/server/build/. The Go test harness
@@ -16,8 +16,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # .../integration/server/cxx
 REPO="$(cd "$HERE/../../.." && pwd)"                   # repository root
-ADS_SRC="$REPO/ADS/AdsLib"          # include root for AdsLib headers
-ADS_REPO="$REPO/ADS"                # cmake source dir
+ADS_SRC="$REPO/third_party/ADS/AdsLib"          # include root for AdsLib headers
+ADS_REPO="$REPO/third_party/ADS"                # cmake source dir
 BUILD="$HERE/../build"              # .../integration/server/build
 
 mkdir -p "$BUILD"

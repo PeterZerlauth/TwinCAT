@@ -447,7 +447,7 @@ client registers interest in one symbol (CmdAddDevNote 0x06), the server
 pushes its value (CmdDevNote 0x08) — periodically in SERVERCYCLE mode or on
 every change in SERVERONCHA mode — and the client cancels (CmdDelDevNote
 0x07). The vendored C++ reference is client-only, so the wire contract is
-grounded in `ADS/AdsLib/standalone/` (`NotificationDispatcher.cpp`,
+grounded in `third_party/ADS/AdsLib/standalone/` (`NotificationDispatcher.cpp`,
 `AmsConnection.cpp`, `AmsRouter.cpp`, `AdsDef.h`, `AmsHeader.h`) and
 cross-checked end-to-end by the C++ interop harness
 (`integration/server/cxx/server_client.cpp`), which exercises both trans

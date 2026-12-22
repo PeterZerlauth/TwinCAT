@@ -1,6 +1,6 @@
 # Roadmap — Beckhoff ADS C++ → Go (master)
 
-Module: `github.com/PeterZerlauth/TwinCAT` · Source reference: `ADS/`
+Module: `github.com/PeterZerlauth/TwinCAT` · Source reference: `third_party/ADS/`
 (Beckhoff/ADS C++ library, MIT). Full file-by-file analysis:
 [`GO-PORT-ANALYSIS.md`](GO-PORT-ANALYSIS.md).
 
@@ -136,9 +136,11 @@ Added `.github/workflows/ci.yml` and `.github/workflows/release.yml`:
 - **ci.yml** runs on pushes to `main`, on pull requests, and as a reusable
   workflow (`workflow_call`). Job `test` runs the full gate on a
   `ubuntu-latest` + `windows-latest` matrix: gofmt and staticcheck (Linux
-  only), `go vet`, `go build`, and `go test -race -count=1 ./...`. Job
-  `cxx` (Linux) builds the vendored AdsLib via cmake plus the mock_server /
-  AdsLib clients (`integration/router/cxx/build.sh`,
+  only), `go vet`, `go build`, and the test run
+  (`go test -json -race -count=1 ./...`, published as a test-report check
+  run — see "Pipeline fixes" below). Job `cxx` (Linux) checks out the ADS
+  submodule (`third_party/ADS/`), builds the vendored AdsLib via cmake plus
+  the mock_server / AdsLib clients (`integration/router/cxx/build.sh`,
   `integration/server/cxx/build.sh`) and re-runs `./integration/...` so the
   C++-driven harnesses no longer skip themselves. The Windows matrix covers
   the Go suite only (the C++ harnesses are bash/g++ scripts).
@@ -148,6 +150,39 @@ Added `.github/workflows/ci.yml` and `.github/workflows/release.yml`:
   (`CGO_ENABLED=0`), packages them per platform (tar.gz / zip), and creates
   the GitHub release with generated notes (`gh release create`). First
   release: `git tag v0.1.0 && git push origin v0.1.0`.
+
+### Pipeline fixes (2026-12-22)
+
+The first pipeline run (f02dbb0) failed before most tests could run; the
+fixes landed in 72abf14 and a follow-up:
+
+- **Windows checkout died on `ads/nul.go`**: "nul" is a reserved device
+  name on Windows, so git refuses the path ("invalid path", exit 128) and
+  the windows-latest job never started. Renamed to `ads/nulstring.go`
+  (+ `nulstring_test.go`); no code change.
+- **C++ job built against an empty `ADS/`**: the vendored reference was
+  committed as a gitlink with no `.gitmodules` mapping, so CI checked out
+  an empty directory and cmake found no CMakeLists.txt. Added
+  `.gitmodules` (Beckhoff/ADS @ 8642936, the tip of its master) and
+  `submodules: recursive` on the cxx job.
+- **Windows `go vet` import collision**: with the submodule directory
+  present, the case-insensitive Windows filesystem made the `ADS/` and
+  `ads/` directories collide — `go vet ./...` rejected the tree with
+  "case-insensitive import collision" between `.../TwinCAT/ads` and
+  `.../TwinCAT/ADS`. Moved the submodule to `third_party/ADS/` (folded
+  paths no longer collide); this also unblocks any Windows clone running
+  `go build`/`go test ./...`. All references (build scripts, docs) updated.
+- Bumped actions/checkout and actions/setup-go to v7 (the v4/v5 Node 20
+  runtime is deprecated on the runners).
+
+**Test reporting (JUnit-style)**: both test jobs now run
+`go test -json -race -count=1 ./...` and publish the stream with
+`dorny/test-reporter@v3.3.1` (golang-json reporter) as a check run on the
+commit — every test case listed with pass/fail/skip and duration (the
+reporter's `list-tests: all` default). The reporter runs even when tests
+fail, so the check run shows exactly which ones broke; the release
+pipeline's calling job grants `checks: write` so the reports also work in
+the release context.
 
 ### Milestone 1 — `ads/` protocol package
 Steps A1–A7 in [ads/roadmap.md](ads/roadmap.md). Pure functions + unit tests
@@ -262,7 +297,7 @@ github.com/PeterZerlauth/TwinCAT
 │  ├─ adsrouter/main.go
 │  ├─ adsserver/main.go
 │  └─ adsclient/main.go
-└─ ADS/                    (C++ reference clone, not built)
+└─ third_party/ADS/       (C++ reference clone, not built)
 ```
 ## Review follow-ups (2026-12-21, verify later)
 

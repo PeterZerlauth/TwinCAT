@@ -6,6 +6,10 @@
 # The C++ job checks out the ADS submodule (the vendored Beckhoff/ADS
 # reference the harnesses build against); the Go jobs need no submodule
 # content, so only that job fetches it.
+#
+# Test results are published as check runs: every job runs `go test -json`
+# and dorny/test-reporter turns the stream into a report listing all test
+# cases (pass/fail/skip, duration) on the commit.
 name: CI
 
 on:
@@ -16,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  checks: write # the test-reporter steps publish results as check runs
 
 jobs:
   test:
@@ -56,9 +61,25 @@ jobs:
 
       # The C++ integration harnesses skip themselves when their binaries are
       # absent, so this plain pass covers everything that needs no toolchain.
+      # -json makes the run machine-readable for the test report below; the
+      # raw stream is what the reporter consumes, so it doubles as the log.
       - name: go test
+        id: test
         shell: bash
-        run: go test -race -count=1 ./...
+        run: |
+          set -o pipefail
+          go test -json -race -count=1 ./... | tee gotest.json
+
+      # Publishes every test case as a check run on the commit. Runs even
+      # when tests fail (so the report shows which ones failed); skipped if
+      # an earlier step died before the test run produced a results file.
+      - name: Test report
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: dorny/test-reporter@v3.3.1
+        with:
+          name: Go tests (${{ matrix.os }})
+          path: gotest.json
+          reporter: golang-json
 
   cxx:
     name: C++ harness (Linux)
@@ -84,5 +105,16 @@ jobs:
       # Everything else already ran in the test job; here the C++-driven
       # integration tests no longer skip themselves.
       - name: go test (integration with C++ harnesses)
+        id: cxxtest
         shell: bash
-        run: go test -race -count=1 ./integration/...
+        run: |
+          set -o pipefail
+          go test -json -race -count=1 ./integration/... | tee cxx-gotest.json
+
+      - name: Test report
+        if: ${{ !cancelled() && steps.cxxtest.outcome != 'skipped' }}
+        uses: dorny/test-reporter@v3.3.1
+        with:
+          name: C++ harness integration (Linux)
+          path: cxx-gotest.json
+          reporter: golang-json

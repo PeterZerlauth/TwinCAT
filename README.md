@@ -2,7 +2,7 @@
 
 A Go implementation of the Beckhoff **ADS** (Automation Device Specification)
 protocol: an AMS router, an ADS server with a symbol table, and a synchronous
-ADS client — plus the vendored C++ [AdsLib](ADS/) reference used for interop
+ADS client — plus the vendored C++ [AdsLib](third_party/ADS/) reference used for interop
 testing. Standard library only; no external dependencies.
 
 Module: `github.com/PeterZerlauth/TwinCAT` (Go 1.27+).
@@ -19,7 +19,7 @@ Module: `github.com/PeterZerlauth/TwinCAT` (Go 1.27+).
 | `cmd/adsserver` | Demo server binary (`-port`, `-name`; sample symbol table)             |
 | `cmd/adsclient` | CLI client (`-port`; subcommands `read write info list state setstate deviceinfo`) |
 | `integration/`  | Interop tests: Go↔Go round-trips and C++ AdsLib client/server harnesses |
-| `ADS/`          | Vendored Beckhoff AdsLib (C++, MIT) — the client-side reference; not built by default |
+| `third_party/ADS/` | Vendored Beckhoff AdsLib (C++, MIT) — the client-side reference; not built by default |
 
 ## Quickstart
 
@@ -129,5 +129,5 @@ build against the vendored AdsLib (C++ toolchain required); the
 `integration/client` harness reuses the router's standalone mock_server and
 needs nothing but `g++` (`integration/client/cxx/build.sh`).
 
-`ADS/` is the vendored Beckhoff AdsLib source (MIT licensed), kept as the
+`third_party/ADS/` is the vendored Beckhoff AdsLib source (MIT licensed), kept as the
 protocol reference; it is not part of the Go build.

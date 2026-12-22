@@ -16,6 +16,12 @@ permissions:
 
 jobs:
   ci:
+    # The called CI workflow publishes its test results as check runs, so
+    # the caller's token must grant checks: write — a reusable workflow only
+    # ever receives the caller's permissions, intersected with its own.
+    permissions:
+      contents: read
+      checks: write
     uses: ./.github/workflows/ci.yml
 
   release:

@@ -2,7 +2,7 @@
 // in-memory symbol table that registers a config-declared port with a
 // router and answers READ/WRITE/state/device-info requests. The wire
 // format and error codes come from the ads package; the protocol contract
-// is grounded in the vendored C++ reference (ADS/) and the official
+// is grounded in the vendored C++ reference (third_party/ADS/) and the official
 // Beckhoff documentation — see server/roadmap.md.
 //
 // Design rules (roadmap): flat code, no closures, state guarded by one

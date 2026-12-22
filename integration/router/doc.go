@@ -1,5 +1,5 @@
 // Package integration holds end-to-end tests that drive the Go AMS router
-// with the original C++ AdsLib client from the vendored ADS/ clone.
+// with the original C++ AdsLib client from the vendored third_party/ADS/ clone.
 //
 // The C++ side has two binaries, both produced by cxx/build.sh:
 //
