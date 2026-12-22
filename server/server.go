@@ -86,6 +86,21 @@ func (s *Server) Name() string { return s.name }
 // Table returns the server's symbol table.
 func (s *Server) Table() *SymbolTable { return s.table }
 
+// AddSymbol adds a writable symbol to the server's table — the convenience
+// entry point for server owners (cmd/adsserver's sample table, tests):
+// Table().Add with writable set. Add's errors (empty or duplicate name,
+// unsupported data type, wrong value size) are returned unchanged.
+func (s *Server) AddSymbol(name string, dataType uint32, value []byte) error {
+	_, err := s.table.Add(name, dataType, value, true)
+	return err
+}
+
+// Symbols returns a snapshot of the symbol table keyed by symbol name. The
+// values are copies — mutating them never touches table state.
+func (s *Server) Symbols() map[string]Symbol {
+	return s.table.Symbols()
+}
+
 // State returns a copy of the current device state.
 func (s *Server) State() State {
 	s.mu.Lock()

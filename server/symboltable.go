@@ -97,6 +97,18 @@ func (t *SymbolTable) Add(name string, dataType uint32, value []byte, writable b
 	return s.clone(), nil
 }
 
+// Symbols returns a snapshot of the table keyed by symbol name. The values
+// are deep copies — mutating them (or the map) never touches table state.
+func (t *SymbolTable) Symbols() map[string]Symbol {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make(map[string]Symbol, len(t.symbols))
+	for name, sym := range t.symbols {
+		out[name] = *sym.clone()
+	}
+	return out
+}
+
 // Get returns a copy of the symbol stored under name, or an
 // *ads.Error(ErrSymbolNotFound).
 func (t *SymbolTable) Get(name string) (*Symbol, error) {

@@ -35,17 +35,25 @@ type Router struct {
 	requestTimeout time.Duration // pending-request lifetime (default 30s)
 }
 
-// NewRouter creates a router with a derived NetId and a simple
-// construction/start API (roadmap R8): the NetId follows the TwinCAT
-// convention — the first non-loopback IPv4 address of the host followed by
-// .1.1 (AmsNetId.cpp:10-18) — and is derived at Start, so a host without a
-// suitable address surfaces an error there instead of serving a silent
-// zero NetId. name is a log label only. port is the TCP port to listen on
-// (48898 is the standard AMS router port); 0 picks an ephemeral port that
-// Address reports once Start binds. Use NewRouterWithNetId when the
-// identity comes from a config file (cmd/adsrouter) or a test fixture.
-func NewRouter(name string, port int) *Router {
-	return newRouter(name, ads.NetId{}, fmt.Sprintf(":%d", port))
+// NewRouter loads the router configuration from a JSON file and returns a
+// ready-to-run router: name, NetId, listen address and the remote route
+// table all come from the config (see roadmap.md "Router configuration" —
+// AmsRouter.NetId and AmsRouter.TcpPort are the required keys,
+// RemoteConnections is optional). This is the constructor cmd/adsrouter
+// uses; NewRouterWithNetId remains for test fixtures and callers that build
+// the identity programmatically.
+func NewRouter(configPath string) (*Router, error) {
+	cfg, err := LoadConfig(configPath)
+	if err != nil {
+		return nil, fmt.Errorf("load config: %w", err)
+	}
+	netId, err := cfg.NetId()
+	if err != nil {
+		return nil, fmt.Errorf("parse netId: %w", err)
+	}
+	r := newRouter(cfg.AmsRouter.Name, netId, cfg.ListenAddr())
+	cfg.LoadRoutes(r)
+	return r, nil
 }
 
 // NewRouterWithNetId creates a router with an explicit NetId and listen
@@ -71,9 +79,21 @@ func newRouter(name string, netId ads.NetId, listenAddr string) *Router {
 // NewRouterWithNetId).
 func (r *Router) Name() string { return r.name }
 
-// NetId returns the router's AMS NetId. It is zero between NewRouter and
-// Start, which derives it from the host when none was set.
+// NetId returns the router's AMS NetId, set at construction by NewRouter
+// and NewRouterWithNetId.
 func (r *Router) NetId() ads.NetId { return r.netId }
+
+// ListenAddr returns the configured TCP listen address (the ":port" form
+// net.Listen takes). It never changes; once the listener binds, Address
+// reports the bound address.
+func (r *Router) ListenAddr() string { return r.listenAddr }
+
+// RouteCount returns the number of remote routes in the route table.
+func (r *Router) RouteCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.routes)
+}
 
 // bind opens the listener and records it (and NetId derivation for
 // NewRouter routers). It reports ok=false when the router is already

@@ -80,3 +80,36 @@ func TestServerStateIsCopy(t *testing.T) {
 		t.Errorf("internal state mutated through returned copy")
 	}
 }
+
+func TestServerAddSymbolAndSymbols(t *testing.T) {
+	s := NewServer("TESTSERVER", 851)
+	if err := s.AddSymbol("MAIN.byByte", ads.DTByte, []byte{42}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddSymbol("MAIN.byWord", ads.DTWord, []byte{0x02, 0x01}); err != nil {
+		t.Fatal(err)
+	}
+	// AddSymbol's errors pass through unchanged (duplicate name here).
+	if err := s.AddSymbol("MAIN.byByte", ads.DTByte, []byte{1}); err == nil {
+		t.Fatal("duplicate AddSymbol should fail")
+	}
+
+	syms := s.Symbols()
+	if len(syms) != 2 {
+		t.Fatalf("Symbols() = %d entries, want 2", len(syms))
+	}
+	got, ok := syms["MAIN.byByte"]
+	if !ok {
+		t.Fatal("MAIN.byByte missing from Symbols()")
+	}
+	if got.DataType != ads.DTByte || !got.Writable || len(got.Value) != 1 || got.Value[0] != 42 {
+		t.Fatalf("MAIN.byByte = %+v", got)
+	}
+
+	// Snapshot semantics: deleting from the returned map must not touch
+	// the table.
+	delete(syms, "MAIN.byByte")
+	if _, err := s.Table().Get("MAIN.byByte"); err != nil {
+		t.Fatalf("table lost symbol after map mutation: %v", err)
+	}
+}
