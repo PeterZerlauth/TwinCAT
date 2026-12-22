@@ -52,7 +52,10 @@ func run(configPath string) error {
 	r := router.NewRouterWithNetId(netId, cfg.ListenAddr())
 
 	// rename this function SeedRoutes, in config.LoadRoutes(....)
-	// later we also will need a function to add Routes like config.AddRoute()
+	// later we also will need a function to add Routes like config.AddRoute(string Name,string Address, string NetID, .. Type)
+	// a rote   "AmsRouter.RemoteConnections": [
+      { "Name": "RemoteSystem1", "Address": "RemoteSystem1", "NetId": "192.168.1.21.1.1", "Type": "TCP_IP" },
+
 	cfg.SeedRoutes(r)
 
 	sigCh := make(chan os.Signal, 1)
