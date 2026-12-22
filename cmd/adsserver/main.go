@@ -27,8 +27,8 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
-	"github.com/PeterZerlauth/Beckhoff/server"
+	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/server"
 )
 
 const (

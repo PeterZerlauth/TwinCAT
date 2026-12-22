@@ -4,7 +4,7 @@ import (
 	"net"
 	"sync"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // amsConn wraps a TCP connection with a write mutex: several goroutines

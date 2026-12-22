@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // fakeHandler is an in-process FrameHandler for tests.

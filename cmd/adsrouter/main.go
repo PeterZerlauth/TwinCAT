@@ -14,7 +14,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/PeterZerlauth/Beckhoff/router"
+	"github.com/PeterZerlauth/TwinCAT/router"
 )
 
 func main() {

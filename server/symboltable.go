@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // Symbol is one entry of the server's symbol table. Value holds the

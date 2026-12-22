@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // defaultRequestTimeout bounds how long a forwarded request stays in the

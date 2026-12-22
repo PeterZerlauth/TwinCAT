@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // deriveNetId returns the NetId the TwinCAT convention derives from the

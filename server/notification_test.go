@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // notifTestNetId is the router NetId the test server stamps onto pushes —

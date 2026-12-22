@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // Router is the central AMS router service.

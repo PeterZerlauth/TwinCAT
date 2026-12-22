@@ -28,9 +28,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
-	"github.com/PeterZerlauth/Beckhoff/router"
-	"github.com/PeterZerlauth/Beckhoff/server"
+	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/router"
+	"github.com/PeterZerlauth/TwinCAT/server"
 )
 
 const (

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 const validConfig = `{

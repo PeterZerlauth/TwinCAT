@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // dialTimeout bounds a single attempt to connect to a remote router.

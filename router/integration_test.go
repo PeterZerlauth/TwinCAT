@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // startRouter starts a router with an explicit NetId on an ephemeral

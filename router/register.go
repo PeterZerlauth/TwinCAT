@@ -1,7 +1,7 @@
 package router
 
 import (
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // isControlCmd reports whether cmdId is one of the private control-plane

@@ -1,7 +1,7 @@
 # Beckhoff ADS C++ Library — Analysis for the Go Port
 
 Source analysed: `Beckhoff/ADS` (cloned into `ADS/`, MIT license) — the official
-cross-platform C++ ADS client library. Module target: `github.com/PeterZerlauth/Beckhoff`.
+cross-platform C++ ADS client library. Module target: `github.com/PeterZerlauth/TwinCAT`.
 
 This document maps the C++ architecture onto the intended Go project
 (**router** service + **client** + **server**, one router per PC, many clients/servers).
@@ -217,7 +217,7 @@ matching `PLC-TestProject/`) so the existing client examples work against it.
 ## 7. Mapping to Go packages (repo-root, per your choice)
 
 ```
-github.com/PeterZerlauth/Beckhoff
+github.com/PeterZerlauth/TwinCAT
 ├─ ads/        ← shared protocol: NetId, Addr, headers, cmdId, index groups,
 │                error codes, frame encode/decode (the wire structs above)
 ├─ router/     ← AMS router service: listen :48898, port registry, route table,

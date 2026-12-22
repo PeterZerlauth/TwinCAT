@@ -1,7 +1,7 @@
 package router
 
 import (
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // portKind distinguishes router-allocated client ports from server ports

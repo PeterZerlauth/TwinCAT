@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 func TestNewServerInitialState(t *testing.T) {

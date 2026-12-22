@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // DefaultTcpPort is the AMS/TCP router port (AdsDef.h: 0xBF02).

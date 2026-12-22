@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // Device notifications (roadmap S3 phase 2): a client registers interest in

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // Test netIds used across the router tests.

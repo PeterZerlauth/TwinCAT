@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 func TestSymbolTableAddGet(t *testing.T) {

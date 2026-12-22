@@ -1,6 +1,6 @@
 # Roadmap — Beckhoff ADS C++ → Go (master)
 
-Module: `github.com/PeterZerlauth/Beckhoff` · Source reference: `ADS/`
+Module: `github.com/PeterZerlauth/TwinCAT` · Source reference: `ADS/`
 (Beckhoff/ADS C++ library, MIT). Full file-by-file analysis:
 [`GO-PORT-ANALYSIS.md`](GO-PORT-ANALYSIS.md).
 
@@ -135,8 +135,8 @@ Routes are loaded at startup and used by the dispatcher for remote NetIds
 
 ## File layout (target)
 ```
-github.com/PeterZerlauth/Beckhoff
-├─ go.mod                  (module github.com/PeterZerlauth/Beckhoff)
+github.com/PeterZerlauth/TwinCAT
+├─ go.mod                  (module github.com/PeterZerlauth/TwinCAT)
 ├─ roadmap.md              (this file — master plan)
 ├─ GO-PORT-ANALYSIS.md     (C++ analysis, all files)
 ├─ ads/                    (protocol package + roadmap.md)

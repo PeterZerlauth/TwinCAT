@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
-	"github.com/PeterZerlauth/Beckhoff/router"
+	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/router"
 )
 
 // TestStartWithRouterLifecycle runs the S7 facade against an in-process

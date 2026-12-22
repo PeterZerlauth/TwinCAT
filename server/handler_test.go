@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/PeterZerlauth/Beckhoff/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // testServer builds a server with a fixed symbol layout (AMS port 851,
