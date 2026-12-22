@@ -183,8 +183,43 @@ code differs from the sketches above:
    symbol-info cache); the sketch's raw group/offset variants remain
    available as `Read`/`Write`/`ReadByHandle`/`WriteByHandle`.
 
+## Device notifications (phase 2)
+
+Implemented in `notify.go`: `Notifications(dst, name, transMode, cycleTime)
+(uint32, <-chan ads.Sample, error)` registers a symbol watch (CmdAddDevNote
+0x06), the server pushes samples (CmdDevNote 0x08) that the readLoop routes
+by cmdId before response handling and `dispatchPush` demultiplexes to the
+per-notification channel by the sample's hNotify, and
+`DelNotification(dst, handle) error` cancels (CmdDelDevNote 0x07).
+`ads.Sample` carries the push timestamp, the notification handle and the raw
+value bytes. Verified end to end (ONCHA via writes, SERVERCYCLE ticking,
+error propagation, close/del channel teardown) under `-race`.
+
+Deviations from the phase-2 sketch (`Notifications(dst, name)
+<-chan ads.Sample`):
+
+1. **Signature carries `transMode` and `cycleTime`, and returns the
+   notification handle.** The ADD wire format requires the trans mode and
+   the cycle time, and the caller needs the server-assigned hNotify to
+   cancel — the sketch's two-argument form cannot express either.
+2. **`DelNotification` exists** for cancellation; the sketch did not
+   mention it. An unknown handle still tears the local channel down (the
+   server has no such notification either).
+3. **Overflow drops the oldest undelivered sample** (ring semantics, like
+   the C++ `NotificationDispatcher`): a slow consumer never blocks the
+   reader, and samples for unknown handles or malformed pushes are dropped.
+4. **`ClosePort` does not cancel notifications.** The server keeps pushing
+   to the port recorded at ADD time; after a port reopen those samples are
+   dropped by the router and the channels stay open but silent. Call
+   `DelNotification` before `ClosePort`, or re-register after reopening.
+   `Close` (the connection) closes every channel.
+5. **Registration race is documented, not eliminated**: the server starts
+   the cycle ticker before it writes the ADD response, so a first-cycle
+   push could in theory arrive before the client registers its channel and
+   be dropped. The window is microseconds against a ≥1ms cycle floor
+   (AdsLib has the same class of race).
+
 ## Explicitly NOT in `client/` (for now)
-- Notifications (phase 2 — will add `Notifications(dst, name) <-chan ads.Sample`).
 - File access (`SysServAccess` equivalent), TLS, async/multi-request pipelining.
 
 ## Deliverables & order

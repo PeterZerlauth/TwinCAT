@@ -30,8 +30,9 @@ package, an AMS **router** service, a synchronous **client**, and an ADS
 - `RegistryAccess`, `RTimeAccess`, `LicenseAccess`, `SysServAccess`, `AdsFile`
   (system-service modules) — not needed.
 - `RouterAccess` (PCI scan etc.) — not needed.
-- Async client + notification ring-buffer/dispatcher threads — deferred
-  (notifications are phase 2).
+- Async client — deferred. Notifications (phase 2) are implemented without a
+  dedicated dispatcher thread: buffered per-notification channels with a
+  drop-oldest ring policy (`client/notify.go`).
 - TwinCAT SDK DLL shims (`TwinCAT/`) — not needed.
 - A bundled "standalone server+router" monolith — router / client / server stay
   separate, individually runnable services.
@@ -78,12 +79,16 @@ client on router A reads/writes a symbol served by router B's server.
 `cmd/adsrouter`, `cmd/adsserver`, `cmd/adsclient` with flags
 (`--netid`, `--listen`, `--route`, `--name`, `--value`, …); clean error output.
 
-### Phase 2 (deferred)
-- Notifications: server-side ADD/DELDEVICENOTE + DEVICENOTE push; client
-  `Notifications(dst, name) <-chan ads.Sample` (blocking, one reader).
-- Secure ADS (TLS) — `TlsConfig`/`TlsSocket` semantics are documented in
-  GO-PORT-ANALYSIS.md §10 for later.
-- More index groups, file access, typed `AdsVariable<T>`-style helpers.
+### Phase 2
+- Notifications: **done** — server-side ADD/DELDEVICENOTE + DEVICENOTE push
+  (`server/notification.go`); client `Notifications(dst, name, transMode,
+  cycleTime) (uint32, <-chan ads.Sample, error)` + `DelNotification`
+  (`client/notify.go`; deviations from the sketch documented in
+  client/roadmap.md).
+- Still deferred:
+  - Secure ADS (TLS) — `TlsConfig`/`TlsSocket` semantics are documented in
+    GO-PORT-ANALYSIS.md §10 for later.
+  - More index groups, file access, typed `AdsVariable<T>`-style helpers.
 
 ## Design decisions (RESOLVED 2026-12-21, amended 2026-12-22)
 1. **Port registration** (router R6 / server S5): **statically declared.**
