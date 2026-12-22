@@ -81,11 +81,11 @@ func TestParseConfigInvalid(t *testing.T) {
 	}
 }
 
-// TestSeedRoutes checks that configured remote connections populate the
+// TestLoadRoutes checks that configured remote connections populate the
 // route table with normalized gateways. Dial failures are tolerated (the
 // dispatcher re-dials on first use), so the addresses point at a closed
 // local port.
-func TestSeedRoutes(t *testing.T) {
+func TestLoadRoutes(t *testing.T) {
 	cfg, err := ParseConfig([]byte(`{
       "AmsRouter": {
         "NetId": "192.168.1.20.1.1",
@@ -99,7 +99,7 @@ func TestSeedRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newTestRouter()
-	cfg.SeedRoutes(r)
+	cfg.LoadRoutes(r)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()

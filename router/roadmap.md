@@ -280,6 +280,16 @@ Implementation (2026-12-22): all four decisions taken as proposed —
 - The "router is a client" note: investigated, not actionable (see
   decision 4) — renames only, no behaviour change.
 
+Follow-up (2026-12-22, Task.md "review the comments"): `NewRouter` becomes
+the config-driven constructor — `NewRouter(configPath string) (*Router,
+error)` loads the JSON config (identity + routes) internally; the old
+`NewRouter(name, port)` entry point (which had no callers) is gone, and
+`NewRouterWithNetId` stays for test fixtures. `RouterConfig.SeedRoutes` is
+renamed to `LoadRoutes`. New accessors `ListenAddr()` and `RouteCount()`
+keep cmd/adsrouter's startup log line. "Press any key to stop" is
+implemented as a Ctrl+C hint plus the existing signal-based shutdown — a
+stdin key-read would break service contexts where stdin is not a terminal.
+
 ---
 
 ## R9. Device notification push forwarding (phase 2 — implemented 2026-12-22)

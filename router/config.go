@@ -103,9 +103,9 @@ func (c *RouterConfig) ListenAddr() string {
 	return fmt.Sprintf(":%d", c.AmsRouter.TcpPort)
 }
 
-// SeedRoutes registers every configured RemoteConnections entry as a route.
+// LoadRoutes registers every configured RemoteConnections entry as a route.
 // Dial failures are not fatal: routes re-dial on first use (see AddRoute).
-func (c *RouterConfig) SeedRoutes(r *Router) {
+func (c *RouterConfig) LoadRoutes(r *Router) {
 	for _, rc := range c.AmsRouter.RemoteConnections {
 		netId, err := ads.ParseNetId(rc.NetId)
 		if err != nil {

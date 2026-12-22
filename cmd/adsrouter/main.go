@@ -27,45 +27,27 @@ func main() {
 	}
 }
 
-// run loads the config, seeds the route table and serves until the process
-// is interrupted (SIGINT/SIGTERM close the listener and all connections).
+// run builds the router straight from the config file — identity, listen
+// address and the remote route table all come from it (router.NewRouter) —
+// and serves until the process is interrupted: SIGINT/SIGTERM (Ctrl+C on
+// a console) close the listener and all connections.
 func run(configPath string) error {
-	cfg, err := router.LoadConfig(configPath)
+	r, err := router.NewRouter(configPath)
 	if err != nil {
 		return err
 	}
-	netId, err := cfg.NetId()
-	if err != nil {
-		return err
-	}
-	// router:= router.NewRouter() i want to refactor that,
-	// New router, shoulc include the LoadConfig("config.json")
-	// the config json includes "AmsRouter.NetId": "192.168.1.20.1.1" and "AmsRouter.TcpPort": 48898 we dont need anyting else!
-	// err:= router.Start();
-	// router.Run() should be handled internally
-	// defer router.Stop()
-
-	// something like Console.WriteLine("Press any Key to stop the ams router")
-	// Console.ReadKey()
-	
-	
-	r := router.NewRouterWithNetId(netId, cfg.ListenAddr())
-
-	// rename this function SeedRoutes, in config.LoadRoutes(....)
-	// later we also will need a function to add Routes like config.AddRoute(string Name,string Address, string NetID, .. Type)
-	// a rote   "AmsRouter.RemoteConnections": [
-      { "Name": "RemoteSystem1", "Address": "RemoteSystem1", "NetId": "192.168.1.21.1.1", "Type": "TCP_IP" },
-
-	cfg.SeedRoutes(r)
+	defer r.Stop()
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
 	go func() {
 		<-sigCh
 		r.Stop()
 	}()
 
 	fmt.Printf("adsrouter: %s (NetId %s) listening on %s, %d remote route(s)\n",
-		cfg.AmsRouter.Name, netId, cfg.ListenAddr(), len(cfg.AmsRouter.RemoteConnections))
+		r.Name(), r.NetId(), r.ListenAddr(), r.RouteCount())
+	fmt.Println("adsrouter: press Ctrl+C to stop")
 	return r.Run()
 }

@@ -36,7 +36,7 @@ const (
 	// 26000 sits in CUSTOMERPRIVATE (26000-26999), the range Beckhoff
 	// reserves for user servers (see reservedPortWarning).
 	defaultPort = 26000
-	
+
 	// defaultName is the device name reported via READ_DEVICE_INFO when
 	// -name is not given.
 	defaultName = "GoAdsServer"
@@ -44,27 +44,17 @@ const (
 
 // defaultRouterAddr is the TCP address of the AMS router on this machine;
 // the server never connects anywhere else (ads.RouterPort is 48898).
+// adsserver never starts a router of its own: on machines that already run
+// one (TwinCAT's AMS router, or our adsrouter) it registers with the
+// existing router instead of starting a second one.
 var defaultRouterAddr = net.JoinHostPort("127.0.0.1", strconv.Itoa(ads.RouterPort))
 
 func main() {
-	// keep it all in a simple main function, not to complicated, just use port 25000 for tests port:= 25000 ....
 	port := flag.Int("port", defaultPort,
 		"AMS port to register (25000-25999 CUSTOMER, 26000-26999 CUSTOMERPRIVATE; "+
 			"below 25000 is reserved for Beckhoff's own servers)")
 	name := flag.String("name", defaultName, "device name reported via READ_DEVICE_INFO")
 	flag.Parse()
-
-
-	// initialise server here server:= server.NewServer("GoAdsServer", 25000) thats enough
-	
-	// we need then to do something like server.AddSymbol{"MAIN.byByte", ads.DTByte, []byte{42})  // 42
-	// we need then to do something like server.AddSymbol{"MAIN.byWord", ads.DTWord, []byte{0x02, 0x01}) // 0x0102
-
-	// symbols:= server.Symbols() should return a map with all server symbols, 
-	// then we can use sybmols["MAIN.byByte"] .....
-	
-	// then do something like server.Start() ....
-	
 
 	if err := run(*port, *name); err != nil {
 		fmt.Fprintln(os.Stderr, "adsserver:", err)
@@ -106,7 +96,7 @@ func run(port int, name string) error {
 // (roadmap S7); serve only owns the signal wiring and the exit mapping.
 func serve(routerAddr string, port uint16, name string, sigCh chan os.Signal) error {
 	s := server.NewServer(name, port)
-	if err := addSampleSymbols(s.Table()); err != nil {
+	if err := addSampleSymbols(s); err != nil {
 		return err
 	}
 
@@ -163,7 +153,7 @@ func reservedPortWarning(port int) string {
 // MAIN.* variables of the C++ example project. All are writable — this is a
 // demo server — and the values are chosen to be recognizable on the wire:
 // 42 ('*'), 0x0102, 1000, -7, 3.5 (IEEE 754 LE), true.
-func addSampleSymbols(tbl *server.SymbolTable) error {
+func addSampleSymbols(s *server.Server) error {
 	symbols := []struct {
 		name     string
 		dataType uint32
@@ -177,7 +167,7 @@ func addSampleSymbols(tbl *server.SymbolTable) error {
 		{"MAIN.bBool", ads.DTBool, []byte{1}},                         // true
 	}
 	for _, sym := range symbols {
-		if _, err := tbl.Add(sym.name, sym.dataType, sym.value, true); err != nil {
+		if err := s.AddSymbol(sym.name, sym.dataType, sym.value); err != nil {
 			return fmt.Errorf("add symbol %s: %w", sym.name, err)
 		}
 	}
