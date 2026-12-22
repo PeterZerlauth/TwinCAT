@@ -40,9 +40,17 @@ func run(configPath string) error {
 	}
 	// router:= router.NewRouter() i want to refactor that,
 	// New router, shoulc include the LoadConfig("config.json")
-	// the config json includes "AmsRouter.NetId": "192.168.1.20.1.1" and "AmsRouter.Port":
+	// the config json includes "AmsRouter.NetId": "192.168.1.20.1.1" and "AmsRouter.TcpPort": 48898 we dont need anyting else!
+	// err:= router.Start();
+	// router.Run() should be handled internally
+	// defer router.Stop()
+
+	// something like Console.WriteLine("Press any Key to stop the ams router")
+	// Console.ReadKey()
+	
 	
 	r := router.NewRouterWithNetId(netId, cfg.ListenAddr())
+
 	cfg.SeedRoutes(r)
 
 	sigCh := make(chan os.Signal, 1)
