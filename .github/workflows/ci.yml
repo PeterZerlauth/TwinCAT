@@ -110,16 +110,21 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: |
           set +e
+          echo "== rate-limited run cleanup (diagnostic) =="
           ids="$(gh api "repos/$GH_REPO/actions/runs?per_page=20&status=completed" \
-            --jq ".workflow_runs[] | select(.name == \"CI\" and .id != $RUN_ID) | .id" 2>/dev/null)"
+            --jq ".workflow_runs[] | select(.name == \"CI\" and .id != $RUN_ID) | .id" 2>cleanup_err.log)"
+          echo "list-runs rc=$? stderr=$(cat cleanup_err.log 2>/dev/null)"
+          echo "candidate completed CI run ids (excl. current $RUN_ID): $(echo $ids | tr '\n' ' ')"
           for rid in $ids; do
             limited="$(gh api "repos/$GH_REPO/actions/runs/$rid/jobs" \
-              --jq '[.jobs[] | select((.name | contains("Go tests")) or (.name | contains("C++ harness"))) | .conclusion] | (length > 0) and all(. == "skipped")' 2>/dev/null)"
+              --jq '[.jobs[] | select((.name | contains("Go tests")) or (.name | contains("C++ harness"))) | .conclusion] | (length > 0) and all(. == "skipped")' 2>cleanup_err.log)"
+            echo "run $rid -> limited=$limited jobs-stderr=$(cat cleanup_err.log 2>/dev/null)"
             if [ "$limited" = "true" ]; then
-              gh api -X DELETE "repos/$GH_REPO/actions/runs/$rid" >/dev/null 2>&1 && \
-                echo "Deleted rate-limited run $rid"
+              del="$(gh api -X DELETE "repos/$GH_REPO/actions/runs/$rid" 2>cleanup_err.log)"
+              echo "  DELETE run $rid rc=$? detail=$(cat cleanup_err.log 2>/dev/null)"
             fi
           done
+          echo "== cleanup done =="
           exit 0
 
   test:
