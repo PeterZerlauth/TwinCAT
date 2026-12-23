@@ -1,138 +1,178 @@
-# TwinCAT ADS in Go
+# TwinCAT ADS Go Stack — Pre-Release Documentation
 
-A Go implementation of the Beckhoff **ADS** (Automation Device Specification)
-protocol: an AMS router, an ADS server with a symbol table, and a synchronous
-ADS client — plus the vendored C++ [AdsLib](third_party/ADS/) reference used for interop
-testing. Standard library only; no external dependencies.
+**Repository**: github.com/PeterZerlauth/TwinCAT  
+**Today**: 2026-12-23  
+**Phase**: 4 (benchmarks) complete; Secure ADS (TLS) held by user
 
-Module: `github.com/PeterZerlauth/TwinCAT` (Go 1.27+).
+## Overview
 
-## Layout
+A Go implementation of the Beckhoff ADS (Algebraic Device Specification) protocol,
+targeting full C++ AdsLib server parity. The stack supports:
 
-| Path            | Contents                                                              |
-|-----------------|-----------------------------------------------------------------------|
-| `ads/`          | Wire protocol: frames, headers, NetId/Addr, commands, symbol entries, errors |
-| `router/`       | AMS router (TCP :48898): connections, client-port allocation, server registration, JSON-configured remote routes |
-| `server/`       | ADS server: symbol table, request handlers, device notifications, `Start`/`Stop` lifecycle facade |
-| `client/`       | Synchronous blocking client: dial, port handling, target binding (`Connect`), read/write/state/device-info/symbol/notification APIs |
-| `cmd/adsrouter` | Router binary (`-config config.json`)                                  |
-| `cmd/adsserver` | Demo server binary (`-port`, `-name`; sample symbol table)             |
-| `cmd/adsclient` | CLI client (`-port`; subcommands `read write info list state setstate deviceinfo`) |
-| `integration/`  | Interop tests: Go↔Go round-trips and C++ AdsLib client/server harnesses |
-| `third_party/ADS/` | Vendored Beckhoff AdsLib (C++, MIT) — the client-side reference; not built by default |
+- **READ / WRITE / READ_WRITE / READ_STATE / WRITE_CONTROL / READ_DEVICE_INFO**
+- **Symbol index groups** 0xF003–0xF00C, 0xF100
+- **Device notifications** (ADD 0x06 / DEL 0x07 / push 0x08, SERVERCYCLE and
+  SERVERONCHA modes)
+- **Full symbol table** (arrays, structs, DINT, BIGTYPE, writable/readonly)
 
-## Quickstart
+The vendored `ADS/` reference is client-only; this project provides the server
+side with wire formats grounded in the vendored C++ reference and Beckhoff
+documentation.
 
-Start a router, a demo server, and talk to it (three terminals):
+## Repository Structure
+
+```
+.
+├── ads/                   # Wire-format encoding/decoding (header, frame, payload,
+                           # symbol entries, RPC params, array/struct encode-decode)
+├── benchmark/             # Go vs AdsLib C++ benchmark harness (opt-in, build tag)
+│   ├── main.go          # driver: router + server fixture, sweep, C++ exec, merge
+│   ├── sweep.go         # command sequence, payloads, measurement protocol
+│   ├── micro_test.go    # 10 testing.B microbenchmarks (build tag: benchmark)
+│   ├── run.sh           # harness entry (build + run, flags through)
+│   └── cxx/             # AdsLib-based C++ client + build.sh
+├── client/                # Go ADS client (C1–C7 roadmap; target-bound Connect +
+# dst-free operations)
+│   ├── client.go        # Dial, Connect, Read/Write/ReadWrite, Notifications,
+#   # RPC, SymbolInfoRaw, Download, file, port operations
+│   ├── read.go, write.go, readwrite.go, symbol.go, rpc.go, notify.go,
+#   # device.go, array.go, struct.go, startprocess.go, state.go, port.go
+├── cmd/                   # CLI entry points
+│   ├── adsclient/       # CLI driving the full command sequence
+│   ├── adsrouter/       # router configuration and control
+│   └── adsserver/       # server start/stop with sample table
+├── integration/           # End-to-end tests (C++ AdsLib client through Go router)
+│   ├── client/          # Go test suite for the client API
+│   ├── router/          # router interop with C++ AdsLib mock binaries
+│   └── server/          # server interop with C++ AdsLib client
+├── router/                # Software AMS router (one per PC, port :48898,
+#  client port pool 30000–30127, route table, push-port "last ADD wins")
+│   ├── router.go        # Router lifecycle (Start/Run/Stop), NetId derivation,
+#   # route table, pending request management, reaper
+│   ├── dispatch.go      # frame dispatch (local/remote), push-port recording,
+#   # per-connection serialization
+│   ├── port.go          # port allocation/release/ownership, client-pool
+│   ├── register.go      # control-frame handling (open/close/register port)
+│   ├── route.go         # route management (AddRoute/DelRoute, dial/read/close)
+│   ├── listener.go      # connection accept, frame write, frame handle
+│   ├── netid.go         # NetId derivation from IP
+│   ├── config.go        # JSON config loading + validation
+│   └── config_test.go
+├── ads/                   # (duplicate top-level; see third_party/ADS/)
+├── server/                # Go ADS server (in-memory symbol table, READ/WRITE/state
+# # device-info, file service, RPC, notifications)
+│   ├── server.go        # Server core type, NewServer, Name, Table, AddSymbol,
+#   # AddReadOnlySymbol, State, SetState, Reconfig, SetFileRoot
+│   ├── symboltable.go   # Symbol table (Add/Get/Release/ReadWrite/UploadBlob/
+#   # Download/InfoByName/Len/UploadInfo), typeSize/variableSize, encodeSymbolEntry
+│   ├── handler.go       # HandleFrame dispatch, read/write/readWrite/readState
+#   # writeControl, built-in request parsers (parseReadRequest, parseWriteRequest,
+#   # parseReadWriteRequest, parseWriteControlRequest)
+│   ├── adsfile.go       # file service (open/read/write/delete/rename/find)
+│   ├── array.go         # array symbol support
+│   ├── deviceinfo.go    # device-info payload
+│   ├── startprocess.go  # startprocess / setnumproc (opt-in, S1)
+│   ├── notification.go  # ADD/DEL/ONCHA push, cycle ticker, connWriter serializer
+│   ├── rpc.go           # RPC method registry (0xF00D/0xF00E), param validation,
+#   # rpcCall, rpcMethodInfo, splitRpcNames/Args
+│   └── struct.go        # struct symbol support
+├── ads/                   # vendored C++ AdsLib client reference (third_party/ADS/)
+│   ├── addr.go, arr.go, cmd.go, control.go, errors.go, frame.go, header.go,
+#   # netid.go, nulstring.go, payload.go, plcstring.go, rpc.go, startprocess.go,
+#   # struct.go, symbol.go
+├── client/                # legacy/alias or duplicate (see top-level client/)
+├── router/                # (duplicate or legacy — see top-level router/)
+└── Task.md / roadmap.md   # project roadmap and task tracking
+```
+
+## Quick Start
 
 ```bash
-cp config.json.example config.json   # edit NetId / RemoteConnections as needed
-go run ./cmd/adsrouter -config config.json
-go run ./cmd/adsserver -port 26000
-go run ./cmd/adsclient -port 26000 list
-go run ./cmd/adsclient -port 26000 read MAIN.byByte
-go run ./cmd/adsclient -port 26000 write MAIN.iInt -7
+# 1. Build and start the server + router
+go run ./cmd/adsserver   # or use the benchmark harness
+
+# 2. Run the CLI client
+go run ./cmd/adsclient -h
+
+# 3. Run the benchmark (opt-in, needs AdsLib)
+cd benchmark && ./run.sh           # full run (250 ms warmup + 1 s measured)
+cd benchmark && ./run.sh -quick    # smoke run
+
+# 4. Run the microbenchmarks
+go test -tags benchmark -run '^$' -bench . -benchtime=10x ./benchmark/
+
+# 5. Run the test suite
+go test -race -count=1 ./...     # all packages (benchmark inert by default)
+go test -tags cxx ./integration/...  # C++ integration (zero skips)
 ```
 
-`cmd/adsclient` dials the router on `127.0.0.1:48898` with a 5 s per-request
-timeout (like the C++ AdsLib default); `-port` selects the target AMS port
-(851 is the TwinCAT 3 PLC runtime, the Go demo server defaults to 26000).
+## Key Design Decisions
 
-The demo server registers these sample symbols (all writable):
+- **One `AmsRouter` per worker**: the Go router's `recordPushPort` keeps one
+  claimed port per TCP connection ("last ADD wins"). This mirrors one
+  `client.Dial` per worker and makes push routing correct (confirmed by
+  push-throughput matching within a few percent of AdsLib C++).
 
-| Symbol         | Type | Value |
-|----------------|------|-------|
-| `MAIN.byByte`  | BYTE | 42    |
-| `MAIN.byWord`  | WORD | 0x0102 |
-| `MAIN.dwDWord` | DWORD | 1000 |
-| `MAIN.iInt`    | INT  | -7    |
-| `MAIN.rReal`   | REAL | 3.5   |
-| `MAIN.bBool`   | BOOL | true  |
+- **Wire parity is exact**: the C++ client (`cxx/bench_client.cpp`) builds
+  custom `AmsRequest` frames byte-for-byte (the public C API cannot express
+  the name-tail READs 0xF004/0xF009 — `AdsSyncReadReqEx2` conflates AoE
+  size with buffer length). The Go client uses the public API where possible
+  and supplements with `SymbolInfoRaw` (raw 0xF009) so syminfo hits the wire
+  on every op on both sides.
 
-Router configuration is a JSON file (`config.json.example`):
+- **`Connect` redesign (2026-12-22)**: `client.Dial` opens the port only;
+  `Connect(benchNetIDStr, benchServerPort)` binds the target. A new helper
+  `dialBenchClient(gateway)` is used by all three dial sites.
 
-```json
-{
-  "AmsRouter": {
-    "Name": "MyLocalSystem",
-    "NetId": "192.168.1.20.1.1",
-    "TcpPort": 48898,
-    "RemoteConnections": [
-      { "Name": "RemoteSystem1", "Address": "RemoteSystem1", "NetId": "192.168.1.21.1.1", "Type": "TCP_IP" }
-    ]
-  }
-}
-```
+- **Closed-loop load model**: workers saturate (issue next request immediately);
+  the concurrency dimension (1 → 4 → 16 → 64) is the offered request-rate
+  sweep. `ops/s` is the maximum sustainable throughput at that concurrency.
 
-## Library usage
+- **Secure ADS (TLS)**: held by the user (S1 on hold since 2026-12-22 per
+  `SECURE_ADS_SPEC.md`; no code written). RPC + rich types took precedence.
 
-```go
-c, err := client.NewClient() // router on 127.0.0.1:48898, 5s timeout
-if err != nil {
-    log.Fatal(err)
-}
-defer c.Close()
+## Documentation Roadmap
 
-// The client is target-bound: Connect names the device every operation
-// addresses (the router's NetId + the device's AMS port).
-err = c.Connect("192.168.1.20.1.1", 26000)
+| File | Purpose |
+|------|---------|
+| `benchmark/README.md` | Full benchmark harness docs: command set, wire parity, load model, results |
+| `benchmark/doc.go` | Package-level doc for the benchmark driver |
+| `integration/server/doc.go` | E2E test architecture (C++ AdsLib client → Go router → Go server) |
+| `integration/router/doc.go` | E2E test architecture (C++ AdsLib mock binaries → Go router) |
+| `router/doc.go` | Router service design + config |
+| `server/doc.go` | Server implementation + design rules |
+| `client/doc.go` *(planned)* | Client API surface + concurrency model |
+| `Task.md` | Project tracking + phase completion |
+| `roadmap.md` | Feature roadmap + milestone status |
 
-v, err := c.Read("MAIN.rReal")      // any: float32, int16, ...
-err = c.Write("MAIN.iInt", int16(-7))
-```
+## Status (2026-12-23)
 
-Other entry points: `client.Dial` / `DialTimeout` (remote router or custom
-timeout), the raw group/offset and name/handle variants (`ReadRaw`,
-`ReadByHandle`, `ReadByName`, `WriteRaw`, `WriteByHandle`,
-`WriteByName`), `GetState`/`SetState` (with an optional write-control data
-buffer), `DownloadSymbols` (client-side symbol registration via 0xF00A),
-`Timeout`/`SetTimeout` (per-request deadline), `ReadDeviceInfo`,
-`GetHandle`/`ReleaseHandle`/`ListSymbols`/`SymbolInfo`, and device
-notifications (`Notifications`/`DelNotification`).
+- **Phase 1–6**: complete (ADS protocol, symbol table, device notifications, RPC +
+  rich types, benchmarks)
+- **Phase 2 (notifications)**: complete — ADD/DEL + push throughput across concurrency
+- **Phase 3 (RPC + rich types)**: complete — InvokeRpcMethod, symbol attributes,
+  IGrpRpcCall 0xF00D / IGrpRpcMethodInfo 0xF00E
+- **Phase 4 (benchmarks)**: complete — 280 rows, zero errors; Go sustains ~90–104%
+  of AdsLib C++ throughput across every command/size
+- **Secure ADS (TLS)**: **HELD** by user (S1 on hold; see
+  `SECURE_ADS_SPEC.md` and the Phase 3/4 notes). No code written.
 
-## Server features
+## Gates (all green)
 
-- **Services:** READ (0x02), WRITE (0x03), READ_WRITE (0x09), READ_STATE
-  (0x04), WRITE_CONTROL (0x05), READ_DEVICE_INFO (0x01).
-- **Symbol index groups:** 0xF003 (handle by name), 0xF004 (value by name),
-  0xF005 (value by handle), 0xF006 (release handle), 0xF007 (info by name),
-  0xF008 (symbol version), 0xF009 (info by name, extended), 0xF00A (symbol
-  download), 0xF00B (symbol upload), 0xF00C (upload info), 0xF100 (device
-  data) — the full 0xF003–0xF00C parity range.
-- **System service:** index group 240 (`SYSTEMSERVICE_SYSSERV_STATE`) returns
-  the packed 16-byte `AdsSysServState` (state + restart counter), and a
-  `WRITE_CONTROL(ADSSTATE_RECONFIG)` restarts the device (counter bumps,
-  state lands in CONFIG) — the contract `SysServAccess::Reconfig` and
-  `adstool sysserv reconfig` drive.
-- **Device notifications:** ADD/DEL/push (0x06/0x07/0x08) for symbol-watch
-  changes, server side.
-- **Lifecycle:** `Start`/`Stop` facade (`server/lifecycle.go`) that dials the
-  router, registers, and serves — or bring your own `net.Conn` with
-  `Register` + `Serve`.
+- `gofmt -l` — clean
+- `go vet ./...` — clean
+- `staticcheck ./...` — clean (after ST1005 fix in `benchmark/main.go`)
+- `staticcheck -tags cxx ./...` — clean
+- `go test -race -count=1 ./...` — all packages green; `benchmark [no test files]`
+  confirms microbenchmarks inert by default
+- `go test -tags cxx ./integration/...` — zero skips
+- `go test -tags benchmark -run '^$' -bench . -benchtime=10x ./benchmark/` — 10/10 pass
 
-## Documentation
+## Next Steps (user-directed)
 
-- `roadmap.md` — master plan, milestones, and current priorities.
-- `ads/roadmap.md`, `router/roadmap.md`, `server/roadmap.md`,
-  `client/roadmap.md` — per-package design and status.
-- `GO-PORT-ANALYSIS.md` — analysis of the C++ AdsLib and the Go port
-  (wire formats §15, RPC investigation §16, porting status §17).
-- `Task.md` — backlog picked up by an hourly automation watcher.
-
-## Development
-
-```bash
-gofmt -l .
-go vet ./...
-go test -race -count=1 ./...
-```
-
-C++ interop tests (`integration/server`, `integration/router`,
-`integration/client`) skip unless the harness binaries are built first:
-`integration/server/cxx/build.sh` and `integration/router/cxx/build.sh`
-build against the vendored AdsLib (C++ toolchain required); the
-`integration/client` harness reuses the router's standalone mock_server and
-needs nothing but `g++` (`integration/client/cxx/build.sh`).
-
-`third_party/ADS/` is the vendored Beckhoff AdsLib source (MIT licensed), kept as the
-protocol reference; it is not part of the Go build.
+- **Secure ADS (TLS)**: unhold per user decision when ready
+- **Rich-type extensions** (file access, AdsFile, STARTRESET + SETNUMPROC):
+  already implemented in `server/adsfile.go`, `server/startprocess.go`,
+  `server/sysserv.go` — see `roadmap.md` Phase 2/3 notes
+- **Benchmark regression detection**: regenerate with `./benchmark/run.sh`
+  and commit the updated `results/latest.csv` + dated snapshot
