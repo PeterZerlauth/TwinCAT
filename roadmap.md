@@ -61,10 +61,11 @@ package, an AMS **router** service, a synchronous **client**, and an ADS
 
 ## Build order (milestones)
 
-**Status (2026-12-22):** Milestones 1–6 done; Phase 2 (notifications) done;
+**Status (2026-12-23):** Milestones 1–6 done; Phase 2 (notifications) done;
 client API redesigned to the target-bound shape (`Connect` + dst-free
-operations — see the redesign section in client/roadmap.md). Remaining work
-in order: **the next steps below**, then Phase 3.
+operations — see the redesign section in client/roadmap.md); Phase 3 (RPC +
+rich types) done; Phase 4 (benchmarks) done. Remaining: **Secure ADS (TLS)** —
+held by the user (S1 on hold; see SECURE_ADS_SPEC.md and the Phase 3/4 notes).
 
 ## User suggestions (high priority)
 
@@ -523,6 +524,20 @@ stands vs. C++ and catch performance regressions.
   as an opt-in job.
 - **Exit:** harness scripts + a results table checked in; benchmark runs
   stay opt-in (never part of the default `go test ./...` gate).
+
+**Status (2026-12-23): COMPLETE.** The `benchmark/` harness is built: a Go
+driver + an AdsLib-based C++ client over one shared router/server/symbol-table
+fixture, walking the identical command sequence and payloads on both sides
+(fixed commands + notify_push + size-swept read/write/read-write by handle and
+name, 1 B → 1 MiB × concurrency 1 → 64). Wire parity is exact — the C++ client
+builds custom AdsLib `AmsRequest` frames (the public C API can't express the
+name-tail READs 0xF004/0xF009) with one `AmsRouter` per worker for correct push
+routing. Results are checked in (`benchmark/results/latest.csv`, 280 rows, zero
+errors): the Go stack sustains ~90–104% of AdsLib throughput across every
+command (only gap: 64 KiB–1 MiB writes at conc=64, a payload-copy cost). Ten
+in-process `testing.B` microbenchmarks sit behind the `benchmark` build tag.
+Benchmarks stay opt-in — never in the default `go test ./...` gate. Details:
+Task.md Phase 4 + `benchmark/README.md`.
 
 ## Design decisions (RESOLVED 2026-12-21, amended 2026-12-22)
 1. **Port registration** (router R6 / server S5): **statically declared.**

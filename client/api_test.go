@@ -1919,3 +1919,49 @@ func TestReadLoopExitsOnCloseWhileBlocked(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 }
+
+func TestSymbolInfoRaw(t *testing.T) {
+	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt)
+
+	var infoHits int32
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, offset, size, tail := parseReadReq(t, payload)
+		if group != ads.IGrpSymInfoByNameEx {
+			t.Errorf("SymbolInfoRaw group = %#x, want 0xF009 (no handle lookup)", group)
+			return nil
+		}
+		if offset != 0 || size != symbolInfoReadSize {
+			t.Errorf("SymbolInfoRaw offset/size = %d/%d, want 0/%d", offset, size, symbolInfoReadSize)
+		}
+		if string(tail) != "MAIN.n" {
+			t.Errorf("SymbolInfoRaw name tail = %q, want %q", tail, "MAIN.n")
+		}
+		atomic.AddInt32(&infoHits, 1)
+		return &fakeResp{payload: readDataPayload(blob)}
+	})
+
+	got, err := c.SymbolInfoRaw("MAIN.n")
+	if err != nil {
+		t.Fatalf("SymbolInfoRaw: %v", err)
+	}
+	entries, err := ads.ParseSymbolEntries(got)
+	if err != nil || len(entries) != 1 || entries[0].Name != "MAIN.n" {
+		t.Fatalf("SymbolInfoRaw blob parses to %+v, err %v", entries, err)
+	}
+
+	// No caching: every call is one wire hit, and a second call must not
+	// shortcut through the handle or info caches.
+	if _, err := c.SymbolInfoRaw("MAIN.n"); err != nil {
+		t.Fatalf("SymbolInfoRaw second call: %v", err)
+	}
+	if atomic.LoadInt32(&infoHits) != 2 {
+		t.Errorf("SymbolInfoRaw wire hits = %d, want 2", infoHits)
+	}
+
+	if _, err := c.SymbolInfoRaw(""); err == nil {
+		t.Error(`SymbolInfoRaw("") should fail`)
+	}
+}

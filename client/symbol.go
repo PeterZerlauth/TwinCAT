@@ -224,6 +224,35 @@ func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error) {
 	return entry, nil
 }
 
+// SymbolInfoRaw reads the info blob for one symbol (index group 0xF009,
+// IGrpSymInfoByNameEx) as a single round-trip, without the handle lookup
+// SymbolInfo performs and without touching the caches — the wire-level
+// counterpart of SymbolInfo. The blob holds exactly one ads.SymbolEntry;
+// parse it with ads.ParseSymbolEntries.
+func (c *Client) SymbolInfoRaw(name string) ([]byte, error) {
+	if name == "" {
+		return nil, fmt.Errorf("client: empty symbol name")
+	}
+	dst, err := c.target()
+	if err != nil {
+		return nil, err
+	}
+	req := ads.ReadRequest{IGroup: ads.IGrpSymInfoByNameEx, Size: symbolInfoReadSize}
+	payload := append(req.Encode(), []byte(name)...)
+	_, respPayload, err := c.request(dst, ads.CmdRead, payload)
+	if err != nil {
+		return nil, err
+	}
+	rr, err := ads.ParseReadResponse(respPayload)
+	if err != nil {
+		return nil, err
+	}
+	if rr.Result != 0 {
+		return nil, ads.Check(rr.Result, "client.SymbolInfoRaw")
+	}
+	return rr.Data, nil
+}
+
 // DownloadSymbols registers symbol definitions on the target device
 // (index group 0xF00A, IGrpSymDownload) — the client-side counterpart of
 // the symbol download a TwinCAT project performs when it activates
