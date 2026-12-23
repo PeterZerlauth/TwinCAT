@@ -1,6 +1,8 @@
 package router
 
 import (
+	"crypto/sha256"
+	"crypto/tls"
 	"fmt"
 	"net"
 	"strings"
@@ -17,8 +19,9 @@ const dialTimeout = 10 * time.Second
 // The connection is dialed lazily (first use) and re-dialed if it drops;
 // refs mirrors the C++ mapping refcount semantics.
 type route struct {
-	netId   ads.NetId // remote NetId
-	gateway string    // host or host:port of the remote router
+	netId   ads.NetId  // remote NetId
+	gateway string     // host or host:port of the remote router
+	tls     *TlsConfig // nil for plain TCP, non-nil for TLS (Secure ADS)
 
 	mu      sync.Mutex
 	conn    *amsConn // nil until connected
@@ -35,6 +38,15 @@ type route struct {
 // is incremented. The dial is attempted but a failure is not fatal: the
 // route stays registered and the dispatcher re-dials on first use.
 func (r *Router) AddRoute(netId ads.NetId, gateway string) error {
+	return r.AddRouteWithTLS(netId, gateway, nil)
+}
+
+// AddRouteWithTLS registers (or reuses) a route to the remote NetId via gateway
+// with optional TLS configuration. If tlsConfig is nil, the route uses plain TCP.
+// If tlsConfig is non-nil, the route uses TLS (Secure ADS). The dial is attempted
+// but a failure is not fatal: the route stays registered and the dispatcher
+// re-dials on first use.
+func (r *Router) AddRouteWithTLS(netId ads.NetId, gateway string, tlsConfig *TlsConfig) error {
 	gw := normalizeGateway(gateway)
 	r.mu.Lock()
 	rt, ok := r.routes[netId]
@@ -42,6 +54,7 @@ func (r *Router) AddRoute(netId ads.NetId, gateway string) error {
 		rt = &route{
 			netId:   netId,
 			gateway: gw,
+			tls:     tlsConfig,
 			owner:   r,
 		}
 		r.routes[netId] = rt
@@ -53,6 +66,11 @@ func (r *Router) AddRoute(netId ads.NetId, gateway string) error {
 		if rt.gateway != gw {
 			r.mu.Unlock()
 			return fmt.Errorf("route to %v already exists via %s (delete the old route first)", netId, rt.gateway)
+		}
+		// TLS config must match if both are set.
+		if (rt.tls == nil) != (tlsConfig == nil) {
+			r.mu.Unlock()
+			return fmt.Errorf("route to %v already exists with different TLS configuration (delete the old route first)", netId)
 		}
 		rt.refs++
 	}
@@ -147,13 +165,58 @@ func (rt *route) ensureConn() (*amsConn, error) {
 	return nil, ads.ErrMissingRoute
 }
 
-// dial opens the TCP connection to the remote router.
+// dial opens the TCP connection to the remote router (plain or TLS).
 func (rt *route) dial() (*amsConn, error) {
+	if rt.tls != nil {
+		return rt.dialTLS()
+	}
+
 	c, err := net.DialTimeout("tcp", rt.gateway, dialTimeout)
 	if err != nil {
 		return nil, err
 	}
 	return &amsConn{Conn: c, isRoute: true}, nil
+}
+
+// dialTLS opens a TLS connection to the remote router and performs the
+// TlsConnectInfo exchange (Secure ADS S1).
+func (rt *route) dialTLS() (*amsConn, error) {
+	tlsCfg, err := rt.tls.TLSPolicy()
+	if err != nil {
+		return nil, fmt.Errorf("tls config: %w", err)
+	}
+
+	// Dial with TLS.
+	tlsConn, err := tls.DialWithDialer(&net.Dialer{Timeout: dialTimeout}, "tcp", rt.gateway, tlsCfg)
+	if err != nil {
+		return nil, fmt.Errorf("tls dial: %w", err)
+	}
+
+	// For SelfSigned mode, verify fingerprint post-handshake.
+	if rt.tls.Mode == "SelfSigned" {
+		if len(tlsConn.ConnectionState().PeerCertificates) == 0 {
+			tlsConn.Close()
+			return nil, fmt.Errorf("self-signed mode: no peer certificate")
+		}
+
+		peerCert := tlsConn.ConnectionState().PeerCertificates[0]
+
+		// Compute SHA-256 fingerprint of the peer certificate.
+		fingerprint := sha256.Sum256(peerCert.Raw)
+		fingerprintHex := fmt.Sprintf("%x", fingerprint)
+
+		match, err := ads.FingerprintMatches(fingerprint[:], rt.tls.Fingerprint)
+		if err != nil {
+			tlsConn.Close()
+			return nil, fmt.Errorf("fingerprint comparison: %w", err)
+		}
+		if !match {
+			tlsConn.Close()
+			return nil, fmt.Errorf("fingerprint mismatch: got %s, want %s", fingerprintHex, rt.tls.Fingerprint)
+		}
+	}
+
+	return &amsConn{Conn: tlsConn, isRoute: true, isTLS: true}, nil
 }
 
 // close terminates the route's connection, if any, and marks the route

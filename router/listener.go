@@ -18,6 +18,10 @@ type amsConn struct {
 	// and legitimately run port 0, so they are exempt from the port-0
 	// data-frame guard in handleFrame.
 
+	// isTLS is true for TLS connections (Secure ADS). TLS connections use
+	// headerless frames (no 6-byte TCP header).
+	isTLS bool
+
 	// claimedPort is the port the client claimed on the ADD (0x06) it
 	// last forwarded (hdr.SourcePort of that request), used to restore
 	// the client's port on device notification pushes (deliverPush).
