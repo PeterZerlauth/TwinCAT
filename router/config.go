@@ -16,19 +16,28 @@ const DefaultTcpPort = ads.RouterPort
 // connections (SECURE_ADS_SPEC.md §12; TwinCAT uses 8016).
 const DefaultTlsPort = 8016
 
+// TlsUserConfig is one inbound-authorized credential pair
+// (SECURE_ADS_SPEC.md §12.2 Servers[].AllowedUsers). Plaintext storage is
+// documented and user-accepted (§4.2, §13 S4).
+type TlsUserConfig struct {
+	Username string `json:"Username"`
+	Password string `json:"Password"`
+}
+
 // TlsConnConfig is the on-disk TLS configuration for an outbound route or
 // the inbound listener (SECURE_ADS_SPEC.md §12). It mirrors router.TlsConfig
 // but is the JSON-facing shape; ToRuntime converts it.
 type TlsConnConfig struct {
-	Mode        string `json:"Mode"`        // "SelfSigned" or "SharedCA"
-	Fingerprint string `json:"Fingerprint"` // SelfSigned: expected SHA-256 (hex)
-	CertFile    string `json:"CertFile"`    // PEM client/server cert
-	KeyFile     string `json:"KeyFile"`     // PEM private key
-	CaFile      string `json:"CaFile"`      // PEM CA cert (SharedCA)
-	IgnoreCn    bool   `json:"IgnoreCn"`    // skip hostname verification
-	Username    string `json:"Username"`    // optional credential
-	Password    string `json:"Password"`    // optional credential
-	Hostname    string `json:"Hostname"`    // override sent hostname
+	Mode         string          `json:"Mode"`         // "SelfSigned" or "SharedCA"
+	Fingerprint  string          `json:"Fingerprint"`  // SelfSigned: expected SHA-256 (hex)
+	CertFile     string          `json:"CertFile"`     // PEM client/server cert
+	KeyFile      string          `json:"KeyFile"`      // PEM private key
+	CaFile       string          `json:"CaFile"`       // PEM CA cert (SharedCA)
+	IgnoreCn     bool            `json:"IgnoreCn"`     // skip hostname verification
+	Username     string          `json:"Username"`     // optional credential
+	Password     string          `json:"Password"`     // optional credential
+	Hostname     string          `json:"Hostname"`     // override sent hostname
+	AllowedUsers []TlsUserConfig `json:"AllowedUsers"` // inbound-accepted credentials
 }
 
 // ToRuntime converts the on-disk config to the runtime *TlsConfig, or nil
@@ -37,7 +46,7 @@ func (t *TlsConnConfig) ToRuntime() *TlsConfig {
 	if t == nil || t.Mode == "" {
 		return nil
 	}
-	return &TlsConfig{
+	rt := &TlsConfig{
 		Mode:        t.Mode,
 		Fingerprint: t.Fingerprint,
 		CertFile:    t.CertFile,
@@ -48,6 +57,13 @@ func (t *TlsConnConfig) ToRuntime() *TlsConfig {
 		Password:    t.Password,
 		Hostname:    t.Hostname,
 	}
+	if len(t.AllowedUsers) > 0 {
+		rt.AllowedUsers = make([]TlsUser, len(t.AllowedUsers))
+		for i, u := range t.AllowedUsers {
+			rt.AllowedUsers[i] = TlsUser(u)
+		}
+	}
+	return rt
 }
 
 // RemoteConn is one entry of the router's route table: a remote system

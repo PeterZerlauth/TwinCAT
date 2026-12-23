@@ -1,6 +1,7 @@
 package router
 
 import (
+	"crypto/subtle"
 	"crypto/tls"
 	"encoding/binary"
 	"errors"
@@ -63,13 +64,38 @@ func authorizeTlsConnectInfo(req ads.TlsConnectInfo, cfg *TlsConfig) uint8 {
 		return ads.TlsErrUnsupportedVer
 	}
 
-	// Credential check when the client forces it.
-	if req.Flags&ads.FlagForcePwdChk != 0 {
-		if req.Username != cfg.Username || req.Password != cfg.Password {
-			return ads.TlsErrBadUserOrPwd
-		}
+	// Credential check when the client forces it (SECURE_ADS_SPEC.md
+	// §13 S4): a configured AllowedUsers list is authoritative, otherwise
+	// the single Username/Password pair is the fallback. Comparisons are
+	// constant-time.
+	if req.Flags&ads.FlagForcePwdChk != 0 && !credentialsOk(req, cfg) {
+		return ads.TlsErrBadUserOrPwd
 	}
 	return ads.TlsErrNone
+}
+
+// credentialsOk reports whether the request's credentials are accepted by
+// the listener config. An AllowedUsers list, when present, is
+// authoritative; the single Username/Password pair is the fallback. Every
+// candidate is compared without early exit so the timing does not leak
+// which entry matched.
+func credentialsOk(req ads.TlsConnectInfo, cfg *TlsConfig) bool {
+	if len(cfg.AllowedUsers) > 0 {
+		ok := 0
+		for _, u := range cfg.AllowedUsers {
+			ok |= credentialMatch(req.Username, req.Password, u.Username, u.Password)
+		}
+		return ok == 1
+	}
+	return credentialMatch(req.Username, req.Password, cfg.Username, cfg.Password) == 1
+}
+
+// credentialMatch returns 1 when both the username and the password equal
+// the expected pair, using constant-time comparison (crypto/subtle).
+func credentialMatch(gotUser, gotPwd, wantUser, wantPwd string) int {
+	u := subtle.ConstantTimeCompare([]byte(gotUser), []byte(wantUser))
+	p := subtle.ConstantTimeCompare([]byte(gotPwd), []byte(wantPwd))
+	return u & p
 }
 
 // handleTlsConnectInfoServer runs the server half of the TlsConnectInfo

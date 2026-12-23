@@ -7,6 +7,15 @@ import (
 	"os"
 )
 
+// TlsUser is one inbound-authorized credential pair for the TLS listener
+// (SECURE_ADS_SPEC.md §12.2 Servers[].AllowedUsers). Plaintext storage in
+// the config file is documented and user-accepted (§4.2 exposure note, §13
+// S4); comparisons are constant-time.
+type TlsUser struct {
+	Username string
+	Password string
+}
+
 // TlsConfig holds the TLS configuration for a router connection or inbound
 // listener. It mirrors the C++ TlsConfig semantics (SECURE_ADS_SPEC.md §11).
 type TlsConfig struct {
@@ -33,6 +42,14 @@ type TlsConfig struct {
 	// when FLAG_ADD_REMOTE is set.
 	Username string
 	Password string
+
+	// AllowedUsers lists the inbound credentials the TLS listener accepts
+	// when a client requests a forced password check (FLAG_FORCE_PWD_CHECK,
+	// SECURE_ADS_SPEC.md §13 S4). When non-empty it is authoritative;
+	// otherwise the single Username/Password pair above is used as the
+	// fallback. Wrong or missing credentials are refused with
+	// TlsErrBadUserOrPwd (error code 4).
+	AllowedUsers []TlsUser
 
 	// Hostname is the hostname to send in TlsConnectInfo. If empty, uses
 	// the local hostname.
