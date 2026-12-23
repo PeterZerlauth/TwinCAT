@@ -18,8 +18,9 @@ import (
 // 131-133) the AdsFile client drives: FOPEN/FCLOSE/FREAD/FWRITE over a
 // handle table, FDELETE/FRENAME/FFILEFIND over paths. Files live in a
 // host-directory jail (the FileStore root): client paths are resolved
-// inside it, so the service can never touch anything outside. The root is
-// unset (service disabled) until SetFileRoot names one.
+// inside it — lexically and through symlinks (resolve/checkSymlinks) —
+// so the service never touches anything outside. The root is unset
+// (service disabled) until SetFileRoot names one.
 //
 // Wire contract (AdsFile.cpp): every group rides CmdReadWrite. FOPEN
 // carries the FOpenFlags in IOffset and the path in the write data and
@@ -48,8 +49,9 @@ type findCursor struct {
 // (TwinCAT's own file service is serialized too). It has its own mutex,
 // never s.mu: file operations touch no server state.
 type FileStore struct {
-	mu   sync.Mutex
-	root string // jail directory; "" disables the file service
+	mu       sync.Mutex
+	root     string // jail directory; "" disables the file service
+	rootReal string // root with symlinks resolved (the containment baseline)
 
 	handles    map[uint32]*os.File // FOPEN handle -> open file
 	nextHandle uint32              // next handle to allocate (starts at 1)
@@ -81,7 +83,8 @@ func (fs *FileStore) requireEnabled() error {
 // resolve maps a client path onto a path inside the file root: Windows
 // backslashes become slashes, a leading slash is stripped (TwinCAT paths
 // are absolute from the device root; ours from the jail root), and the
-// result must not escape the root. The caller holds fs.mu.
+// result must not escape the root — lexically (a "../" walk) or through a
+// symlink (checkSymlinks). The caller holds fs.mu.
 func (fs *FileStore) resolve(path string) (string, error) {
 	if strings.ContainsRune(path, 0) {
 		return "", symError(ads.ErrDeviceInvalidParam.Code, "file path contains NUL")
@@ -97,7 +100,49 @@ func (fs *FileStore) resolve(path string) (string, error) {
 		return "", symError(ads.ErrDeviceInvalidParam.Code,
 			"file path escapes the file root: "+path)
 	}
+	if err := fs.checkSymlinks(full); err != nil {
+		return "", err
+	}
 	return full, nil
+}
+
+// checkSymlinks verifies that full does not leave the jail through a
+// symlink: the deepest existing portion of the path is resolved to its
+// real location and must stay inside the real root (SetFileRoot resolves
+// the root itself, so a symlinked root path compares correctly). A path
+// that cannot be resolved — a dangling symlink, for instance — is
+// rejected: a create through it would land at an unverifiable target.
+//
+// The check runs at request time; a local actor who can rewrite the jail's
+// contents could swap a component for a symlink between this check and
+// the operation (TOCTOU). Closing that fully needs per-component
+// openat(O_NOFOLLOW), which Go does not expose portably (the Windows job
+// builds this package too), so the service trusts the jail's contents —
+// the operator-chosen directory should not be writable by untrusted
+// parties. The caller holds fs.mu.
+func (fs *FileStore) checkSymlinks(full string) error {
+	prefix := full
+	for {
+		if _, err := os.Lstat(prefix); err == nil {
+			break
+		}
+		parent := filepath.Dir(prefix)
+		if parent == prefix {
+			break // cannot happen below an existing root; be safe anyway
+		}
+		prefix = parent
+	}
+	real, err := filepath.EvalSymlinks(prefix)
+	if err != nil {
+		return symError(ads.ErrDeviceInvalidParam.Code,
+			"file path cannot be resolved (dangling symlink?): "+full)
+	}
+	rel, err := filepath.Rel(fs.rootReal, real)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return symError(ads.ErrDeviceInvalidParam.Code,
+			"file path escapes the file root through a symlink: "+full)
+	}
+	return nil
 }
 
 // newFindCursor registers a directory walk starting at startPos and
@@ -108,11 +153,19 @@ func (fs *FileStore) newFindCursor(entries []ads.FileFindData, startPos int) uin
 		fs.findOrder = fs.findOrder[1:]
 		delete(fs.finds, oldest)
 	}
+	// Skip handles still in use: after a uint32 wrap the counter can point
+	// at a live cursor, and reusing it would silently rebind that walk.
 	h := fs.nextFind
-	fs.nextFind++
-	if fs.nextFind < 2 { // wrap without reusing 1 (GENERIC) or 0
-		fs.nextFind = 2
+	for {
+		if h < 2 {
+			h = 2 // never hand out 0 or 1 (GENERIC)
+		}
+		if fs.finds[h] == nil {
+			break
+		}
+		h++
 	}
+	fs.nextFind = h + 1
 	fs.finds[h] = &findCursor{entries: entries, pos: startPos}
 	fs.findOrder = append(fs.findOrder, h)
 	return h
@@ -187,8 +240,20 @@ func (s *Server) fileOpen(req ads.ReadWriteRequest) ([]byte, error) {
 	if err != nil {
 		return nil, fileErr(err, "file open")
 	}
+	// Skip handles still in use: after a uint32 wrap the counter can point
+	// at a live file, and reusing it would silently rebind that client's
+	// open file (and leak the old descriptor).
 	h := fs.nextHandle
-	fs.nextHandle++
+	for {
+		if h == 0 {
+			h = 1 // the wrap landed on the reserved zero handle
+		}
+		if fs.handles[h] == nil {
+			break
+		}
+		h++
+	}
+	fs.nextHandle = h + 1
 	fs.handles[h] = f
 
 	b := make([]byte, 4)

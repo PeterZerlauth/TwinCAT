@@ -212,12 +212,15 @@ func (s *Server) Reconfig(devState uint16) error {
 // index groups (FOPEN/FCLOSE/FREAD/FWRITE/FDELETE/FRENAME/FFILEFIND,
 // adsfile.go) — rooted at dir, which must be an existing directory.
 // Client paths resolve inside dir: Windows backslashes become slashes, a
-// leading slash is stripped, and anything escaping the root is rejected
-// with ErrDeviceInvalidParam. Without a file root the file groups answer
-// ErrServiceNotSupported, so the service stays off unless asked for
-// (exposing a host directory is the operator's decision — cmd/adsserver's
-// -filedir). Call before Start/Serve, like the symbol table; changing the
-// root while the server serves races the open-handle table.
+// leading slash is stripped, and anything escaping the root — lexically
+// or through a symlink (the root's own symlinks are resolved once here,
+// and every request path is re-checked against the real root) — is
+// rejected with ErrDeviceInvalidParam. Without a file root the file groups
+// answer ErrServiceNotSupported, so the service stays off unless asked
+// for (exposing a host directory is the operator's decision —
+// cmd/adsserver's -filedir). Call before Start/Serve, like the symbol
+// table; changing the root while the server serves races the open-handle
+// table.
 func (s *Server) SetFileRoot(dir string) error {
 	if dir == "" {
 		return errors.New("server: SetFileRoot: empty dir")
@@ -233,9 +236,17 @@ func (s *Server) SetFileRoot(dir string) error {
 	if err != nil {
 		return fmt.Errorf("server: SetFileRoot: %w", err)
 	}
+	// The containment baseline is the root with symlinks resolved, so a
+	// jail reached through a symlinked path still compares correctly
+	// (adsfile.go checkSymlinks).
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return fmt.Errorf("server: SetFileRoot: %w", err)
+	}
 	s.files.mu.Lock()
 	defer s.files.mu.Unlock()
 	s.files.root = abs
+	s.files.rootReal = real
 	return nil
 }
 

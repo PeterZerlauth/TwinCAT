@@ -245,7 +245,9 @@ Mirrors the Open list in Task.md, topmost first:
    done 2026-12-23 (group 240 SYSTEMSERVICE_SYSSERV_STATE + RECONFIG,
    server/sysserv.go; `adstool sysserv reconfig` verified). AdsFile done
    2026-12-23 (groups 120–123/131–133 over a jailed host directory,
-   server/adsfile.go + client/adsfile.go; `adstool file` verified).
+   server/adsfile.go + client/adsfile.go; `adstool file` verified); jail
+   hardened 2026-12-23 (symlink-aware containment against the realpath'd
+   root — escaping/dangling links rejected; wrap-safe handle allocation).
    Remaining: other system-service groups (STARTPROCESS 500, SETNUMPROC
    1200).
 10. **Phase 3.** RPC method invocation — symbol attributes +
@@ -480,10 +482,10 @@ tests.
 - More index groups, file access. SysServAccess equivalent done 2026-12-23
   (group 240 + RECONFIG, server/sysserv.go); AdsFile done 2026-12-23
   (groups 120–123/131–133, server/adsfile.go + client/adsfile.go,
-  `adstool file` verified); remaining: other system-service groups
-  (STARTPROCESS 500, SETNUMPROC 1200). (The typed `AdsVariable<T>`-style
-  helpers are subsumed by the redesigned target-bound `Read`/`Write`, done
-  2026-12-22.)
+  `adstool file` verified; jail symlink-hardened 2026-12-23); remaining:
+  other system-service groups (STARTPROCESS 500, SETNUMPROC 1200). (The
+  typed `AdsVariable<T>`-style helpers are subsumed by the redesigned
+  target-bound `Read`/`Write`, done 2026-12-22.)
 
 ### Phase 4 — Benchmarks (Go vs C++ AdsLib)
 

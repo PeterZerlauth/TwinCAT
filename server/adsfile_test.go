@@ -446,3 +446,149 @@ func TestFileFindEmptyDir(t *testing.T) {
 		t.Errorf("file/* listing = 0x%X, want ErrDeviceNotFound", got)
 	}
 }
+
+// TestFileSymlinkJail checks that symlinks inside the jail cannot reach
+// outside it: every file group must reject paths that leave the root once
+// symlinks are resolved, while links that stay inside the jail keep working.
+func TestFileSymlinkJail(t *testing.T) {
+	s, root := fileServer(t)
+
+	// An "outside" directory the jail must never touch.
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secret, []byte("TOPSECRET"), 0o644); err != nil {
+		t.Fatalf("write secret: %v", err)
+	}
+
+	// Symlink fixtures. Skip the whole test on platforms where symlinks
+	// cannot be created (e.g. Windows without developer mode).
+	symlink := func(target, link string) {
+		t.Helper()
+		if err := os.Symlink(target, link); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+	symlink(outside, filepath.Join(root, "dirlink"))
+	symlink(secret, filepath.Join(root, "filelink"))
+	symlink(filepath.Join(outside, "missing"), filepath.Join(root, "dangling"))
+	writeFileF(t, s, "/real.txt", "inside")
+	symlink("real.txt", filepath.Join(root, "inlink")) // relative, inside
+	if err := os.Mkdir(filepath.Join(root, "realdir"), 0o755); err != nil {
+		t.Fatalf("mkdir realdir: %v", err)
+	}
+	writeFileF(t, s, "/realdir/f.txt", "f")
+	symlink("realdir", filepath.Join(root, "inDirLink"))
+
+	reject := func(what, path string, payload []byte) {
+		t.Helper()
+		_, resp := call(t, s, ads.CmdReadWrite, payload)
+		if result, _ := fileResp(t, resp); result == 0 {
+			t.Errorf("%s %q: result = 0, want rejection", what, path)
+		}
+	}
+
+	// Reads through escaping links are rejected.
+	reject("FOPEN read", "/filelink",
+		rwPayload(ads.IGrpSysServFOpen, uint32(ads.FOpenRead), 4, []byte("/filelink")...))
+	reject("FOPEN read", "/dirlink/secret.txt",
+		rwPayload(ads.IGrpSysServFOpen, uint32(ads.FOpenRead), 4, []byte("/dirlink/secret.txt")...))
+
+	// Writes through escaping links are rejected and touch nothing
+	// outside (ENSURE_DIR must not create anything either).
+	reject("FOPEN write", "/dirlink/pwned",
+		rwPayload(ads.IGrpSysServFOpen,
+			uint32(ads.FOpenWrite|ads.FOpenBinary|ads.FOpenEnsureDir), 4,
+			[]byte("/dirlink/pwned")...))
+	if _, err := os.Lstat(filepath.Join(outside, "pwned")); !os.IsNotExist(err) {
+		t.Errorf("outside/pwned exists after rejected write: %v", err)
+	}
+
+	// The find groups reject escaping paths too (stat and listing).
+	reject("FFILEFIND stat", "/dirlink",
+		rwPayload(ads.IGrpSysServFFind, 1, ads.FileFindDataSize, []byte("/dirlink")...))
+	reject("FFILEFIND list", "/dirlink/*",
+		rwPayload(ads.IGrpSysServFFind, 1, ads.FileFindDataSize, []byte("/dirlink/*")...))
+
+	// Delete through an escaping link is rejected and the target
+	// survives.
+	reject("FDELETE", "/filelink",
+		rwPayload(ads.IGrpSysServFDelete, uint32(ads.FOpenRead|ads.FOpenEnableDir), 0,
+			[]byte("/filelink")...))
+	if _, err := os.Lstat(secret); err != nil {
+		t.Errorf("secret.txt gone after rejected delete: %v", err)
+	}
+
+	// Dangling symlinks are rejected, not followed into errors.
+	reject("FOPEN dangling", "/dangling",
+		rwPayload(ads.IGrpSysServFOpen, uint32(ads.FOpenRead), 4, []byte("/dangling")...))
+
+	// Links that stay inside the jail keep working.
+	h := openTestFile(t, s, "/inlink", ads.FOpenRead)
+	_, payload := call(t, s, ads.CmdReadWrite,
+		rwPayload(ads.IGrpSysServFRead, h, 64))
+	if result, data := fileResp(t, payload); result != 0 || string(data) != "inside" {
+		t.Errorf("read via inlink: result = 0x%X, data = %q, want 0/\"inside\"", result, data)
+	}
+	if _, payload := call(t, s, ads.CmdReadWrite,
+		rwPayload(ads.IGrpSysServFClose, h, 0)); func() bool {
+		r, _ := fileResp(t, payload)
+		return r != 0
+	}() {
+		t.Error("FCLOSE inlink failed")
+	}
+	_, payload = call(t, s, ads.CmdReadWrite,
+		rwPayload(ads.IGrpSysServFFind, 1, ads.FileFindDataSize, []byte("/inlink")...))
+	if result, _ := fileResp(t, payload); result != 0 {
+		t.Errorf("FFILEFIND stat /inlink = 0x%X, want 0", result)
+	}
+	_, payload = call(t, s, ads.CmdReadWrite,
+		rwPayload(ads.IGrpSysServFFind, 1, ads.FileFindDataSize, []byte("/inDirLink/*")...))
+	result, _ := fileResp(t, payload)
+	if result != 0 {
+		t.Fatalf("FFILEFIND /inDirLink/* = 0x%X, want 0", result)
+	}
+	if item := findEntry(t, payload); item.Name != "f.txt" {
+		t.Errorf("inDirLink child = %q, want f.txt", item.Name)
+	}
+}
+
+// TestFileHandleAllocationSkipsInUse checks the wraparound-safe handle
+// allocation: after a counter wrap, FOPEN and the find cursor must skip
+// handles that are still in use instead of rebinding them.
+func TestFileHandleAllocationSkipsInUse(t *testing.T) {
+	s, _ := fileServer(t)
+	fs := s.files
+
+	// Force the file-handle counter into a wrap position with handles
+	// 1..3 occupied.
+	fs.mu.Lock()
+	fs.handles[1] = &os.File{}
+	fs.handles[2] = &os.File{}
+	fs.handles[3] = &os.File{}
+	fs.nextHandle = 1
+	fs.mu.Unlock()
+
+	h := openTestFile(t, s, "/wrapped.txt",
+		ads.FOpenWrite|ads.FOpenBinary|ads.FOpenEnsureDir)
+	if h <= 3 {
+		t.Errorf("wrapped FOPEN handle = %d, want > 3 (must skip in-use handles)", h)
+	}
+	if _, payload := call(t, s, ads.CmdReadWrite,
+		rwPayload(ads.IGrpSysServFClose, h, 0)); func() bool {
+		r, _ := fileResp(t, payload)
+		return r != 0
+	}() {
+		t.Error("FCLOSE wrapped handle failed")
+	}
+
+	// Same for find cursors: 2 and 3 busy, counter wrapped to 2.
+	fs.mu.Lock()
+	fs.finds[2] = &findCursor{}
+	fs.finds[3] = &findCursor{}
+	fs.nextFind = 2
+	h2 := fs.newFindCursor(nil, 0)
+	fs.mu.Unlock()
+	if h2 <= 3 {
+		t.Errorf("wrapped cursor handle = %d, want > 3 (must skip in-use handles)", h2)
+	}
+}
