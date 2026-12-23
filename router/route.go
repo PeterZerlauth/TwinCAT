@@ -3,8 +3,11 @@ package router
 import (
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/binary"
 	"fmt"
+	"io"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -216,7 +219,78 @@ func (rt *route) dialTLS() (*amsConn, error) {
 		}
 	}
 
+	// Perform the TlsConnectInfo handshake (client half, SECURE_ADS_SPEC.md §3).
+	if err := exchangeTlsConnectInfo(tlsConn, rt.owner.netId, rt.tls); err != nil {
+		tlsConn.Close()
+		return nil, err
+	}
+
 	return &amsConn{Conn: tlsConn, isRoute: true, isTLS: true}, nil
+}
+
+// exchangeTlsConnectInfo sends the client TlsConnectInfo request over the
+// TLS connection and reads/validates the server response (SECURE_ADS_SPEC.md §3).
+//
+// Request construction: version=1 (set by Encode), netId=local router NetId,
+// hostname=configured or the OS hostname. SELF_SIGNED mode sets FLAG_SELF_SIGNED;
+// credentials additionally set FLAG_ADD_REMOTE|FLAG_IP_ADDR|FLAG_IGNORE_CN|
+// FLAG_FORCE_PWD_CHECK and append username/password.
+//
+// Response validation: FLAG_RESPONSE and FLAG_AMS_ALLOWED must be set and the
+// error code must be 0; trailing bytes are discarded by the decoder.
+func exchangeTlsConnectInfo(conn net.Conn, localNetId ads.NetId, cfg *TlsConfig) error {
+	req := ads.TlsConnectInfo{
+		NetId:    localNetId,
+		Hostname: cfg.Hostname,
+	}
+	if req.Hostname == "" {
+		h, err := os.Hostname()
+		if err != nil {
+			h = ""
+		}
+		req.Hostname = h
+	}
+	if cfg.Mode == "SelfSigned" {
+		req.Flags |= ads.FlagSelfSigned
+	}
+	if cfg.Username != "" || cfg.Password != "" {
+		req.Flags |= ads.FlagAddRemote | ads.FlagIPAddr | ads.FlagIgnoreCn | ads.FlagForcePwdChk
+		req.Username = cfg.Username
+		req.Password = cfg.Password
+	}
+
+	if _, err := conn.Write(req.Encode()); err != nil {
+		return fmt.Errorf("write tls connect info: %w", err)
+	}
+
+	// Read the length-prefixed response.
+	var lenBuf [2]byte
+	if _, err := io.ReadFull(conn, lenBuf[:]); err != nil {
+		return fmt.Errorf("read tls connect info length: %w", err)
+	}
+	totalLen := int(binary.LittleEndian.Uint16(lenBuf[:]))
+	if totalLen < 64 {
+		return fmt.Errorf("tls connect info response too short: %d", totalLen)
+	}
+	rest := make([]byte, totalLen-2)
+	if _, err := io.ReadFull(conn, rest); err != nil {
+		return fmt.Errorf("read tls connect info body: %w", err)
+	}
+	resp, err := ads.DecodeTlsConnectInfo(append(lenBuf[:], rest...))
+	if err != nil {
+		return fmt.Errorf("decode tls connect info response: %w", err)
+	}
+
+	if resp.Error != ads.TlsErrNone {
+		return fmt.Errorf("tls connect info refused: error code %d", resp.Error)
+	}
+	if resp.Flags&ads.FlagResponse == 0 {
+		return fmt.Errorf("tls connect info response missing FLAG_RESPONSE")
+	}
+	if resp.Flags&ads.FlagAmsAllowed == 0 {
+		return fmt.Errorf("tls connect info response missing FLAG_AMS_ALLOWED")
+	}
+	return nil
 }
 
 // close terminates the route's connection, if any, and marks the route
