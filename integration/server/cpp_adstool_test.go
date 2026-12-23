@@ -131,7 +131,7 @@ func adstoolExitCode(t *testing.T, bin, gwAddr string, stdin []byte, args ...str
 func TestAdsToolState(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
-	startGoServer(t, r, "")
+	startGoServer(t, r, "", false)
 	gw := r.Address()
 
 	out := requireAdstoolOK(t, bin, gw, nil, "state")
@@ -153,7 +153,7 @@ func TestAdsToolState(t *testing.T) {
 func TestAdsToolVar(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
-	startGoServer(t, r, "")
+	startGoServer(t, r, "", false)
 	gw := r.Address()
 
 	for _, tc := range []struct{ typ, sym, want string }{
@@ -193,7 +193,7 @@ func TestAdsToolVar(t *testing.T) {
 func TestAdsToolRaw(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
-	startGoServer(t, r, "")
+	startGoServer(t, r, "", false)
 	gw := r.Address()
 
 	// Pure read of handle 1 (MAIN.nCounter): 4 raw bytes, no newline.
@@ -228,7 +228,7 @@ func TestAdsToolRaw(t *testing.T) {
 func TestAdsToolPlc(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
-	startGoServer(t, r, "")
+	startGoServer(t, r, "", false)
 	gw := r.Address()
 
 	// show-symbols prints one JSON object per entry; the hex fields are
@@ -297,7 +297,7 @@ func TestAdsToolPlc(t *testing.T) {
 func TestAdsToolSysServ(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
-	startGoServer(t, r, "")
+	startGoServer(t, r, "", false)
 	gw := r.Address()
 
 	// The server starts registered (RUN); reconfig must restart it into
@@ -321,7 +321,7 @@ func TestAdsToolFile(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
 	root := t.TempDir()
-	startGoServer(t, r, root)
+	startGoServer(t, r, root, false)
 	gw := r.Address()
 
 	hostPath := func(rel string) string { return filepath.Join(root, rel) }
@@ -408,4 +408,53 @@ func TestAdsToolFile(t *testing.T) {
 	if code := adstoolExitCode(t, bin, gw, nil, "file", "delete", "/other.txt"); code == 0 {
 		t.Errorf("delete of missing file exited 0, want non-zero (1804)")
 	}
+}
+
+// TestAdsToolStartProcess checks the startprocess command against the
+// server's process-spawning service (SYSTEMSERVICE_STARTPROCESS, group
+// 500 over CmdWrite): adstool sends the AdsStartProcessHeader image and
+// the server spawns a detached child; a server without the service
+// answers ErrServiceNotSupported (non-zero exit).
+func TestAdsToolStartProcess(t *testing.T) {
+	bin := requireBin(t, "adstool")
+	r := startRouter(t, parseNetID(t, routerNetIDStr))
+	dir := t.TempDir()
+	startGoServer(t, r, "", true)
+	gw := r.Address()
+
+	// Spawn a detached child with a working directory: adstool exits 0
+	// once the server started the process; the child's side effect (the
+	// touched file) proves it ran with the requested cwd.
+	requireAdstoolOK(t, bin, gw, nil,
+		"startprocess", "--directory="+dir, "/bin/sh", `-c "touch spawned"`)
+	waitForSpawned(t, filepath.Join(dir, "spawned"))
+
+	// --hidden rides the options word (bit 16); the server accepts it.
+	// (The directory is given so the child's cwd is known — without one
+	// it inherits the server's working directory.)
+	requireAdstoolOK(t, bin, gw, nil,
+		"startprocess", "--hidden", "--directory="+dir,
+		"/bin/sh", `-c "touch hidden-spawned"`)
+	waitForSpawned(t, filepath.Join(dir, "hidden-spawned"))
+
+	// A server without the service answers ErrServiceNotSupported.
+	r2 := startRouter(t, parseNetID(t, routerNetIDStr))
+	startGoServer(t, r2, "", false)
+	if code := adstoolExitCode(t, bin, r2.Address(), nil,
+		"startprocess", "/bin/true"); code == 0 {
+		t.Errorf("startprocess on a proc-less server exited 0, want non-zero (ErrServiceNotSupported)")
+	}
+}
+
+// waitForSpawned polls for path to appear, failing the test after 5s.
+func waitForSpawned(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("%s never appeared (spawned child never ran?)", path)
 }

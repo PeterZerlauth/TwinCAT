@@ -78,6 +78,18 @@ const (
 	IGrpSysServFDelete uint32 = 131
 	IGrpSysServFRename uint32 = 132
 	IGrpSysServFFind   uint32 = 133
+
+	// SYSTEMSERVICE_STARTPROCESS and SYSTEMSERVICE_SETNUMPROC (AdsDef.h:
+	// 493-494), the two remaining system-service groups. Both ride CmdWrite
+	// — AdsDevice::WriteReqEx → AdsSyncWriteReqEx sends AoEHeader::WRITE
+	// (main.cpp RunStartProcess; RTimeAccess.cpp SetSharedCores) — so the
+	// request is the 12-byte AoERequestHeader plus write data and the answer
+	// is just {Result}. STARTPROCESS carries the process spec in the write
+	// data (StartProcessRequest, ads/startprocess.go) and packs the --hidden
+	// option into IOffset bit 16; SETNUMPROC carries a 4-byte little-endian
+	// shared-core count at IOffset 0.
+	IGrpSysServStartProcess uint32 = 500
+	IGrpSysServSetNumProc   uint32 = 1200
 )
 
 // Transmission modes for device notifications (AdsDef.h: ADSTRANSMODE).

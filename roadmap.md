@@ -248,8 +248,11 @@ Mirrors the Open list in Task.md, topmost first:
    server/adsfile.go + client/adsfile.go; `adstool file` verified); jail
    hardened 2026-12-23 (symlink-aware containment against the realpath'd
    root — escaping/dangling links rejected; wrap-safe handle allocation).
-   Remaining: other system-service groups (STARTPROCESS 500, SETNUMPROC
-   1200).
+   STARTPROCESS + SETNUMPROC done 2026-12-23 (group 500 over CmdWrite,
+   opt-in process spawning via SetProcessSpawning / adsserver
+   -enableproc; group 1200 records the shared-core count; client
+   StartProcess/SetNumProc; `adstool startprocess` verified). Phase 2
+   remainder COMPLETE.
 10. **Phase 3.** RPC method invocation — symbol attributes +
     `InvokeRpcMethod` (GO-PORT-ANALYSIS.md §16/§17 gap; see Phase 3
     below). The typed `AdsVariable<T>`-style helpers are **subsumed** by
@@ -482,8 +485,10 @@ tests.
 - More index groups, file access. SysServAccess equivalent done 2026-12-23
   (group 240 + RECONFIG, server/sysserv.go); AdsFile done 2026-12-23
   (groups 120–123/131–133, server/adsfile.go + client/adsfile.go,
-  `adstool file` verified; jail symlink-hardened 2026-12-23); remaining:
-  other system-service groups (STARTPROCESS 500, SETNUMPROC 1200). (The
+  `adstool file` verified; jail symlink-hardened 2026-12-23);
+  STARTPROCESS + SETNUMPROC done 2026-12-23 (group 500 opt-in spawning +
+  group 1200, `adstool startprocess` verified) — Phase 2 remainder
+  COMPLETE. (The
   typed `AdsVariable<T>`-style helpers are subsumed by the redesigned
   target-bound `Read`/`Write`, done 2026-12-22.)
 

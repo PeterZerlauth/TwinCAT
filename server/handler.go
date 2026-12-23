@@ -318,6 +318,14 @@ func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 		}
 		s.notifyChanged(sym.Name, value)
 		return nil
+	case ads.IGrpSysServStartProcess:
+		// 500: spawn a host process (startprocess.go); gated by
+		// SetProcessSpawning.
+		return s.startProcess(iOffset, data)
+	case ads.IGrpSysServSetNumProc:
+		// 1200: record the shared-core count (startprocess.go); the Go
+		// server has no RT cores to partition.
+		return s.setNumProc(iOffset, data)
 	default:
 		// Unknown index groups are rejected. Name-based writes
 		// (0xF004) are served above; the earlier rejection

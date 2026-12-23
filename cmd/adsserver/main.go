@@ -58,9 +58,13 @@ func main() {
 		"host directory to jail the file service (SYSTEMSERVICE_F* groups "+
 			"FOPEN/FCLOSE/FREAD/FWRITE/FDELETE/FRENAME/FFILEFIND) to; without it "+
 			"the file groups answer ErrServiceNotSupported")
+	enableProc := flag.Bool("enableproc", false,
+		"allow the SYSTEMSERVICE_STARTPROCESS group to spawn host processes "+
+			"(detached children of adsserver); without it the group answers "+
+			"ErrServiceNotSupported")
 	flag.Parse()
 
-	if err := run(*port, *name, *fileDir); err != nil {
+	if err := run(*port, *name, *fileDir, *enableProc); err != nil {
 		fmt.Fprintln(os.Stderr, "adsserver:", err)
 		os.Exit(1)
 	}
@@ -68,8 +72,9 @@ func main() {
 
 // run validates the flags and serves until the process is interrupted
 // (SIGINT/SIGTERM close the router conn, which unblocks Serve and ends the
-// process cleanly). An empty fileDir leaves the file service disabled.
-func run(port int, name, fileDir string) error {
+// process cleanly). An empty fileDir leaves the file service disabled;
+// enableProc gates the STARTPROCESS group.
+func run(port int, name, fileDir string, enableProc bool) error {
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("port out of range: %d", port)
 	}
@@ -81,7 +86,7 @@ func run(port int, name, fileDir string) error {
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
 
-	return serve(defaultRouterAddr, uint16(port), name, fileDir, sigCh)
+	return serve(defaultRouterAddr, uint16(port), name, fileDir, enableProc, sigCh)
 }
 
 // serve registers the server with the router and serves the sample symbol
@@ -98,7 +103,7 @@ func run(port int, name, fileDir string) error {
 // The no-hang lifecycle — bounded dial, bounded registration exchange,
 // Register-before-Serve ordering — lives in server.StartWithRouter
 // (roadmap S7); serve only owns the signal wiring and the exit mapping.
-func serve(routerAddr string, port uint16, name, fileDir string, sigCh chan os.Signal) error {
+func serve(routerAddr string, port uint16, name, fileDir string, enableProc bool, sigCh chan os.Signal) error {
 	s := server.NewServer(name, port)
 	if err := addSampleSymbols(s); err != nil {
 		return err
@@ -107,6 +112,9 @@ func serve(routerAddr string, port uint16, name, fileDir string, sigCh chan os.S
 		if err := s.SetFileRoot(fileDir); err != nil {
 			return err
 		}
+	}
+	if enableProc {
+		s.SetProcessSpawning(true)
 	}
 
 	fmt.Printf("adsserver: %q registering with router %s on AMS port %d, %d sample symbol(s)\n",

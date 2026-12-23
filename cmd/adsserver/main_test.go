@@ -27,7 +27,7 @@ import (
 func TestRunPortValidation(t *testing.T) {
 	// Invalid ports fail before any signal wiring or dial.
 	for _, port := range []int{-1, 0, 65536, 70000} {
-		err := run(port, "X", "")
+		err := run(port, "X", "", false)
 		if err == nil || !strings.Contains(err.Error(), "port out of range") {
 			t.Errorf("run(%d) = %v, want a port-out-of-range error", port, err)
 		}
@@ -141,7 +141,7 @@ func TestServeFileDir(t *testing.T) {
 	const port = 26001
 	sigCh := make(chan os.Signal, 1)
 	done := make(chan error, 1)
-	go func() { done <- serve(r.Address(), port, "FILEDIR", root, sigCh) }()
+	go func() { done <- serve(r.Address(), port, "FILEDIR", root, false, sigCh) }()
 
 	c, err := client.Dial(r.Address())
 	if err != nil {
@@ -228,9 +228,79 @@ func TestServeBadFileDir(t *testing.T) {
 	t.Cleanup(func() { _ = r.Stop() })
 
 	sigCh := make(chan os.Signal, 1)
-	err = serve(r.Address(), 26002, "BADFILEDIR", filepath.Join(t.TempDir(), "missing"), sigCh)
+	err = serve(r.Address(), 26002, "BADFILEDIR", filepath.Join(t.TempDir(), "missing"), false, sigCh)
 	if err == nil || !strings.Contains(err.Error(), "SetFileRoot") {
 		t.Errorf("serve with missing file root = %v, want a SetFileRoot error", err)
+	}
+}
+
+// TestServeEnableProc runs serve with process spawning enabled: the client
+// starts /bin/sh through the router (plain and hidden) and the spawned
+// processes touch marker files in the host directory.
+func TestServeEnableProc(t *testing.T) {
+	netID, err := ads.ParseNetId("192.168.100.10.1.1")
+	if err != nil {
+		t.Fatalf("ParseNetId: %v", err)
+	}
+	r := router.NewRouterWithNetId(netID, "127.0.0.1:0")
+	if err := r.Start(); err != nil {
+		t.Fatalf("router Start: %v", err)
+	}
+	t.Cleanup(func() { _ = r.Stop() })
+
+	dir := t.TempDir()
+	const port = 26003
+	sigCh := make(chan os.Signal, 1)
+	done := make(chan error, 1)
+	go func() { done <- serve(r.Address(), port, "PROCS", "", true, sigCh) }()
+
+	c, err := client.Dial(r.Address())
+	if err != nil {
+		t.Fatalf("client Dial: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if err := c.Connect("192.168.100.10.1.1", port); err != nil {
+		t.Fatalf("client Connect: %v", err)
+	}
+
+	// Poll until the server is registered and serving: SETNUMPROC is
+	// ungated, so its success means the server answers.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if err := c.SetNumProc(4); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("server not up in time: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	spawn := func(name string, hidden bool) string {
+		marker := filepath.Join(dir, name)
+		if err := c.StartProcess("/bin/sh", dir, `-c "touch `+marker+`"`, hidden); err != nil {
+			t.Fatalf("StartProcess(%s): %v", name, err)
+		}
+		return marker
+	}
+	waitFor := func(path string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(path); err == nil {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("spawned process never created %s", path)
+	}
+
+	waitFor(spawn("spawned", false))
+	waitFor(spawn("hidden-spawned", true))
+
+	sigCh <- syscall.SIGTERM
+	if err := <-done; err != nil {
+		t.Errorf("serve after signal = %v, want nil", err)
 	}
 }
 
@@ -252,7 +322,7 @@ func TestServeLifecycle(t *testing.T) {
 	const port = 26000 // an AMS port on this router, not a TCP port
 	sigCh := make(chan os.Signal, 1)
 	done := make(chan error, 1)
-	go func() { done <- serve(r.Address(), port, "LIFECYCLE", "", sigCh) }()
+	go func() { done <- serve(r.Address(), port, "LIFECYCLE", "", false, sigCh) }()
 
 	c, err := client.Dial(r.Address())
 	if err != nil {

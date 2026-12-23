@@ -60,6 +60,16 @@ type Server struct {
 	// takes s.mu.
 	files *FileStore
 
+	// procsEnabled gates SYSTEMSERVICE_STARTPROCESS (500, startprocess.go):
+	// spawning host processes is a side effect the server owner opts into
+	// (SetProcessSpawning / adsserver -enableproc); disabled answers
+	// ErrServiceNotSupported. numProcs records the last SETNUMPROC (1200)
+	// value — the Go server has no RT cores to partition, so the group
+	// stores instead of applying. Both are guarded by mu; see
+	// startprocess.go.
+	procsEnabled bool
+	numProcs     uint32
+
 	// Lifecycle state (roadmap S7): startMu guards stopped and
 	// routerConn, the conn Start established and Stop closes. See
 	// lifecycle.go.

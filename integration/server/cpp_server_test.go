@@ -97,13 +97,15 @@ func startRouter(t *testing.T, netID ads.NetId) *router.Router {
 //
 // fileDir roots the file service (the SYSTEMSERVICE_F* groups): client
 // paths resolve inside it. An empty fileDir leaves the file groups
-// answering ErrServiceNotSupported.
+// answering ErrServiceNotSupported. procs opts the process-spawning
+// service (SYSTEMSERVICE_STARTPROCESS) in; off by default like the file
+// service.
 //
 // The conn lifecycle belongs to the test (Register/Serve are the exported
 // building blocks): registration completes synchronously before the client
 // runs, and the conn is closed via t.Cleanup, which ends Serve. The
 // deadline bounds a wedged server conn so it cannot outlive the test.
-func startGoServer(t *testing.T, r *router.Router, fileDir string) *server.Server {
+func startGoServer(t *testing.T, r *router.Router, fileDir string, procs bool) *server.Server {
 	t.Helper()
 
 	s := server.NewServer(serverName, serverPort)
@@ -111,6 +113,9 @@ func startGoServer(t *testing.T, r *router.Router, fileDir string) *server.Serve
 		if err := s.SetFileRoot(fileDir); err != nil {
 			t.Fatalf("SetFileRoot: %v", err)
 		}
+	}
+	if procs {
+		s.SetProcessSpawning(true)
 	}
 	if err := s.AddSymbol("MAIN.nCounter", ads.DTDInt, []byte{42, 0, 0, 0}); err != nil {
 		t.Fatalf("AddSymbol MAIN.nCounter: %v", err)
@@ -203,7 +208,7 @@ func TestCppClientThroughGoServer(t *testing.T) {
 
 	routerNetID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, routerNetID)
-	startGoServer(t, r, "")
+	startGoServer(t, r, "", false)
 
 	args := []string{routerNetIDStr, r.Address(), fmt.Sprint(serverPort), serverName}
 	out, se, runErr, timedOut := runClient(t, clientBin, args, 90*time.Second)
