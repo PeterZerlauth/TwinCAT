@@ -31,10 +31,15 @@ type amsConn struct {
 	claimedPort uint16
 }
 
-// writeFrame serializes one frame and writes it to the connection.
+// writeFrame serializes one frame and writes it to the connection. TLS conns
+// (Secure ADS) use the headerless secure framing: no 6-byte TcpHeader.
 func writeFrame(c *amsConn, hdr ads.Header, payload []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
+	if c.isTLS {
+		_, err := c.Conn.Write(ads.EncodeFrameSecure(hdr, payload))
+		return err
+	}
 	_, err := c.Conn.Write(ads.EncodeFrame(hdr, payload))
 	return err
 }
@@ -75,6 +80,24 @@ func (r *Router) serveConn(c net.Conn) {
 func (r *Router) readFrames(ac *amsConn) {
 	for {
 		hdr, payload, err := ads.DecodeFrame(ac)
+		if err != nil {
+			return
+		}
+		if isControlCmd(hdr.CmdId) {
+			r.handleControlFrame(ac, hdr, payload)
+			continue
+		}
+		r.handleFrame(ac, hdr, payload)
+	}
+}
+
+// readFramesSecure is the TLS twin of readFrames: it decodes headerless
+// AoE frames (ads.DecodeFrameSecure, no 6-byte TCP header) and feeds them
+// through the same control-plane / unified-handler dispatch. It runs on the
+// server-side TLS listener's conns after the TlsConnectInfo exchange.
+func (r *Router) readFramesSecure(ac *amsConn) {
+	for {
+		hdr, payload, err := ads.DecodeFrameSecure(ac)
 		if err != nil {
 			return
 		}

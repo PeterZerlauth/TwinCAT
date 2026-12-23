@@ -9,6 +9,7 @@
 package router
 
 import (
+	"crypto/tls"
 	"fmt"
 	"log"
 	"net"
@@ -34,6 +35,10 @@ type Router struct {
 	done    chan struct{} // closed when the accept loop exits (nil before Start)
 
 	requestTimeout time.Duration // pending-request lifetime (default 30s)
+
+	tlsPort   int          // Secure ADS TLS listener port (0 = disabled)
+	tlsConfig *TlsConfig   // Secure ADS TLS config (nil = disabled)
+	tlsLn     net.Listener // Secure ADS TLS listener (nil = disabled)
 }
 
 // NewRouter loads the router configuration from a JSON file and returns a
@@ -53,6 +58,8 @@ func NewRouter(configPath string) (*Router, error) {
 		return nil, fmt.Errorf("parse netId: %w", err)
 	}
 	r := newRouter(cfg.AmsRouter.Name, netId, cfg.ListenAddr())
+	r.tlsPort = cfg.AmsRouter.TlsPort
+	r.tlsConfig = cfg.AmsRouter.Tls.ToRuntime()
 	cfg.LoadRoutes(r)
 	return r, nil
 }
@@ -153,7 +160,103 @@ func (r *Router) Start() error {
 		return err
 	}
 	go func() { _ = r.acceptLoop(ln) }()
+	if err := r.startTLSListener(); err != nil {
+		return err
+	}
 	return nil
+}
+
+// startTLSListener opens the Secure ADS TLS listener if configured (tlsPort
+// > 0 and tlsConfig != nil). The server TLS policy (certificate, SharedCA
+// client verification) is loaded once here, and acceptTLSLoop runs in the
+// background wrapping each accepted conn with the policy.
+func (r *Router) startTLSListener() error {
+	if r.tlsConfig == nil || r.tlsPort == 0 {
+		return nil // TLS disabled
+	}
+
+	tlsCfg, err := serverTLSPolicy(r.tlsConfig)
+	if err != nil {
+		return fmt.Errorf("tls policy: %w", err)
+	}
+
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", r.tlsPort))
+	if err != nil {
+		return fmt.Errorf("tls listen: %w", err)
+	}
+
+	r.mu.Lock()
+	if r.tlsLn != nil {
+		r.mu.Unlock()
+		ln.Close()
+		return nil // already serving
+	}
+	r.tlsLn = ln
+	r.mu.Unlock()
+
+	go r.acceptTLSLoop(ln, tlsCfg)
+	return nil
+}
+
+// acceptTLSLoop accepts TLS connections, wraps each raw conn with the server
+// TLS policy, and hands it to serveTLSConn.
+func (r *Router) acceptTLSLoop(ln net.Listener, tlsCfg *tls.Config) {
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			select {
+			case <-r.closing:
+				return
+			default:
+				r.logf("tls accept error: %v", err)
+				return
+			}
+		}
+		go r.serveTLSConn(tls.Server(conn, tlsCfg))
+	}
+}
+
+// serveTLSConn handles a single TLS connection: handshake, TlsConnectInfo
+// exchange, port allocation, then the headerless secure frame loop. On exit
+// it releases everything the conn owns.
+func (r *Router) serveTLSConn(conn net.Conn) {
+	ac := &amsConn{Conn: conn, isTLS: true}
+	defer func() {
+		r.cleanupConn(ac)
+		conn.Close()
+	}()
+
+	tlsConn, ok := conn.(*tls.Conn)
+	if !ok {
+		r.logf("tls conn: not a tls.Conn")
+		return
+	}
+
+	if err := tlsConn.Handshake(); err != nil {
+		r.logf("tls handshake: %v", err)
+		return
+	}
+
+	// TlsConnectInfo exchange
+	if err := handleTlsConnectInfoServer(tlsConn, r.netId, r.tlsConfig); err != nil {
+		r.logf("tls connect info: %v", err)
+		return
+	}
+
+	// Inbound TLS conns carry AMS client traffic and need a
+	// router-allocated port, exactly like the plain listener (serveConn).
+	r.mu.Lock()
+	p, err := r.allocatePort()
+	if err != nil {
+		r.mu.Unlock()
+		r.logf("port pool exhausted (%v); closing tls connection", err)
+		return
+	}
+	_ = r.bindPort(p, kindClient, ac, nil)
+	ac.port = p
+	r.mu.Unlock()
+
+	r.readFramesSecure(ac)
 }
 
 // Run binds and serves in the calling goroutine, returning the accept
@@ -226,6 +329,8 @@ func (r *Router) Stop() error {
 	}
 	ln := r.ln
 	r.ln = nil
+	tlsLn := r.tlsLn
+	r.tlsLn = nil
 	ports := make([]*portEntry, 0, len(r.ports))
 	for _, p := range r.ports {
 		ports = append(ports, p)
@@ -240,6 +345,9 @@ func (r *Router) Stop() error {
 
 	if ln != nil {
 		ln.Close()
+	}
+	if tlsLn != nil {
+		tlsLn.Close()
 	}
 	for _, p := range ports {
 		if p.conn != nil {
