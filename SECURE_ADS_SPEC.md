@@ -787,6 +787,17 @@ Go↔Go and Go↔TwinCAT.
   required before coding — this is why PSK is last.
 - Difficulty: high/unknown — the only phase that may not be implementable
   under current constraints.
+- **DECISION (2026-12-23): resolve as (b) — document PSK as a known gap.**
+  Rationale: (1) the vendored C++ reference implements no PSK client
+  (zero matches; §4.2 "not implemented by the C++ reference client"), so
+  PSK is outside the "all functions of the C++ server" scope this port
+  targets; (2) Go `crypto/tls` exposes no external-PSK hook, so a faithful
+  implementation would need a dependency exception that conflicts with the
+  stdlib-only rule; (3) TwinCAT's PSK wire behaviour is unestablished, so a
+  spike could not converge without hardware/Beckhoff access. PSK therefore
+  stays unimplemented and is recorded here as an explicit, accepted gap.
+  Revisit only if a TLS-PSK-capable dependency is sanctioned or a concrete
+  TwinCAT PSK interop requirement appears.
 
 ### S6 — Optional extras (AdsLib parity + router ops)
 
@@ -824,4 +835,7 @@ S1–S4 need no new dependencies; S5/S6 may.
    **`Servers`** (TwinCAT's element name), entries nest TLS fields under
    `Tls` mirroring `<Server><Tls>`. Supersedes the `TlsServers` proposal.
 5. **PSK**: research spike before any code; may end as a documented gap
-   (§13 S5).
+   (§13 S5). — **Resolved 2026-12-23: documented as a known gap, not
+   implemented.** The C++ reference has no PSK client (out of the port's
+   scope), stdlib `crypto/tls` has no external-PSK hook, and TwinCAT's PSK
+   wire behaviour is unestablished. See §13 S5 decision note.
