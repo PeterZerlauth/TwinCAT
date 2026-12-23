@@ -10,7 +10,11 @@
 package server
 
 import (
+	"errors"
+	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 
@@ -49,6 +53,12 @@ type Server struct {
 	// sysserv.go.
 	restartCounter uint8
 	netId          ads.NetId // router's NetId, set at registration (S5)
+
+	// files is the file service backing store (the SYSTEMSERVICE_F* index
+	// groups 120-123/131-133, adsfile.go): a host-directory jail, disabled
+	// until SetFileRoot names a root. It carries its own mutex and never
+	// takes s.mu.
+	files *FileStore
 
 	// Lifecycle state (roadmap S7): startMu guards stopped and
 	// routerConn, the conn Start established and Stop closes. See
@@ -119,6 +129,7 @@ func NewServer(name string, port uint16) *Server {
 		table:          NewSymbolTable(),
 		state:          State{AdsState: ads.StateConfig, DevState: 0},
 		restartCounter: 1, // initial start done; the counter never reports 0
+		files:          newFileStore(),
 		notifies:       make(map[uint32]*notification),
 		rpcMethods:     make(map[rpcKey]*RpcMethod),
 	}
@@ -194,6 +205,37 @@ func (s *Server) Reconfig(devState uint16) error {
 	s.restartCounter = s.restartCounter%15 + 1
 	s.state = State{AdsState: ads.StateConfig, DevState: devState}
 	s.mu.Unlock()
+	return nil
+}
+
+// SetFileRoot enables the server's file service — the SYSTEMSERVICE_F*
+// index groups (FOPEN/FCLOSE/FREAD/FWRITE/FDELETE/FRENAME/FFILEFIND,
+// adsfile.go) — rooted at dir, which must be an existing directory.
+// Client paths resolve inside dir: Windows backslashes become slashes, a
+// leading slash is stripped, and anything escaping the root is rejected
+// with ErrDeviceInvalidParam. Without a file root the file groups answer
+// ErrServiceNotSupported, so the service stays off unless asked for
+// (exposing a host directory is the operator's decision — cmd/adsserver's
+// -filedir). Call before Start/Serve, like the symbol table; changing the
+// root while the server serves races the open-handle table.
+func (s *Server) SetFileRoot(dir string) error {
+	if dir == "" {
+		return errors.New("server: SetFileRoot: empty dir")
+	}
+	st, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("server: SetFileRoot: %w", err)
+	}
+	if !st.IsDir() {
+		return fmt.Errorf("server: SetFileRoot: %s is not a directory", dir)
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("server: SetFileRoot: %w", err)
+	}
+	s.files.mu.Lock()
+	defer s.files.mu.Unlock()
+	s.files.root = abs
 	return nil
 }
 

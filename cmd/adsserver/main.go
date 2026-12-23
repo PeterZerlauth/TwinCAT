@@ -54,9 +54,13 @@ func main() {
 		"AMS port to register (25000-25999 CUSTOMER, 26000-26999 CUSTOMERPRIVATE; "+
 			"below 25000 is reserved for Beckhoff's own servers)")
 	name := flag.String("name", defaultName, "device name reported via READ_DEVICE_INFO")
+	fileDir := flag.String("filedir", "",
+		"host directory to jail the file service (SYSTEMSERVICE_F* groups "+
+			"FOPEN/FCLOSE/FREAD/FWRITE/FDELETE/FRENAME/FFILEFIND) to; without it "+
+			"the file groups answer ErrServiceNotSupported")
 	flag.Parse()
 
-	if err := run(*port, *name); err != nil {
+	if err := run(*port, *name, *fileDir); err != nil {
 		fmt.Fprintln(os.Stderr, "adsserver:", err)
 		os.Exit(1)
 	}
@@ -64,8 +68,8 @@ func main() {
 
 // run validates the flags and serves until the process is interrupted
 // (SIGINT/SIGTERM close the router conn, which unblocks Serve and ends the
-// process cleanly).
-func run(port int, name string) error {
+// process cleanly). An empty fileDir leaves the file service disabled.
+func run(port int, name, fileDir string) error {
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("port out of range: %d", port)
 	}
@@ -77,7 +81,7 @@ func run(port int, name string) error {
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
 
-	return serve(defaultRouterAddr, uint16(port), name, sigCh)
+	return serve(defaultRouterAddr, uint16(port), name, fileDir, sigCh)
 }
 
 // serve registers the server with the router and serves the sample symbol
@@ -94,10 +98,15 @@ func run(port int, name string) error {
 // The no-hang lifecycle — bounded dial, bounded registration exchange,
 // Register-before-Serve ordering — lives in server.StartWithRouter
 // (roadmap S7); serve only owns the signal wiring and the exit mapping.
-func serve(routerAddr string, port uint16, name string, sigCh chan os.Signal) error {
+func serve(routerAddr string, port uint16, name, fileDir string, sigCh chan os.Signal) error {
 	s := server.NewServer(name, port)
 	if err := addSampleSymbols(s); err != nil {
 		return err
+	}
+	if fileDir != "" {
+		if err := s.SetFileRoot(fileDir); err != nil {
+			return err
+		}
 	}
 
 	fmt.Printf("adsserver: %q registering with router %s on AMS port %d, %d sample symbol(s)\n",

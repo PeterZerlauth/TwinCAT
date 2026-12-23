@@ -64,6 +64,20 @@ const (
 	// SysServAccess client reads to observe the device and RECONFIG-writes
 	// to restart it (server/sysserv.go).
 	IGrpSysServState uint32 = 240
+
+	// SYSTEMSERVICE_F* index groups (AdsDef.h:485-491): the file service
+	// the AdsFile client drives (AdsFile.cpp). All seven ride CmdReadWrite:
+	// FOPEN/FDELETE/FRename carry flags in IOffset and the path (or
+	// NUL-terminated path pair) in the write data; FREAD/FWrite/FClose
+	// address the FOPEN handle in IOffset; FFILEFIND walks a directory one
+	// 322-byte TcFileFindData entry per call (ads/adsfile.go).
+	IGrpSysServFOpen   uint32 = 120
+	IGrpSysServFClose  uint32 = 121
+	IGrpSysServFRead   uint32 = 122
+	IGrpSysServFWrite  uint32 = 123
+	IGrpSysServFDelete uint32 = 131
+	IGrpSysServFRename uint32 = 132
+	IGrpSysServFFind   uint32 = 133
 )
 
 // Transmission modes for device notifications (AdsDef.h: ADSTRANSMODE).

@@ -6,11 +6,13 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -25,7 +27,7 @@ import (
 func TestRunPortValidation(t *testing.T) {
 	// Invalid ports fail before any signal wiring or dial.
 	for _, port := range []int{-1, 0, 65536, 70000} {
-		err := run(port, "X")
+		err := run(port, "X", "")
 		if err == nil || !strings.Contains(err.Error(), "port out of range") {
 			t.Errorf("run(%d) = %v, want a port-out-of-range error", port, err)
 		}
@@ -121,6 +123,117 @@ func TestAddSampleSymbols(t *testing.T) {
 	}
 }
 
+// TestServeFileDir runs serve with a file root: the file service answers
+// through the router (FOPEN write, FWRITE, FCLOSE, FOPEN read, FREAD) and
+// the bytes land in the host directory.
+func TestServeFileDir(t *testing.T) {
+	netID, err := ads.ParseNetId("192.168.100.10.1.1")
+	if err != nil {
+		t.Fatalf("ParseNetId: %v", err)
+	}
+	r := router.NewRouterWithNetId(netID, "127.0.0.1:0")
+	if err := r.Start(); err != nil {
+		t.Fatalf("router Start: %v", err)
+	}
+	t.Cleanup(func() { _ = r.Stop() })
+
+	root := t.TempDir()
+	const port = 26001
+	sigCh := make(chan os.Signal, 1)
+	done := make(chan error, 1)
+	go func() { done <- serve(r.Address(), port, "FILEDIR", root, sigCh) }()
+
+	c, err := client.Dial(r.Address())
+	if err != nil {
+		t.Fatalf("client Dial: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if err := c.Connect("192.168.100.10.1.1", port); err != nil {
+		t.Fatalf("client Connect: %v", err)
+	}
+
+	// Poll until the server is registered and serving.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := c.ReadWrite(ads.IGrpSysServFOpen,
+			uint32(ads.FOpenRead), 4, []byte("/probe.txt")); err != nil {
+			// ErrDeviceNotFound (missing file) means the service is up;
+			// anything else (registration race) keeps polling.
+			var aerr *ads.Error
+			if errors.As(err, &aerr) && aerr.Code == ads.ErrDeviceNotFound.Code {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("file service not up in time: %v", err)
+			}
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		break // unexpected success: treat as up
+	}
+
+	// Write a file through the service.
+	h, err := c.ReadWrite(ads.IGrpSysServFOpen,
+		uint32(ads.FOpenWrite|ads.FOpenEnsureDir), 4, []byte("/sub/hello.txt"))
+	if err != nil {
+		t.Fatalf("FOPEN write: %v", err)
+	}
+	handle := binary.LittleEndian.Uint32(h)
+	if _, err := c.ReadWrite(ads.IGrpSysServFWrite, handle, 0, []byte("via filedir")); err != nil {
+		t.Fatalf("FWRITE: %v", err)
+	}
+	if _, err := c.ReadWrite(ads.IGrpSysServFClose, handle, 0, nil); err != nil {
+		t.Fatalf("FCLOSE: %v", err)
+	}
+
+	// Read it back and check the host directory.
+	h, err = c.ReadWrite(ads.IGrpSysServFOpen, uint32(ads.FOpenRead), 4, []byte("/sub/hello.txt"))
+	if err != nil {
+		t.Fatalf("FOPEN read: %v", err)
+	}
+	handle = binary.LittleEndian.Uint32(h)
+	data, err := c.ReadWrite(ads.IGrpSysServFRead, handle, 4096, nil)
+	if err != nil {
+		t.Fatalf("FREAD: %v", err)
+	}
+	if string(data) != "via filedir" {
+		t.Errorf("FREAD = %q, want %q", data, "via filedir")
+	}
+	_, err = c.ReadWrite(ads.IGrpSysServFClose, handle, 0, nil)
+	if err != nil {
+		t.Fatalf("FCLOSE: %v", err)
+	}
+	onDisk, err := os.ReadFile(filepath.Join(root, "sub", "hello.txt"))
+	if err != nil || string(onDisk) != "via filedir" {
+		t.Errorf("host file = %q, %v", onDisk, err)
+	}
+
+	sigCh <- syscall.SIGTERM
+	if err := <-done; err != nil {
+		t.Errorf("serve after signal = %v, want nil", err)
+	}
+}
+
+// TestServeBadFileDir fails fast when the file root does not exist: serve
+// returns the SetFileRoot error before any registration happens.
+func TestServeBadFileDir(t *testing.T) {
+	netID, err := ads.ParseNetId("192.168.100.10.1.1")
+	if err != nil {
+		t.Fatalf("ParseNetId: %v", err)
+	}
+	r := router.NewRouterWithNetId(netID, "127.0.0.1:0")
+	if err := r.Start(); err != nil {
+		t.Fatalf("router Start: %v", err)
+	}
+	t.Cleanup(func() { _ = r.Stop() })
+
+	sigCh := make(chan os.Signal, 1)
+	err = serve(r.Address(), 26002, "BADFILEDIR", filepath.Join(t.TempDir(), "missing"), sigCh)
+	if err == nil || !strings.Contains(err.Error(), "SetFileRoot") {
+		t.Errorf("serve with missing file root = %v, want a SetFileRoot error", err)
+	}
+}
+
 // TestServeLifecycle runs the real serve against an in-process router on an
 // ephemeral port: the server registers, its sample table becomes readable
 // through the router, and a signal ends serve cleanly (exit 0) with the
@@ -139,7 +252,7 @@ func TestServeLifecycle(t *testing.T) {
 	const port = 26000 // an AMS port on this router, not a TCP port
 	sigCh := make(chan os.Signal, 1)
 	done := make(chan error, 1)
-	go func() { done <- serve(r.Address(), port, "LIFECYCLE", sigCh) }()
+	go func() { done <- serve(r.Address(), port, "LIFECYCLE", "", sigCh) }()
 
 	c, err := client.Dial(r.Address())
 	if err != nil {

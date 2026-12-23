@@ -442,6 +442,12 @@ func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
 		// the read data (rpc.go). The response is structured, so rpcCall
 		// rejects an undersized read buffer instead of clamping.
 		return s.rpcCall(req)
+	case ads.IGrpSysServFOpen, ads.IGrpSysServFClose, ads.IGrpSysServFRead,
+		ads.IGrpSysServFWrite, ads.IGrpSysServFDelete, ads.IGrpSysServFRename,
+		ads.IGrpSysServFFind:
+		// SYSTEMSERVICE_F* (120-123/131-133): the file service the
+		// AdsFile client drives (adsfile.go). Disabled until SetFileRoot.
+		return s.fileService(req)
 	default:
 		return nil, symError(ads.ErrInvalidGroup.Code,
 			fmt.Sprintf("read/write: index group 0x%X", req.IGroup))

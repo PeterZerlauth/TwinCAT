@@ -40,7 +40,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -129,7 +131,7 @@ func adstoolExitCode(t *testing.T, bin, gwAddr string, stdin []byte, args ...str
 func TestAdsToolState(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
-	startGoServer(t, r)
+	startGoServer(t, r, "")
 	gw := r.Address()
 
 	out := requireAdstoolOK(t, bin, gw, nil, "state")
@@ -151,7 +153,7 @@ func TestAdsToolState(t *testing.T) {
 func TestAdsToolVar(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
-	startGoServer(t, r)
+	startGoServer(t, r, "")
 	gw := r.Address()
 
 	for _, tc := range []struct{ typ, sym, want string }{
@@ -191,7 +193,7 @@ func TestAdsToolVar(t *testing.T) {
 func TestAdsToolRaw(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
-	startGoServer(t, r)
+	startGoServer(t, r, "")
 	gw := r.Address()
 
 	// Pure read of handle 1 (MAIN.nCounter): 4 raw bytes, no newline.
@@ -226,7 +228,7 @@ func TestAdsToolRaw(t *testing.T) {
 func TestAdsToolPlc(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
-	startGoServer(t, r)
+	startGoServer(t, r, "")
 	gw := r.Address()
 
 	// show-symbols prints one JSON object per entry; the hex fields are
@@ -295,7 +297,7 @@ func TestAdsToolPlc(t *testing.T) {
 func TestAdsToolSysServ(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
-	startGoServer(t, r)
+	startGoServer(t, r, "")
 	gw := r.Address()
 
 	// The server starts registered (RUN); reconfig must restart it into
@@ -306,5 +308,104 @@ func TestAdsToolSysServ(t *testing.T) {
 	out := requireAdstoolOK(t, bin, gw, nil, "state")
 	if got := strings.TrimSpace(out); got != "15" {
 		t.Errorf("state after reconfig = %q, want %q (CONFIG)", got, "15")
+	}
+}
+
+// TestAdsToolFile checks the `file` command family against the server's
+// file service (SYSTEMSERVICE_F* groups): the write/read round trip
+// (FOPEN/FWRITE/FCLOSE and FOPEN/FREAD with the EOF-is-success contract),
+// --append, ENSURE_DIR's parent creation, find's directory walk, rename's
+// OVERWRITE gate, and delete — each verified both through adstool's exit
+// status and on the host side of the jail root.
+func TestAdsToolFile(t *testing.T) {
+	bin := requireBin(t, "adstool")
+	r := startRouter(t, parseNetID(t, routerNetIDStr))
+	root := t.TempDir()
+	startGoServer(t, r, root)
+	gw := r.Address()
+
+	hostPath := func(rel string) string { return filepath.Join(root, rel) }
+	hostContent := func(t2 *testing.T, rel string) string {
+		t2.Helper()
+		b, err := os.ReadFile(hostPath(rel))
+		if err != nil {
+			t2.Fatalf("host file %s: %v", rel, err)
+		}
+		return string(b)
+	}
+
+	// Write: stdin becomes the file's content (WRITE|BINARY|PLUS|
+	// ENSURE_DIR — no OVERWRITE, so the open must truncate unconditionally).
+	requireAdstoolOK(t, bin, gw, []byte("hello from adstool"),
+		"file", "write", "/greeting.txt")
+	if got := hostContent(t, "greeting.txt"); got != "hello from adstool" {
+		t.Errorf("host file after write = %q, want %q", got, "hello from adstool")
+	}
+
+	// Read: the whole file comes back over FREAD; the 1MB loop ends when
+	// the server answers EOF with zero bytes (exit 0, not 1804).
+	out := requireAdstoolOK(t, bin, gw, nil, "file", "read", "/greeting.txt")
+	if got := strings.TrimSpace(out); got != "hello from adstool" {
+		t.Errorf("file read = %q, want %q", got, "hello from adstool")
+	}
+
+	// Append: --append switches FOPEN to APPEND mode.
+	requireAdstoolOK(t, bin, gw, []byte(" more"), "file", "write", "--append", "/greeting.txt")
+	if got := hostContent(t, "greeting.txt"); got != "hello from adstool more" {
+		t.Errorf("host file after append = %q, want %q", got, "hello from adstool more")
+	}
+
+	// ENSURE_DIR: a write into a missing directory creates it.
+	requireAdstoolOK(t, bin, gw, []byte("nested"), "file", "write", "/sub/nested.txt")
+	if got := hostContent(t, filepath.Join("sub", "nested.txt")); got != "nested" {
+		t.Errorf("host file after ENSURE_DIR write = %q, want %q", got, "nested")
+	}
+
+	// Find: the walk covers the whole jail (default maxdepth) — both the
+	// top-level file and the nested one show up.
+	out = requireAdstoolOK(t, bin, gw, nil, "file", "find", "/")
+	if !strings.Contains(out, "greeting.txt") || !strings.Contains(out, "nested.txt") {
+		t.Errorf("file find / output missing entries:\n%s", out)
+	}
+
+	// Find a missing base path: AdsFile::Find returns 1804 (non-zero exit).
+	if code := adstoolExitCode(t, bin, gw, nil, "file", "find", "/nope"); code == 0 {
+		t.Errorf("file find /nope exited 0, want non-zero (1804)")
+	}
+
+	// Read a missing file: FOPEN fails with 1804 (non-zero exit).
+	if code := adstoolExitCode(t, bin, gw, nil, "file", "read", "/nope.txt"); code == 0 {
+		t.Errorf("file read /nope.txt exited 0, want non-zero (1804)")
+	}
+
+	// Rename: the source moves to the destination.
+	requireAdstoolOK(t, bin, gw, nil, "file", "rename", "/greeting.txt", "/renamed.txt")
+	if _, err := os.Lstat(hostPath("greeting.txt")); !os.IsNotExist(err) {
+		t.Errorf("greeting.txt still exists after rename: %v", err)
+	}
+	if got := hostContent(t, "renamed.txt"); got != "hello from adstool more" {
+		t.Errorf("renamed.txt content = %q, want the moved content", got)
+	}
+
+	// Rename onto an existing destination without --overwrite fails
+	// (ErrDeviceExists); with --overwrite it replaces.
+	requireAdstoolOK(t, bin, gw, []byte("other"), "file", "write", "/other.txt")
+	if code := adstoolExitCode(t, bin, gw, nil,
+		"file", "rename", "/renamed.txt", "/other.txt"); code == 0 {
+		t.Errorf("rename onto existing exited 0, want non-zero (ErrDeviceExists)")
+	}
+	requireAdstoolOK(t, bin, gw, nil,
+		"file", "rename", "--overwrite", "/renamed.txt", "/other.txt")
+	if got := hostContent(t, "other.txt"); got != "hello from adstool more" {
+		t.Errorf("other.txt after --overwrite rename = %q, want the renamed content", got)
+	}
+
+	// Delete: the file goes away; a second delete fails (1804).
+	requireAdstoolOK(t, bin, gw, nil, "file", "delete", "/other.txt")
+	if _, err := os.Lstat(hostPath("other.txt")); !os.IsNotExist(err) {
+		t.Errorf("other.txt still exists after delete: %v", err)
+	}
+	if code := adstoolExitCode(t, bin, gw, nil, "file", "delete", "/other.txt"); code == 0 {
+		t.Errorf("delete of missing file exited 0, want non-zero (1804)")
 	}
 }

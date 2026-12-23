@@ -243,8 +243,11 @@ Mirrors the Open list in Task.md, topmost first:
 9. **Phase 2 remainder.** More index groups (beyond 0xF003–0xF00C), file
    access (AdsFile/SysServAccess equivalent). — SysServAccess equivalent
    done 2026-12-23 (group 240 SYSTEMSERVICE_SYSSERV_STATE + RECONFIG,
-   server/sysserv.go; `adstool sysserv reconfig` verified). Remaining:
-   AdsFile (file access) + other system-service groups.
+   server/sysserv.go; `adstool sysserv reconfig` verified). AdsFile done
+   2026-12-23 (groups 120–123/131–133 over a jailed host directory,
+   server/adsfile.go + client/adsfile.go; `adstool file` verified).
+   Remaining: other system-service groups (STARTPROCESS 500, SETNUMPROC
+   1200).
 10. **Phase 3.** RPC method invocation — symbol attributes +
     `InvokeRpcMethod` (GO-PORT-ANALYSIS.md §16/§17 gap; see Phase 3
     below). The typed `AdsVariable<T>`-style helpers are **subsumed** by
@@ -475,8 +478,10 @@ tests.
   **SECURE_ADS_SPEC.md**; HELD by user 2026-12-22 (RPC + rich types take
   precedence), no code until unheld.
 - More index groups, file access. SysServAccess equivalent done 2026-12-23
-  (group 240 + RECONFIG, server/sysserv.go); remaining: AdsFile (file
-  access) + other system-service groups. (The typed `AdsVariable<T>`-style
+  (group 240 + RECONFIG, server/sysserv.go); AdsFile done 2026-12-23
+  (groups 120–123/131–133, server/adsfile.go + client/adsfile.go,
+  `adstool file` verified); remaining: other system-service groups
+  (STARTPROCESS 500, SETNUMPROC 1200). (The typed `AdsVariable<T>`-style
   helpers are subsumed by the redesigned target-bound `Read`/`Write`, done
   2026-12-22.)
 
