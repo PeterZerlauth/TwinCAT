@@ -10,7 +10,7 @@ func main() {
 	c := client.NewClient()
 	defer c.Close()
 
-	if err := c.Connect("", 26000); err != nil {
+	if err := c.Connect("127.0.0.1.1.1", 25000); err != nil { // for localhost we shold use AmsNetId Localhost, use the port of the example server, then we can read the vars real
 		panic(err)
 	}
 
@@ -85,4 +85,6 @@ func main() {
 	if err := c.ReleaseHandle(handle); err != nil {
 		panic(err)
 	}
+
+	// c.InvokeRcMethod is missing!
 }
