@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -51,6 +52,14 @@ func TestStartProcessDisabled(t *testing.T) {
 // directory ride along; a malformed request and an unresolvable executable
 // fail the write.
 func TestStartProcessSpawn(t *testing.T) {
+	// The spawn assertions drive /bin/sh -c "touch ...", a Unix-only command
+	// line: Windows has neither /bin/sh nor touch, so exec.Command fails to
+	// start and the write returns ErrDeviceError. The STARTPROCESS feature is
+	// cross-platform (exec.Command); this test's command line is not. Windows
+	// spawn coverage is a follow-up (it needs a Windows-native command line).
+	if runtime.GOOS == "windows" {
+		t.Skip("STARTPROCESS spawn test uses /bin/sh + touch (Unix-only command line)")
+	}
 	s := testServer(t)
 	s.SetProcessSpawning(true)
 	dir := t.TempDir()

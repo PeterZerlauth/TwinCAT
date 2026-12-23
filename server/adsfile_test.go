@@ -17,6 +17,23 @@ func fileServer(t *testing.T) (*Server, string) {
 	if err := s.SetFileRoot(root); err != nil {
 		t.Fatalf("SetFileRoot: %v", err)
 	}
+	// Close any file handles still open when the test ends, BEFORE
+	// t.TempDir removes the root. Windows locks open files, so a handle a
+	// test leaves open (e.g. a second FOPEN it never FCLOSEs) would make
+	// the temp-dir cleanup fail with "being used by another process". This
+	// cleanup is registered after t.TempDir's, and cleanups run LIFO, so it
+	// runs first and releases the handles in time.
+	t.Cleanup(func() {
+		if s.files == nil {
+			return
+		}
+		s.files.mu.Lock()
+		defer s.files.mu.Unlock()
+		for h, f := range s.files.handles {
+			_ = f.Close()
+			delete(s.files.handles, h)
+		}
+	})
 	return s, root
 }
 
