@@ -27,7 +27,7 @@ func readTlsConnectInfo(r io.Reader) (ads.TlsConnectInfo, error) {
 	if _, err := io.ReadFull(r, lenBuf[:]); err != nil {
 		return ads.TlsConnectInfo{}, fmt.Errorf("read tls connect info length: %w", err)
 	}
-	totalLen := binary.LittleEndian.Uint16(lenBuf[:])
+	totalLen := int(binary.LittleEndian.Uint16(lenBuf[:]))
 	if totalLen < 64 {
 		return ads.TlsConnectInfo{}, fmt.Errorf("tls connect info too short: %d", totalLen)
 	}

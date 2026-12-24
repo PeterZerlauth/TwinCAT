@@ -5,9 +5,21 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	zalloc "github.com/PeterZerlauth/TwinCAT/server/internal_zalloc"
 )
+
+// arenaPool supplies per-call scratch arenas to HandleFrame's concurrent
+// callers (the router's in-process dispatch path, tests). Each arena is
+// checked out for the exclusive use of one dispatch and Reset before reuse,
+// so bump allocation stays lock-free and retained memory stays bounded by
+// the number of in-flight requests. Serve does not use the pool: one Serve
+// goroutine owns one arena per connection (register.go).
+var arenaPool = sync.Pool{
+	New: func() any { return zalloc.NewArena(zalloc.Heap{}, 64*1024) }, // 64 KiB chunks
+}
 
 // HandleFrame dispatches one inbound request frame and returns the
 // response header and payload. It matches the shape of router.FrameHandler
@@ -18,12 +30,22 @@ import (
 // payload's Result code, the AoEResponseHeader pattern the C++ client
 // parses. The error return is always nil in v1 and exists for interface
 // symmetry (an in-process router would lift it into the header's
-// ErrorCode). src is the request's source address: the device-notification
+// ErrorCode). src is the request's source address; the device-notification
 // ADD (0x06) uses it as the push destination (the router restores the
 // client's claimed port when it delivers the push back).
+//
+// HandleFrame is safe for concurrent use from any goroutines: each call
+// checks a scratch arena exclusively out of arenaPool and copies the
+// response payload into memory the caller owns before the arena returns to
+// the pool, so the returned payload never aliases server-internal memory.
 func (s *Server) HandleFrame(src ads.Addr, hdr ads.Header, payload []byte) (ads.Header, []byte, error) {
-	respPayload := s.dispatch(src, hdr.CmdId, payload)
-	return responseHeader(hdr, respPayload), respPayload, nil
+	a := arenaPool.Get().(*zalloc.Arena)
+	a.Reset()
+	respPayload := s.dispatch(a, src, hdr.CmdId, payload)
+	out := make([]byte, len(respPayload))
+	copy(out, respPayload)
+	arenaPool.Put(a)
+	return responseHeader(hdr, out), out, nil
 }
 
 // dispatch routes one request by cmdId. Device notifications are served
@@ -32,26 +54,34 @@ func (s *Server) HandleFrame(src ads.Addr, hdr ads.Header, payload []byte) (ads.
 // does not implement (anything unknown, including an inbound 0x08) answer
 // ErrServiceNotSupported — a 4-byte {Result} payload, well-formed for the
 // client's AoEResponseHeader parse.
-func (s *Server) dispatch(src ads.Addr, cmdId uint16, payload []byte) []byte {
+//
+// The default case returns ErrServiceNotSupported for any unhandled cmdId,
+// which the client interprets as "service not available on this device".
+//
+// The returned payload's buffers live in a: the caller owns a for the
+// dispatch's duration and must consume the payload before the next request
+// on the same arena (Serve resets per frame after writing; HandleFrame
+// copies the payload out before pooling the arena).
+func (s *Server) dispatch(a *zalloc.Arena, src ads.Addr, cmdId uint16, payload []byte) []byte {
 	switch cmdId {
 	case ads.CmdReadDeviceInfo:
 		return s.deviceInfoPayload()
 	case ads.CmdRead:
-		return s.handleRead(payload)
+		return s.handleRead(a, payload)
 	case ads.CmdWrite:
-		return s.handleWrite(payload)
+		return s.handleWrite(a, payload)
 	case ads.CmdReadState:
-		return s.handleReadState()
+		return s.handleReadState(a)
 	case ads.CmdWriteControl:
-		return s.handleWriteControl(payload)
+		return s.handleWriteControl(a, payload)
 	case ads.CmdReadWrite:
-		return s.handleReadWrite(payload)
+		return s.handleReadWrite(a, payload)
 	case ads.CmdAddDevNote:
-		return s.handleAddDevNote(src, payload)
+		return s.handleAddDevNote(a, src, payload)
 	case ads.CmdDelDevNote:
-		return s.handleDelDevNote(payload)
+		return s.handleDelDevNote(a, payload)
 	default:
-		return resultPayload(uint32(ads.ErrServiceNotSupported.Code))
+		return resultPayload(a, uint32(ads.ErrServiceNotSupported.Code))
 	}
 }
 
@@ -77,16 +107,17 @@ func responseHeader(req ads.Header, respPayload []byte) ads.Header {
 
 // handleRead serves CmdRead: parse the 12-byte AoERequestHeader, answer
 // {Result, ReadLength, data}. A non-nil OnRead hook fully serves the
-// request (server.go); otherwise the built-in index groups in read do. A
-// hook error means success when nil or ads.NoError; otherwise its code is
-// written back to the client. Failures use the 8-byte read-error shape:
-// the client parses READ responses as AoEReadResponseHeader (8 bytes) and
-// rejects shorter frames with ADSERR_DEVICE_INVALIDSIZE
-// (standalone/AmsConnection.cpp:317-323).
-func (s *Server) handleRead(payload []byte) []byte {
+// request (server.go); otherwise the built-in index groups in read do.
+// A hook error means success when nil or ads.NoError; otherwise its code
+// is written back to the client.
+//
+// Failures use the 8-byte read-error shape: the client parses READ
+// responses as AoEReadResponseHeader (8 bytes) and rejects shorter frames
+// with ADSERR_DEVICE_INVALIDSIZE (standalone/AmsConnection.cpp:317-323).
+func (s *Server) handleRead(a *zalloc.Arena, payload []byte) []byte {
 	req, tail, err := parseReadRequest(payload)
 	if err != nil {
-		return readErrorPayload(err)
+		return readErrorPayload(a, err)
 	}
 	if name := hookReadName(req.IGroup, tail); name != "" {
 		// Name-based read: the symbolic hook's domain. Without the hook the
@@ -94,29 +125,33 @@ func (s *Server) handleRead(payload []byte) []byte {
 		if s.OnReadBySymbol != nil {
 			data, err := s.OnReadBySymbol(name, int(req.Size))
 			if err != nil && errorCode(err) != 0 {
-				return readErrorPayload(err)
+				return readErrorPayload(a, err)
 			}
-			return readDataPayload(clampRead(data, req.Size))
+			return readDataPayload(a, clampRead(data, req.Size))
 		}
 	} else if s.OnRead != nil {
 		data, err := s.OnRead(uint(req.IGroup), uint(req.IOffset), int(req.Size))
 		if err != nil && errorCode(err) != 0 {
-			return readErrorPayload(err)
+			return readErrorPayload(a, err)
 		}
-		return readDataPayload(clampRead(data, req.Size))
+		return readDataPayload(a, clampRead(data, req.Size))
 	}
-	data, err := s.read(req.IGroup, req.IOffset, req.Size, tail)
+	data, err := s.read(a, req.IGroup, req.IOffset, req.Size, tail)
 	if err != nil {
-		return readErrorPayload(err)
+		return readErrorPayload(a, err)
 	}
-	return readDataPayload(data)
+	return readDataPayload(a, data)
 }
 
-// read resolves one read index group to the bytes the client asked for,
-// clamped to size. tail carries the bytes after the request header — the
-// symbol name for the name-based groups. This is the built-in path: the
-// OnRead hook (server.go), when set, serves CmdRead before this runs.
-func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error) {
+func (s *Server) read(a *zalloc.Arena, iGroup, iOffset, size uint32, tail []byte) ([]byte, error) {
+	// read resolves one read index group to the bytes the client asked for,
+	// clamped to size. tail carries the bytes after the request header — the
+	// symbol name for the name-based groups. This is the built-in path: the
+	// OnRead hook (server.go), when set, serves CmdRead before this runs.
+	//
+	// Each index group case reads the symbol value from the table and returns
+	// it clamped to the requested read size. Name-based groups extract the
+	// symbol name from tail; handle-based groups use iOffset.
 	switch iGroup {
 	case ads.IGrpSymHndByName:
 		// The grounded flow is READ_WRITE (AdsDevice.cpp:74-76); a
@@ -130,7 +165,7 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		if err != nil {
 			return nil, err
 		}
-		h := make([]byte, 4)
+		h, _ := a.Alloc(4)
 		binary.LittleEndian.PutUint32(h, sym.Handle)
 		return h, nil
 	case ads.IGrpSymValByName:
@@ -176,7 +211,7 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		// their typeSize, variable-size ones (STRING/WSTRING/BIGTYPE)
 		// carry their buffer length — typeSize alone would report 0
 		// for those.
-		b := make([]byte, 8)
+		b, _ := a.Alloc(8)
 		binary.LittleEndian.PutUint32(b[0:4], sym.DataType)
 		binary.LittleEndian.PutUint32(b[4:8], uint32(len(sym.Value)))
 		return clampRead(b, size), nil
@@ -191,7 +226,7 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		if _, err := s.table.Get(name); err != nil {
 			return nil, err
 		}
-		b := make([]byte, 4)
+		b, _ := a.Alloc(4)
 		binary.LittleEndian.PutUint32(b, 1)
 		return clampRead(b, size), nil
 	case ads.IGrpSymUpload:
@@ -202,7 +237,7 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		return clampRead(blob, size), nil
 	case ads.IGrpSymUploadInfo:
 		count, blobSize := s.table.UploadInfo()
-		b := make([]byte, 8)
+		b, _ := a.Alloc(8)
 		binary.LittleEndian.PutUint32(b[0:4], count)
 		binary.LittleEndian.PutUint32(b[4:8], blobSize)
 		return clampRead(b, size), nil
@@ -236,7 +271,7 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 			return nil, symError(ads.ErrDeviceInvalidParam.Code,
 				fmt.Sprintf("read devdata offset 0x%X", iOffset))
 		}
-		b := make([]byte, 2)
+		b, _ := a.Alloc(2)
 		binary.LittleEndian.PutUint16(b, v)
 		return clampRead(b, size), nil
 	default:
@@ -247,13 +282,16 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 
 // handleWrite serves CmdWrite: parse the 12-byte AoERequestHeader plus
 // data, apply the index group write, answer {Result}. A non-nil OnWrite
-// hook fully serves the request (server.go); otherwise the built-in
-// index groups in write do. A hook error means success when nil or
-// ads.NoError; otherwise its code is written back as the Result.
-func (s *Server) handleWrite(payload []byte) []byte {
+func (s *Server) handleWrite(a *zalloc.Arena, payload []byte) []byte {
+	// hook fully serves the request (server.go); otherwise the built-in
+	// index groups in write do. A hook error means success when nil or
+	// ads.NoError; otherwise its code is written back as the Result.
+	//
+	// The write data (req.Data) carries the value to write; its interpretation
+	// depends on the index group (handle, name, or raw bytes).
 	req, err := parseWriteRequest(payload)
 	if err != nil {
-		return resultPayload(errorCode(err))
+		return resultPayload(a, errorCode(err))
 	}
 	if req.IGroup == ads.IGrpSymValByName {
 		// Name-based write: the symbolic hook's domain. It receives the
@@ -262,33 +300,36 @@ func (s *Server) handleWrite(payload []byte) []byte {
 		if s.OnWriteBySymbol != nil {
 			name, value, err := splitWriteByName(req.Data)
 			if err != nil {
-				return resultPayload(errorCode(err))
+				return resultPayload(a, errorCode(err))
 			}
 			if err := s.OnWriteBySymbol(name, value); err != nil && errorCode(err) != 0 {
-				return resultPayload(errorCode(err))
+				return resultPayload(a, errorCode(err))
 			}
-			return resultPayload(0)
+			return resultPayload(a, 0)
 		}
 	} else if s.OnWrite != nil {
 		if err := s.OnWrite(uint(req.IGroup), uint(req.IOffset), req.Data); err != nil && errorCode(err) != 0 {
-			return resultPayload(errorCode(err))
+			return resultPayload(a, errorCode(err))
 		}
-		return resultPayload(0)
+		return resultPayload(a, 0)
 	}
 	if err := s.write(req.IGroup, req.IOffset, req.Data); err != nil {
-		return resultPayload(errorCode(err))
+		return resultPayload(a, errorCode(err))
 	}
-	return resultPayload(0)
+	return resultPayload(a, 0)
 }
-
-// write applies one write index group — the built-in path: the OnWrite
-// hook (server.go), when set, serves CmdWrite before this runs. Handles
-// are stable in v1 (no removal), so resolving a handle to its name and
-// writing is race-free. A successful value write triggers the ONCHA
-// notifications watching the symbol (notification.go notifyChanged) — the
-// write lands before the trigger runs, so a push racing a later write
-// still carries this write's value.
 func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
+
+	// write applies one write index group — the built-in path: the OnWrite
+	// hook (server.go), when set, serves CmdWrite before this runs. Handles
+	// are stable in v1 (no removal), so resolving a handle to its name and
+	// writing is race-free. A successful value write triggers the ONCHA
+	// notifications watching the symbol (notification.go notifyChanged) — the
+	// write lands before the trigger runs, so a push racing a later write
+	// still carries this write's value.
+	//
+	// The write path also triggers notification pushes for any observers
+	// watching the symbol.
 	switch iGroup {
 	case ads.IGrpSymValByHnd:
 		sym, err := s.table.GetByHandle(iOffset)
@@ -363,9 +404,9 @@ func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 // handleReadState serves CmdReadState: {Result, AdsState, DevState},
 // exactly 8 bytes — the client enforces that size (roadmap S3; the
 // FakeTarget response shape, AdsLibUnitTest/main.cpp:1438-1442).
-func (s *Server) handleReadState() []byte {
+func (s *Server) handleReadState(a *zalloc.Arena) []byte {
 	st := s.State()
-	b := make([]byte, 8)
+	b, _ := a.Alloc(8)
 	binary.LittleEndian.PutUint32(b[0:4], 0)
 	binary.LittleEndian.PutUint16(b[4:6], st.AdsState)
 	binary.LittleEndian.PutUint16(b[6:8], st.DevState)
@@ -376,36 +417,40 @@ func (s *Server) handleReadState() []byte {
 // AdsWriteCtrlRequest (AmsHeader.h:78-90) plus optional data, store the
 // state pair (any values < 20 are accepted — roadmap S1 decision) and
 // answer {Result}.
-func (s *Server) handleWriteControl(payload []byte) []byte {
+func (s *Server) handleWriteControl(a *zalloc.Arena, payload []byte) []byte {
 	req, err := parseWriteControlRequest(payload)
 	if err != nil {
-		return resultPayload(errorCode(err))
+		return resultPayload(a, errorCode(err))
 	}
 	// ADSSTATE_RECONFIG is not a steady state: writing it restarts the
 	// device (SysServAccess::Reconfig drives exactly this), so it bumps
 	// the restart counter and lands in CONFIG instead of being stored.
 	if req.AdsState == ads.StateReconfig {
 		if err := s.Reconfig(req.DevState); err != nil {
-			return resultPayload(errorCode(err))
+			return resultPayload(a, errorCode(err))
 		}
-		return resultPayload(0)
+		return resultPayload(a, 0)
 	}
 	if err := s.SetState(req.AdsState, req.DevState); err != nil {
-		return resultPayload(errorCode(err))
+		return resultPayload(a, errorCode(err))
 	}
-	return resultPayload(0)
+	return resultPayload(a, 0)
 }
 
-// handleReadWrite serves CmdReadWrite: the name→handle lookup (0xF003 —
-// the flow AdsDevice::GetHandle uses, with the name as write data) and
-// atomic value read+write (0xF005). A non-nil OnReadWrite hook fully
-// serves the request (server.go); otherwise the built-in index groups in
-// readWrite do. A hook error means success when nil or ads.NoError;
-// otherwise its code is written back. Same 8-byte error shape as reads.
-func (s *Server) handleReadWrite(payload []byte) []byte {
+func (s *Server) handleReadWrite(a *zalloc.Arena, payload []byte) []byte {
+	// handleReadWrite serves CmdReadWrite: the name→handle lookup (0xF003 —
+	// the flow AdsDevice::GetHandle uses, with the name as write data) and
+	// atomic value read+write (0xF005). A non-nil OnReadWrite hook fully
+	// serves the request (server.go); otherwise the built-in index groups in
+	// readWrite do. A hook error means success when nil or ads.NoError;
+	// otherwise its code is written back. Same 8-byte error shape as reads.
+	//
+	// The read/write carries both a read size (how many bytes the client
+	// wants to read) and write data (the new value, possibly with a symbol
+	// name prepended for name-based groups).
 	req, err := parseReadWriteRequest(payload)
 	if err != nil {
-		return readErrorPayload(err)
+		return readErrorPayload(a, err)
 	}
 	if name := hookReadWriteName(req.IGroup, req.WriteData); name != "" {
 		// Name-based read/write: the symbolic hook's domain. Without the
@@ -413,28 +458,33 @@ func (s *Server) handleReadWrite(payload []byte) []byte {
 		if s.OnReadWriteBySymbol != nil {
 			data, err := s.OnReadWriteBySymbol(name, int(req.ReadSize), req.WriteData)
 			if err != nil && errorCode(err) != 0 {
-				return readErrorPayload(err)
+				return readErrorPayload(a, err)
 			}
-			return readDataPayload(clampRead(data, req.ReadSize))
+			return readDataPayload(a, clampRead(data, req.ReadSize))
 		}
 	} else if s.OnReadWrite != nil {
 		data, err := s.OnReadWrite(uint(req.IGroup), uint(req.IOffset), int(req.ReadSize), req.WriteData)
 		if err != nil && errorCode(err) != 0 {
-			return readErrorPayload(err)
+			return readErrorPayload(a, err)
 		}
-		return readDataPayload(clampRead(data, req.ReadSize))
+		return readDataPayload(a, clampRead(data, req.ReadSize))
 	}
-	data, err := s.readWrite(req)
+	data, err := s.readWrite(a, req)
 	if err != nil {
-		return readErrorPayload(err)
+		return readErrorPayload(a, err)
 	}
-	return readDataPayload(data)
+	return readDataPayload(a, data)
 }
+func (s *Server) readWrite(a *zalloc.Arena, req ads.ReadWriteRequest) ([]byte, error) {
 
-// readWrite applies one READ_WRITE index group — the built-in path: the
-// OnReadWrite hook (server.go), when set, serves CmdReadWrite before this
-// runs.
-func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
+	// readWrite applies one READ_WRITE index group — the built-in path: the
+	// OnReadWrite hook (server.go), when set, serves CmdReadWrite before this
+	// run.
+	//
+	// Each index group case performs a read-and/or-write operation on the
+	// symbol table, with the post-write value returned for reads. The
+	// OnReadWrite hook, when set, takes priority and serves the request
+	// instead of this built-in path.
 	switch req.IGroup {
 	case ads.IGrpSymHndByName:
 		name, err := symbolName(req.WriteData)
@@ -445,7 +495,7 @@ func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		h := make([]byte, 4)
+		h, _ := a.Alloc(4)
 		binary.LittleEndian.PutUint32(h, sym.Handle)
 		return h, nil
 	case ads.IGrpSymValByName:
@@ -576,30 +626,37 @@ func parseWriteControlRequest(payload []byte) (ads.WriteControlRequest, error) {
 }
 
 // resultPayload builds a {Result u32} payload — the AoEResponseHeader the
-// client parses for WRITE/WRITE_CONTROL and every non-read failure.
-func resultPayload(code uint32) []byte {
-	b := make([]byte, 4)
+// client parses for WRITE/WRITE_CONTROL and every non-read failure. The
+// buffer lives in a and must not outlive the request.
+func resultPayload(a *zalloc.Arena, code uint32) []byte {
+	b, _ := a.Alloc(4)
 	binary.LittleEndian.PutUint32(b, code)
 	return b
 }
 
 // readDataPayload builds a READ/READ_WRITE success payload:
-// {Result=0, ReadLength, data}.
-func readDataPayload(data []byte) []byte {
-	b := make([]byte, 8, 8+len(data))
+// {Result=0, ReadLength, data}. The buffer lives in a and must not outlive
+// the request.
+func readDataPayload(a *zalloc.Arena, data []byte) []byte {
+	b, _ := a.Alloc(8 + len(data))
 	binary.LittleEndian.PutUint32(b[0:4], 0)
 	binary.LittleEndian.PutUint32(b[4:8], uint32(len(data)))
-	return append(b, data...)
+	copy(b[8:], data)
+	return b
 }
 
 // readErrorPayload builds the READ/READ_WRITE failure payload:
 // {Result=code, ReadLength=0}. READ responses must be at least 8 bytes —
 // the client parses them as AoEReadResponseHeader and rejects shorter
 // frames with ADSERR_DEVICE_INVALIDSIZE — so even a bare error carries the
-// zero read length.
-func readErrorPayload(err error) []byte {
-	b := make([]byte, 8)
+// zero read length. The buffer lives in a and must not outlive the request.
+func readErrorPayload(a *zalloc.Arena, err error) []byte {
+	b, _ := a.Alloc(8)
 	binary.LittleEndian.PutUint32(b[0:4], errorCode(err))
+	// ReadLength must be explicitly zeroed: arena memory is reused, and
+	// zalloc guarantees nothing about a fresh allocation's contents (the
+	// client rejects a read error whose ReadLength is not 0).
+	binary.LittleEndian.PutUint32(b[4:8], 0)
 	return b
 }
 

@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	zalloc "github.com/PeterZerlauth/TwinCAT/server/internal_zalloc"
 )
 
 // registerInvokeID supplies invoke ids for registration requests. The
@@ -118,6 +119,16 @@ func (s *Server) Serve(conn net.Conn) error {
 	s.notifyMu.Unlock()
 	defer s.stopNotifications()
 
+	// One arena per Serve goroutine: this loop is the arena's only user, so
+	// dispatch allocates from it lock-free, and the Reset at the top of each
+	// iteration frees the previous response's buffers at once — safe because
+	// writeResponse below has finished with them by then. The public
+	// HandleFrame (router in-process path, tests) uses arenaPool instead and
+	// copies payloads out; Serve's dedicated arena avoids both the pool
+	// round-trip and the copy on the hot path.
+	a := zalloc.NewArena(zalloc.Heap{}, 64*1024) // 64 KiB chunks
+	defer a.Deinit()
+
 	for {
 		hdr, payload, err := ads.DecodeFrame(conn)
 		if err != nil {
@@ -126,16 +137,13 @@ func (s *Server) Serve(conn net.Conn) error {
 		if hdr.StateFlags == ads.StateFlagResponse {
 			continue
 		}
-		respHdr, respPayload, herr := s.HandleFrame(
-			ads.Addr{NetId: hdr.SourceNetId, Port: hdr.SourcePort}, hdr, payload)
-		if herr != nil {
-			// Unreachable in v1 — HandleFrame answers every protocol
-			// failure in the payload Result (handler.go) — but mirror
-			// the router's in-process path: lift a Go error into the
-			// header ErrorCode so a future erroring handler cannot
-			// silently look like success.
-			respHdr.ErrorCode = errorCode(herr)
-		}
+		a.Reset()
+		respPayload := s.dispatch(a,
+			ads.Addr{NetId: hdr.SourceNetId, Port: hdr.SourcePort}, hdr.CmdId, payload)
+		respHdr := responseHeader(hdr, respPayload)
+		// dispatch has no Go-error path in v1 — protocol failures travel in
+		// the payload Result (handler.go) — so there is no error to lift into
+		// the header ErrorCode the way HandleFrame's contract allows.
 		// Responses go through connW like every other frame on the conn,
 		// serialized against the notification pushes.
 		if err := s.writeResponse(respHdr, respPayload); err != nil {

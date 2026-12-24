@@ -312,6 +312,10 @@ func (rt *route) close() {
 // via the pending table; requests addressed to local ports are dispatched).
 // When the connection drops the route is marked disconnected so the next
 // dispatch re-dials.
+//
+// A TLS route conn (Secure ADS) carries headerless AoE frames — the peer's
+// writeFrame already picks EncodeFrameSecure for isTLS conns — so the loop
+// must decode with readFramesSecure, not the plain-framing readFrames.
 func (rt *route) readLoop() {
 	rt.mu.Lock()
 	c := rt.conn
@@ -319,7 +323,11 @@ func (rt *route) readLoop() {
 	if c == nil {
 		return
 	}
-	rt.owner.readFrames(c)
+	if c.isTLS {
+		rt.owner.readFramesSecure(c)
+	} else {
+		rt.owner.readFrames(c)
+	}
 
 	rt.mu.Lock()
 	if rt.conn == c {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	zalloc "github.com/PeterZerlauth/TwinCAT/server/internal_zalloc"
 )
 
 // Device notifications (roadmap S3 phase 2): a client registers interest in
@@ -129,29 +130,29 @@ func filetimeNow() uint64 {
 // router-internal port of the client conn (dispatchLocalForwarded
 // overwrites the client's claimed port with it) — and becomes the push
 // target; the router restores the claimed port when it delivers the push.
-func (s *Server) handleAddDevNote(src ads.Addr, payload []byte) []byte {
+func (s *Server) handleAddDevNote(a *zalloc.Arena, src ads.Addr, payload []byte) []byte {
 	req, err := parseAddDevNote(payload)
 	if err != nil {
-		return resultPayload(errorCode(err))
+		return resultPayload(a, errorCode(err))
 	}
 	if req.TransMode != ads.TransServerCycle && req.TransMode != ads.TransServerOnCha {
-		return resultPayload(uint32(ads.ErrTransModeNotSupported.Code))
+		return resultPayload(a, uint32(ads.ErrTransModeNotSupported.Code))
 	}
 	if req.IGroup != ads.IGrpSymValByHnd {
-		return resultPayload(uint32(ads.ErrInvalidGroup.Code))
+		return resultPayload(a, uint32(ads.ErrInvalidGroup.Code))
 	}
 	sym, err := s.table.GetByHandle(req.IOffset)
 	if err != nil {
-		return resultPayload(errorCode(err))
+		return resultPayload(a, errorCode(err))
 	}
 	// The client's dispatcher aborts the push stream when a sample exceeds
 	// the declared cbLength (NotificationDispatcher.cpp:156-164), so a
 	// watch smaller than the symbol can never be served faithfully.
 	if req.CbSample < uint32(len(sym.Value)) {
-		return resultPayload(uint32(ads.ErrInvalidWatchSize.Code))
+		return resultPayload(a, uint32(ads.ErrInvalidWatchSize.Code))
 	}
 	if req.TransMode == ads.TransServerCycle && req.CycleTime < minCycleTime {
-		return resultPayload(uint32(ads.ErrDeviceInvalidParam.Code))
+		return resultPayload(a, uint32(ads.ErrDeviceInvalidParam.Code))
 	}
 
 	s.notifyMu.Lock()
@@ -161,7 +162,7 @@ func (s *Server) handleAddDevNote(src ads.Addr, payload []byte) []byte {
 	// check with its own error code.
 	if s.connW == nil {
 		s.notifyMu.Unlock()
-		return resultPayload(uint32(ads.ErrNotifyClientUnknown.Code))
+		return resultPayload(a, uint32(ads.ErrNotifyClientUnknown.Code))
 	}
 	h := s.nextNotify + 1
 	if h == 0 { // wrapped: 0 is never a valid hNotify
@@ -199,9 +200,9 @@ func (s *Server) handleAddDevNote(src ads.Addr, payload []byte) []byte {
 // ErrNotifyHandleInvalid. Ownership is not checked: handles are unique
 // server-wide (one allocation counter), so a handle identifies its
 // notification unambiguously no matter which client asks.
-func (s *Server) handleDelDevNote(payload []byte) []byte {
+func (s *Server) handleDelDevNote(a *zalloc.Arena, payload []byte) []byte {
 	if len(payload) < 4 {
-		return resultPayload(uint32(ads.ErrDeviceInvalidParam.Code))
+		return resultPayload(a, uint32(ads.ErrDeviceInvalidParam.Code))
 	}
 	h := binary.LittleEndian.Uint32(payload[0:4])
 	s.notifyMu.Lock()
@@ -212,9 +213,9 @@ func (s *Server) handleDelDevNote(payload []byte) []byte {
 	}
 	s.notifyMu.Unlock()
 	if !ok {
-		return resultPayload(uint32(ads.ErrNotifyHandleInvalid.Code))
+		return resultPayload(a, uint32(ads.ErrNotifyHandleInvalid.Code))
 	}
-	return resultPayload(0)
+	return resultPayload(a, 0)
 }
 
 // parseAddDevNote parses the 40-byte AdsAddDeviceNotificationRequest
