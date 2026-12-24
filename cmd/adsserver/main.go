@@ -53,6 +53,25 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Handler override hooks (Beckhoff C# parity: override OnReadAsync /
+	// OnWriteAsync on TwinCAT.Ads.Server.AdsServer). The symbolic hooks
+	// serve value access by name straight from the symbol table; symbol
+	// info and name→handle requests keep their built-in shapes. The raw
+	// OnRead/OnWrite hooks take over any other index group instead.
+	s.OnReadBySymbol = func(name string, length int) ([]byte, error) {
+		sym, err := s.Table().Get(name)
+		if err != nil {
+			return nil, err
+		}
+		return sym.Value, nil
+	}
+	s.OnWriteBySymbol = func(name string, data []byte) error {
+		return s.Table().Set(name, data)
+	}
+	s.OnReadWriteBySymbol = func(name string, readSize int, writeData []byte) ([]byte, error) {
+		return s.Table().ReadWrite(name, writeData)
+	}
+
 	if *fileDir != "" {
 		if err := s.SetFileRoot(*fileDir); err != nil {
 			fmt.Fprintln(os.Stderr, err)
