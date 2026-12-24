@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 
-	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
