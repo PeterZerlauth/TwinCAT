@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/plcstring"
 	"github.com/PeterZerlauth/TwinCAT/server"
 )
 
@@ -27,8 +28,8 @@ func main() {
 	s.AddSymbol("MAIN.iInt", ads.DTInt, []byte{0xF9, 0xFF})
 	s.AddSymbol("MAIN.rReal", ads.DTReal, []byte{0x00, 0x00, 0x60, 0x40})
 	s.AddSymbol("MAIN.bBool", ads.DTBool, []byte{1})
-	s.AddSymbol("MAIN.sGreeting", ads.DTString, server.String(10, "hello"))
-	s.AddSymbol("MAIN.wName", ads.DTWString, server.WString(4, "hi"))
+	s.AddSymbol("MAIN.sGreeting", ads.DTString, plcstring.String(10, "hello"))
+	s.AddSymbol("MAIN.wName", ads.DTWString, plcstring.WString(4, "hi"))
 
 	// RPC method hosting (Beckhoff C# parity: in .NET you derive from
 	// TwinCAT.Ads.Server.AdsServer and override the indication handlers;
