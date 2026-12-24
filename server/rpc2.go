@@ -201,10 +201,13 @@ func rpcBaseGoType(dt uint32) reflect.Type {
 	return nil
 }
 
-// rpcParamForType maps a Go type to its RPC parameter declaration. Fixed-size
-// types map with Size 0 (the data type implies the wire size); fixed character
-// arrays map to STRING/WSTRING with Size = the whole NUL-terminated buffer
-// (the array's byte image), giving N-1 characters for an [N]byte / [N]uint16.
+// rpcParamForType maps a Go type to its RPC parameter declaration.
+// Fixed-size scalar types (bool, int*, uint*, float*) map with Size 0 —
+// the wire size is implied by the ADS data type itself.
+// Fixed character arrays map to STRING/WSTRING: the Size field records
+// the whole NUL-terminated buffer length (the array's byte image), giving
+// N-1 characters for an [N]byte or [N]uint16. Other array element kinds
+// are rejected (ok=false).
 func rpcParamForType(t reflect.Type) (rpcParam, bool) {
 	if t.Kind() == reflect.Array {
 		dt, elemBytes, ok := charArrayDT(t)
@@ -220,9 +223,12 @@ func rpcParamForType(t reflect.Type) (rpcParam, bool) {
 	return rpcParam{DataType: dt}, true
 }
 
-// charArrayDT reports the ADS string data type and per-element byte size for a
-// fixed character array: [N]byte → STRING (1-byte elements), [N]uint16 →
-// WSTRING (2-byte elements). Other element kinds are not char arrays.
+// charArrayDT reports the ADS string data type and per-element byte size for
+// a fixed character array. [N]byte → STRING (1 byte per element, buffer is
+// N bytes holding N−1 characters + NUL); [N]uint16 → WSTRING (2 bytes per
+// element, buffer is 2N bytes holding N−1 UTF-16 code units + NUL word).
+// Other element kinds return ok=false and are treated as non-char arrays by
+// the caller.
 func charArrayDT(t reflect.Type) (dt uint32, elemBytes int, ok bool) {
 	switch t.Elem().Kind() {
 	case reflect.Uint8:
@@ -233,15 +239,21 @@ func charArrayDT(t reflect.Type) (dt uint32, elemBytes int, ok bool) {
 	return 0, 0, false
 }
 
-// isStringDT reports whether a data type is a PLC string (STRING or WSTRING),
-// whose wire values are Go strings rather than the fixed-size numeric types.
+// isStringDT reports whether the ADS data type is a PLC string (STRING or
+// WSTRING). For these types, the wire codec returns a Go string (decoded via
+// DecodePlcString / DecodePlcWString) instead of raw numeric bytes. The
+// Invoke shim uses this to convert between wire strings and the handler's
+// fixed char-array parameters.
 func isStringDT(dt uint32) bool {
 	return dt == ads.DTString || dt == ads.DTWString
 }
 
-// stringToCharArray fills a fresh value of the handler's fixed char-array
-// parameter type (a [N]byte or [N]uint16) with the decoded wire string s,
-// encoding it into the array's whole NUL-terminated buffer.
+// stringToCharArray converts a decoded wire Go string s into the handler's
+// fixed char-array parameter type t (a [N]byte or [N]uint16). The string is
+// encoded into the array's whole NUL-terminated buffer using the ADS codec
+// (EncodePlcString for uint8/elem, EncodePlcWString for uint16/elem). The
+// returned reflect.Value is the freshly allocated array ready for the handler
+// to use; it must not be freed by the caller.
 func stringToCharArray(s string, t reflect.Type) (reflect.Value, error) {
 	arr := reflect.New(t).Elem()
 	n := arr.Len()
@@ -266,8 +278,12 @@ func stringToCharArray(s string, t reflect.Type) (reflect.Value, error) {
 	return arr, nil
 }
 
-// charArrayToString extracts the Go string from a handler-returned fixed char
-// array (a [N]byte or [N]uint16) so the wire codec can re-encode it.
+// charArrayToString extracts the Go string from a handler-returned fixed
+// char array (a [N]byte or [N]uint16) so the wire codec can re-encode it.
+// For [N]byte the buffer is decoded via DecodePlcString; for [N]uint16 each
+// uint16 element is assembled into a little-endian byte sequence and decoded
+// via DecodePlcWString. The returned string is what the codec will re-encode
+// for the RPC response.
 func charArrayToString(v reflect.Value) (string, error) {
 	switch v.Type().Elem().Kind() {
 	case reflect.Uint8:
