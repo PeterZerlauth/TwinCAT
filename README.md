@@ -41,17 +41,18 @@ Three runnable services live in `cmd/`: `adsrouter`, `adsserver`, and
 On one machine, three terminals are all it takes:
 
 ```bash
-# 1. Router — on a single machine, a minimal local config is enough.
-#    NetId is this router's AMS identity; 127.0.0.1.1.1 is fine here.
-#    Local clients can always reach same-host servers through the
-#    localhost alias 127.0.0.1.1.1, whatever this value is. For a
-#    multi-PC setup use a real IP-based NetId plus RemoteConnections —
-#    see config.json.example and router/roadmap.md.
+# 1. Router — NetId is this router's AMS identity: use a real
+#    IP-based value (what a router derives from the machine's address),
+#    never the loopback 127.0.0.1.1.1. Local clients can always reach
+#    same-host servers through the localhost alias 127.0.0.1.1.1,
+#    whatever this value is — the router treats the alias as a local
+#    target. For a multi-PC setup add RemoteConnections — see
+#    config.json.example and router/roadmap.md.
 cat > config.json <<'EOF'
 {
   "AmsRouter": {
     "Name": "LocalSystem",
-    "NetId": "127.0.0.1.1.1",
+    "NetId": "169.168.1.1.1.1",
     "TcpPort": 48898
   }
 }
