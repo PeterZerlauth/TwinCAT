@@ -316,6 +316,35 @@ Small steps (each independently committable):
 7. **Docs.** Mark S1–S4 integration coverage 100% in SECURE_ADS_SPEC.md / the
    compatibility table; S5 (PSK) and the S6 extras stay documented gaps.
 
+## cmd/ example coverage — RPC + handler hooks (Beckhoff C# parity)
+
+The example mains (`cmd/adsclient`, `cmd/adsserver`) demonstrate the
+client/server API end to end. Two library features that mirror real
+Beckhoff C#/.NET APIs still lack a runnable example in the mains; add them
+in this order, each grounded in the real Beckhoff feature first:
+
+1. **RPC method invocation.** Server: `RegisterRpcMethod` hosts a method on
+   a symbol; client: `InvokeRpcMethod` calls it. Grounded in the real .NET
+   API — `TcAdsClient` implements `ITcAdsRpcInvoke` (TwinCAT.Ads.dll) and
+   `InvokeRpcMethod` is a method call on a PLC object
+   (GO-PORT-ANALYSIS.md §16). Example: the server registers
+   `MAIN.calc.Sum(a, b DINT)`; the client calls
+   `InvokeRpcMethod("MAIN.calc", "Sum", int32(3), int32(4))`.
+2. **Handler override hooks.** Server: set `OnRead`/`OnWrite`/`OnReadWrite`
+   to take over the matching command. Grounded in the real C# API —
+   `TwinCAT.Ads.Server.AdsServer` exposes `protected virtual
+   OnReadAsync`/`OnWriteAsync`/`OnReadWriteAsync` that derived servers
+   override (an un-overridden indication returns DeviceServiceNotSupported
+   0x701); the Go fields are the composition equivalent. Known Go
+   limitation: the hooks don't see the name tail, so name-based index groups
+   need the built-in path (nil hook) or the `s.Table()` escape hatch.
+
+Both are already covered by unit + e2e tests (`server/rpc_test.go`,
+`client/rpc_test.go`, `integration/client/rpc_test.go`;
+`server/hooks_test.go`, `integration/client/client_test.go`
+`TestClientHandlerHooks`) — the examples just surface them in the runnable
+mains.
+
 ## CI / release pipeline (2026-12-22)
 
 Added `.github/workflows/ci.yml` and `.github/workflows/release.yml`:
