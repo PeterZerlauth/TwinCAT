@@ -14,6 +14,13 @@ import (
 // NetId is an AMS NetId: 6 bytes, formatted as "b0.b1.b2.b3.b4.b5".
 type NetId [6]byte
 
+// NetIdLocalhost is the AMS NetId of the local machine, 127.0.0.1.1.1 — the
+// Go counterpart of the C++ AdsLib AMSNETID_LOCALHOST. It is the id a local
+// router/server registers under and the one a client addresses for a server on
+// the same host; it is also exactly what NetIdFromIPv4 produces for the IPv4
+// loopback address 127.0.0.1. Treat it as a constant: do not modify it.
+var NetIdLocalhost = NetId{127, 0, 0, 1, 1, 1}
+
 // ErrInvalidNetId is returned by ParseNetId for malformed input.
 var ErrInvalidNetId = errors.New("ads: invalid net id")
 

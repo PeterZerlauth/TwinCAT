@@ -73,6 +73,24 @@ func TestNetIdFromIPv4(t *testing.T) {
 	}
 }
 
+func TestNetIdLocalhost(t *testing.T) {
+	want := NetId{127, 0, 0, 1, 1, 1}
+	if NetIdLocalhost != want {
+		t.Errorf("NetIdLocalhost = %v, want %v", NetIdLocalhost, want)
+	}
+	if got := NetIdLocalhost.String(); got != "127.0.0.1.1.1" {
+		t.Errorf("NetIdLocalhost.String() = %q, want %q", got, "127.0.0.1.1.1")
+	}
+	// The dotted form parses back to the same id.
+	if n, err := ParseNetId("127.0.0.1.1.1"); err != nil || n != NetIdLocalhost {
+		t.Errorf("ParseNetId(%q) = %v, %v; want %v, nil", "127.0.0.1.1.1", n, err, NetIdLocalhost)
+	}
+	// It is exactly the NetIdFromIPv4 form of the loopback address.
+	if n := NetIdFromIPv4(0x7F000001); n != NetIdLocalhost { // 127.0.0.1
+		t.Errorf("NetIdFromIPv4(127.0.0.1) = %v, want NetIdLocalhost %v", n, NetIdLocalhost)
+	}
+}
+
 func TestNetIdMakeAbsolute(t *testing.T) {
 	system := NetId{10, 0, 0, 1, 1, 1}
 

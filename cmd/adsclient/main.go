@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 
+	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
@@ -10,7 +11,10 @@ func main() {
 	c := client.NewClient()
 	defer c.Close()
 
-	if err := c.Connect("127.0.0.1.1.1", 25000); err != nil { // for localhost we shold use AmsNetId Localhost, use the port of the example server, then we can read the vars real
+	// Connect to the example server (cmd/adsserver) on this machine: the
+	// localhost AMS NetId plus the server's default AMS port (26000), so the
+	// reads and writes below address real variables.
+	if err := c.Connect(ads.NetIdLocalhost.String(), 26000); err != nil {
 		panic(err)
 	}
 
