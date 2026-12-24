@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
-	"github.com/PeterZerlauth/TwinCAT/plcstring"
 	"github.com/PeterZerlauth/TwinCAT/server"
 )
 
@@ -113,11 +112,15 @@ func TestClientRpcStringRoundTrip(t *testing.T) {
 	type Name80 [81]byte // STRING(80): 81 bytes = 80 chars + NUL
 	greet := func(in Name80) Name80 {
 		var out Name80
-		name, err := plcstring.GetString(in[:])
+		name, err := ads.DecodePlcString(in[:])
 		if err != nil {
 			return out
 		}
-		plcstring.SetString(out[:], "hi "+name)
+		enc, err := ads.EncodePlcString("hi "+name, len(out))
+		if err != nil {
+			return out
+		}
+		copy(out[:], enc)
 		return out
 	}
 

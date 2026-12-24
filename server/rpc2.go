@@ -22,8 +22,8 @@ import (
 // Named types with these underlying kinds work too. Fixed-size character
 // arrays map to PLC strings: [N]byte → STRING(N-1) and [N]uint16 →
 // WSTRING(N-1) — the array length is the whole NUL-terminated buffer, so it
-// holds N-1 characters; inside the handler use plcstring.GetString /
-// SetString on the array. A handler without a return value registers a void
+// holds N-1 characters; inside the handler use ads.DecodePlcString /
+// EncodePlcString on the array. A handler without a return value registers a void
 // (DTVoid) method. Anything else — a bare string (no buffer size), slices,
 // structs, pointers, the platform-sized int/uint, multiple return values —
 // is rejected with a descriptive error at registration time, so a bad

@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
-	"github.com/PeterZerlauth/TwinCAT/plcstring"
 )
 
 // RegisterRpc2 tests: the public reflection-based registration. They drive
@@ -196,18 +195,22 @@ func TestRegisterRpc2Errors(t *testing.T) {
 // TestRegisterRpc2StringArray verifies a fixed [N]byte handler parameter and
 // return are served as an ADS STRING: [N]byte is the whole NUL-terminated PLC
 // buffer (N bytes = N-1 chars) and the handler reads/writes its content with
-// plcstring. Round-trips "Alice" in, "hi Alice" out.
+// the ads PLC-string codecs. Round-trips "Alice" in, "hi Alice" out.
 func TestRegisterRpc2StringArray(t *testing.T) {
 	s := rpcTestServer(t)
 
 	type Name80 [81]byte // STRING(80): 81 bytes = 80 chars + NUL
 	greet := func(in Name80) Name80 {
 		var out Name80
-		name, err := plcstring.GetString(in[:])
+		name, err := ads.DecodePlcString(in[:])
 		if err != nil {
 			return out
 		}
-		plcstring.SetString(out[:], "hi "+name) // "hi Alice" fits easily in 80 chars
+		enc, err := ads.EncodePlcString("hi "+name, len(out)) // "hi Alice" fits easily in 80 chars
+		if err != nil {
+			return out
+		}
+		copy(out[:], enc)
 		return out
 	}
 	if err := RegisterRpc2(s, "MAIN.calc", "Greet", greet); err != nil {
