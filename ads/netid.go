@@ -18,7 +18,11 @@ type NetId [6]byte
 // Go counterpart of the C++ AdsLib AMSNETID_LOCALHOST. It is the id a local
 // router/server registers under and the one a client addresses for a server on
 // the same host; it is also exactly what NetIdFromIPv4 produces for the IPv4
-// loopback address 127.0.0.1. Treat it as a constant: do not modify it.
+// loopback address 127.0.0.1. The router treats it as a local alias: a
+// request from a local (non-route) conn addressed to it dispatches locally
+// whatever the router's own NetId is, and the alias never applies to frames
+// arriving from remote routers (router.resolveTarget). Treat it as a
+// constant: do not modify it.
 var NetIdLocalhost = NetId{127, 0, 0, 1, 1, 1}
 
 // ErrInvalidNetId is returned by ParseNetId for malformed input.

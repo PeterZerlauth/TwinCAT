@@ -34,13 +34,14 @@ type pendingReq struct {
 //  1. target is a registered LOCAL port → in-process handlers are called
 //     synchronously; out-of-process servers get the frame written to their
 //     conn (pending table tracks the reply);
-//  2. target NetId is local (or unset) but the port is unknown → error
+//  2. target NetId is local (or unset — or the localhost alias from a
+//     local conn, see resolveTarget) but the port is unknown → error
 //     response (port not registered);
 //  3. target NetId is remote → look up the route, record the pending
 //     request, stamp Source with the local addr of the requesting port and
 //     write the frame to the route conn.
 func (r *Router) dispatch(src *amsConn, hdr ads.Header, payload []byte) {
-	target := r.resolveTarget(hdr.TargetNetId)
+	target := r.resolveTarget(src, hdr.TargetNetId)
 
 	if target == r.netId {
 		r.dispatchLocal(src, hdr, payload)
@@ -49,10 +50,26 @@ func (r *Router) dispatch(src *amsConn, hdr ads.Header, payload []byte) {
 	r.dispatchRemote(src, hdr, payload, target)
 }
 
-// resolveTarget maps an unset (zero) target NetId to the router's own NetId;
-// everything else is returned unchanged.
-func (r *Router) resolveTarget(netId ads.NetId) ads.NetId {
+// resolveTarget maps a target NetId to the identity under which this router
+// dispatches locally:
+//
+//   - an unset (zero) target → the router's own NetId;
+//   - the localhost alias ads.NetIdLocalhost (127.0.0.1.1.1) from a local
+//     (non-route) conn → the router's own NetId: a client on this host
+//     addresses a server on the same host with the localhost alias,
+//     whatever this router's configured NetId is, and no route is needed —
+//     this reproduces the observable Beckhoff behaviour (the C++ tooling,
+//     e.g. tcadstool, addresses the local system as 127.0.0.1.1.1);
+//   - anything else → unchanged.
+//
+// The alias never crosses a route: frames arriving from a route conn keep
+// strict semantics — "this host" means the sender's host, so a remote
+// router must address this system by its real NetId.
+func (r *Router) resolveTarget(src *amsConn, netId ads.NetId) ads.NetId {
 	if netId.IsZero() {
+		return r.netId
+	}
+	if netId == ads.NetIdLocalhost && !src.isRoute {
 		return r.netId
 	}
 	return netId
@@ -256,11 +273,13 @@ func (r *Router) deliverPush(src *amsConn, hdr ads.Header, payload []byte) {
 		r.mu.Unlock()
 		return // Drop: local clients cannot push
 	}
-	// The push must be addressed to this router's NetId: only this router
-	// can deliver it to a local client port. A push addressed elsewhere is
-	// malformed (or a cross-router push this router has no delivery path
-	// for) and is dropped (H4 note).
-	if hdr.TargetNetId != r.netId {
+	// The push must be addressed to this router's NetId (or, from a local
+	// server, to the localhost alias — the same rule resolveTarget applies
+	// to requests): only this router can deliver it to a local client port.
+	// A push addressed elsewhere is malformed (or a cross-router push this
+	// router has no delivery path for) and is dropped (H4 note).
+	if hdr.TargetNetId != r.netId &&
+		!(hdr.TargetNetId == ads.NetIdLocalhost && !src.isRoute) {
 		r.mu.Unlock()
 		return
 	}

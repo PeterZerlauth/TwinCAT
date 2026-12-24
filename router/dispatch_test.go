@@ -800,3 +800,131 @@ func TestHandleFrameRouteConnExempt(t *testing.T) {
 		t.Fatalf("route conn received %d frames, want 0 (guard must not reject it)", n)
 	}
 }
+
+// TestDispatchLocalhostAlias checks that a local (non-route) conn can
+// address a same-host server with the localhost alias ads.NetIdLocalhost
+// and gets it dispatched locally, whatever this router's NetId is — the
+// observable Beckhoff behaviour (tcadstool addresses the local system as
+// 127.0.0.1.1.1 on a real device).
+func TestDispatchLocalhostAlias(t *testing.T) {
+	r := newTestRouter() // NetId 192.168.1.20.1.1, NOT the localhost alias
+	h := &fakeHandler{respPay: []byte("pong")}
+	ac, pc := newPipeConn()
+	ac.port = 30000
+
+	r.mu.Lock()
+	err := r.bindPort(851, kindServer, ac, h)
+	r.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := requestHeader(ads.CmdRead, 7, ads.NetIdLocalhost, 851, 30000, []byte("request-data"))
+	r.handleFrame(ac, req, []byte("request-data"))
+
+	hdr, payload := pc.nextFrame(t)
+	if hdr.ErrorCode != 0 || string(payload) != "pong" {
+		t.Fatalf("response = %+v %q, want ok pong", hdr, payload)
+	}
+	if h.callCount != 1 {
+		t.Fatalf("handler calls = %d, want 1 (alias must dispatch locally)", h.callCount)
+	}
+}
+
+// TestDispatchLocalhostAliasFromRouteRejected checks that the alias never
+// crosses a route: a frame from a route conn addressed to the localhost
+// alias keeps strict semantics — "this host" means the sender's host — so
+// it goes to the remote path, finds no route, and gets a missing-route
+// error instead of a local dispatch.
+func TestDispatchLocalhostAliasFromRouteRejected(t *testing.T) {
+	r := newTestRouter()
+	h := &fakeHandler{respPay: []byte("pong")}
+	ac, _ := newPipeConn()
+	ac.port = 30000
+
+	r.mu.Lock()
+	_ = r.bindPort(851, kindServer, ac, h)
+	r.mu.Unlock()
+
+	routeAc, routePc := newPipeConn()
+	routeAc.isRoute = true
+
+	req := requestHeader(ads.CmdRead, 7, ads.NetIdLocalhost, 851, 0, []byte("request-data"))
+	r.handleFrame(routeAc, req, []byte("request-data"))
+
+	hdr, _ := routePc.nextFrame(t)
+	if hdr.ErrorCode != ads.ErrMissingRoute.Code {
+		t.Fatalf("error code = 0x%04X, want 0x%04X (missing route)",
+			hdr.ErrorCode, ads.ErrMissingRoute.Code)
+	}
+	if h.callCount != 0 {
+		t.Fatalf("handler calls = %d, want 0 (alias must not dispatch locally from a route conn)",
+			h.callCount)
+	}
+}
+
+// TestDeliverPushLocalhostAlias checks the push-side alias rule: a local
+// server may push to the localhost alias (the same rule resolveTarget
+// applies to requests), while a push from a route conn addressed to the
+// alias is dropped — the alias never crosses a route.
+func TestDeliverPushLocalhostAlias(t *testing.T) {
+	r := newTestRouter()
+
+	// Victim client connection.
+	victimAc, victimPc := newPipeConn()
+	victimAc.port = 30002
+	r.mu.Lock()
+	_ = r.bindPort(30002, kindClient, victimAc, nil)
+	victimAc.claimedPort = 30002
+	r.mu.Unlock()
+
+	// Valid server source: owns a kindServer port, so the source-role check
+	// passes and only the TargetNetId check can drop the push.
+	srvAc, _ := newPipeConn()
+	srvAc.port = 30000
+	r.mu.Lock()
+	_ = r.bindPort(851, kindServer, srvAc, nil)
+	r.mu.Unlock()
+
+	pushPay := ads.EncodeDevNotePush([]ads.DevNoteStamp{{
+		Timestamp: 1,
+		Samples:   []ads.DevNoteSample{{Handle: 42, Data: []byte{1}}},
+	}})
+	mkHdr := func() ads.Header {
+		return ads.Header{
+			TargetNetId: ads.NetIdLocalhost,
+			TargetPort:  30002,
+			SourceNetId: testNetId,
+			SourcePort:  851,
+			CmdId:       ads.CmdDevNote,
+			StateFlags:  ads.StateFlagRequest,
+			InvokeId:    9,
+			Length:      uint32(len(pushPay)),
+		}
+	}
+
+	// Local server pushing to the localhost alias: delivered.
+	r.handleFrame(srvAc, mkHdr(), pushPay)
+	gotHdr, _ := victimPc.nextFrame(t)
+	if gotHdr.CmdId != ads.CmdDevNote || gotHdr.TargetPort != 30002 {
+		t.Fatalf("delivered push = %+v, want 0x08 to port 30002", gotHdr)
+	}
+
+	// Route conn pushing to the alias: dropped, nothing written anywhere.
+	routeAc, routePc := newPipeConn()
+	routeAc.isRoute = true
+	r.handleFrame(routeAc, mkHdr(), pushPay)
+
+	routePc.mu.Lock()
+	n := len(routePc.writes)
+	routePc.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("route conn received %d frames, want 0 (push alias must not cross routes)", n)
+	}
+	victimPc.mu.Lock()
+	n = len(victimPc.writes)
+	victimPc.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("victim received %d extra frames, want 0", n)
+	}
+}
