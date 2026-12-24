@@ -13,12 +13,58 @@
 - **Symbolic name-based server hooks** `OnReadBySymbol`/`OnWriteBySymbol`/
   `OnReadWriteBySymbol`: serve value-by-name (`IGrpSymValByName`) access through the
   symbol table, alongside the raw index-group/offset hooks.
+- **Arena allocator for the server hot path** (`server/internal_zalloc`): the
+  `Serve` loop owns a per-connection bump arena (response payloads are arena-owned
+  and written synchronously — zero copies, `Reset` per frame, `Deinit` on exit);
+  direct `HandleFrame` callers (router in-process dispatch, tests) check an arena
+  out of a `sync.Pool` and get the payload copied into owned memory before the
+  arena is reused. Removes the unbounded memory growth (no `Reset` was ever
+  called before) and the shared-arena concurrency hazard.
+- **Secure ADS end-to-end integration tests** (`integration/router/tls_test.go`):
+  client → RouterA →(TLS route, fingerprint-pinned)→ RouterB → server round-trip;
+  wrong-fingerprint refusal; credential auth (accept + error-4 refusal). Closes
+  the "Secure ADS — full integration test" gap from roadmap.md.
+- **Handler benchmarks** (`server/benchmark_test.go`, `client/benchmark_test.go`):
+  allocation rates for the Read/Write/ReadWrite/ReadDeviceInfo/ReadState handler
+  paths and the client `ReleaseHandle` path.
 
 ### Changed
 - **RPC registration**: the manual `RpcMethod`/`RpcParam`/`RegisterRpcMethod` are now
   unexported implementation details; `RegisterRpc2` is the only public registration
   API. The examples (`cmd/adsserver`) and tests were migrated to it. The wire format
   and the client's `InvokeRpcMethod` are unchanged.
+- **README.md reworked for humans**: plain-prose overview, working quick start,
+  feature list, verification/performance summaries, and a documentation map linking
+  the per-package roadmaps (including [router/roadmap.md](router/roadmap.md));
+  status corrected — Secure ADS S1–S4 plus the e2e tests are done (no longer
+  "HELD").
+- **Code comments clarified** across `ads/` (error catalog), `server/` (handler,
+  lifecycle, startprocess, struct), and `cmd/` (the three mains).
+
+### Fixed
+- **Data race in the server arena allocator** (found by `go test -race`): the
+  package-level/shared `zalloc.Arena` was used concurrently by all connections
+  (bump-pointer race, panic under load). `Serve` now owns a per-connection arena;
+  `HandleFrame` uses a pooled arena with payload copy-out. Wire format unchanged —
+  verified byte-identical against the C++ AdsLib + AdsTool harness (9/9 with
+  `-tags cxx`).
+- **Router TLS route framing** (`router/route.go` `readLoop`): TLS route conns were
+  decoded with the plain 6-byte-header framing; they now use headerless
+  `DecodeFrameSecure`, matching what the TLS peer sends.
+- **`readErrorPayload` stale `ReadLength`**: reused arena memory could leave garbage
+  in the unread `ReadLength` field (clients reject read errors with ReadLength ≠ 0);
+  the field is now explicitly zeroed.
+- **Router/client shared arenas removed**: the TLS-handshake and `ReleaseHandle`
+  allocations (rare, per-connection paths) use plain `make` again, removing the same
+  race class from `router/` and `client/`.
+- **Router localhost NetId alias**: the router now treats `ads.NetIdLocalhost`
+  (127.0.0.1.1.1) as a local target alias for local (non-route) connections — a
+  local client can address same-host servers with it whatever the router's
+  configured NetId is (previously that only worked when the router's NetId *was*
+  the localhost alias; otherwise local clients got `ErrMissingRoute`). This
+  reproduces the observable Beckhoff behaviour (e.g. `tcadstool 127.0.0.1.1.1
+  state` on a real device). The alias never applies to frames arriving from
+  remote routers, and pushes from local servers to the alias are delivered.
 
 ## [0.5.0-pre-release-2026-12-23] — Pre-Release
 

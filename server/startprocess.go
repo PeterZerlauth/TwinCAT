@@ -108,6 +108,8 @@ func (s *Server) setNumProc(iOffset uint32, data []byte) error {
 // backslash rules outside quotes are not reproduced — Go hands the
 // arguments straight to execve, so no backslash escaping is needed — and
 // an unterminated quote runs to the end of the line.
+//
+// The result is a Go argv slice suitable for exec.Command.
 func splitCommandLine(cl string) []string {
 	var args []string
 	i := 0

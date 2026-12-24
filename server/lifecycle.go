@@ -47,6 +47,9 @@ func (s *Server) Start() error {
 // StartWithRouter is Start against an explicit router address — for tests
 // running an in-process router on a random port, and for callers whose
 // router is not the localhost one.
+//
+// routerAddr is the router's TCP address (host:port, e.g. 127.0.0.1:48898),
+// not the server's own AMS port.
 func (s *Server) StartWithRouter(routerAddr string) error {
 	// Consume a Stop that arrived before this Start (the restart case):
 	// a stale stopped flag must not kill a fresh lifecycle.

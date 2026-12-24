@@ -106,9 +106,9 @@ func ParseResultResponse(payload []byte) (ResultResponse, error) {
 }
 
 // RegisterPortRequest is the payload of a CmdRegisterPort request: the AMS
-// port the server declares (cmd/adsserver: its -port flag), plus the NetId
+// port the server declares (e.g. cmd/adsserver's -port flag), plus the NetId
 // it belongs to (normally the router's own NetId; informational — the
-// router ignores it). Port 0 registers the conn as a client instead
+// router ignores it). Port 0 registers the connection as a client instead
 // (router R6).
 type RegisterPortRequest struct {
 	NetId NetId

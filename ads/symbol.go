@@ -34,7 +34,8 @@ const (
 )
 
 // DataTypeName renders a data type code as its TwinCAT type name (the PLC
-// type column of the ADSDATATYPEID table). Unknown codes render as 0x%02X.
+// type column of the ADSDATATYPEID table). Unknown codes render as
+// "0x%02X" with the hex value.
 func DataTypeName(dt uint32) string {
 	switch dt {
 	case DTVoid:
