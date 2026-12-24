@@ -52,7 +52,7 @@ cat > config.json <<'EOF'
 {
   "AmsRouter": {
     "Name": "LocalSystem",
-    "NetId": "169.168.1.1.1.1",
+    "NetId": "169.168.0.1.1.1",
     "TcpPort": 48898
   }
 }
