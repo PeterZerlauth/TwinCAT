@@ -644,13 +644,14 @@ func splitWriteByName(data []byte) (string, []byte, error) {
 	return name, data[i+1:], nil
 }
 
-// hookReadName returns the symbol name a name-based read index group
-// carries in its request tail, or "" when the group is not name-based.
-// The dispatch uses it to hand the name to OnReadBySymbol.
+// hookReadName returns the symbol name of a value-by-name read
+// (IGrpSymValByName), or "" for every other index group. The symbolic
+// hooks serve values only: name→handle (IGrpSymHndByName), symbol info
+// and version groups keep their built-in shapes, so the dispatch hands
+// the name to OnReadBySymbol for value reads alone.
 func hookReadName(iGroup uint32, tail []byte) string {
 	switch iGroup {
-	case ads.IGrpSymHndByName, ads.IGrpSymValByName, ads.IGrpSymInfoByNameEx,
-		ads.IGrpSymInfoByName, ads.IGrpSymVersion:
+	case ads.IGrpSymValByName:
 		name, err := symbolName(tail)
 		if err != nil {
 			return ""
@@ -660,12 +661,12 @@ func hookReadName(iGroup uint32, tail []byte) string {
 	return ""
 }
 
-// hookReadWriteName returns the symbol name a name-based read/write index
-// group carries in its write data, or "" when the group is not name-based.
-// The dispatch uses it to hand the name to OnReadWriteBySymbol.
+// hookReadWriteName returns the symbol name of a value-by-name
+// read/write (IGrpSymValByName), or "" for every other index group.
+// Like hookReadName, it keeps the scope to values only.
 func hookReadWriteName(iGroup uint32, writeData []byte) string {
 	switch iGroup {
-	case ads.IGrpSymHndByName, ads.IGrpSymValByName:
+	case ads.IGrpSymValByName:
 		name, err := symbolName(writeData)
 		if err != nil {
 			return ""

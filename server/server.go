@@ -95,9 +95,9 @@ type Server struct {
 	//
 	// These raw hooks see the index group and offset only — not the symbol
 	// name the name-based index groups carry after the request header.
-	// Name-based access (IGrpSymValByName 0xF004, name→handle 0xF003, ...)
-	// is served by the separate OnReadBySymbol/OnWriteBySymbol/
-	// OnReadWriteBySymbol hooks below, which receive the symbol name.
+	// Value-by-name access (IGrpSymValByName 0xF004) is served by the
+	// separate OnReadBySymbol/OnWriteBySymbol/OnReadWriteBySymbol hooks
+	// below, which receive the symbol name.
 	//
 	// Set the hooks before Start/Serve, like the symbol table; changing
 	// one while the server serves is a data race. Hooks run without
@@ -110,13 +110,15 @@ type Server struct {
 	OnReadWrite func(indexGroup, indexOffset uint, readSize int, writeData []byte) (data []byte, err error)
 
 	// Symbolic (by-name) hooks: the OnReadBySymbol/OnWriteBySymbol/
-	// OnReadWriteBySymbol family. For a name-based index-group request the
-	// dispatch extracts the symbol name from the request and hands it here,
-	// so an application can serve name-based access through s.Table(). When
-	// a name-based request arrives and the matching BySymbol hook is set, it
-	// takes over that request; otherwise the built-in path serves it (the
-	// raw hooks above only see non-name index groups). Same set-before-
-	// Start/Serve, no-lock, and ONCHA rules as the raw hooks.
+	// OnReadWriteBySymbol family. They serve value-by-name requests
+	// (IGrpSymValByName) only: the dispatch extracts the symbol name from
+	// the request and hands it here, so an application can serve symbol
+	// values through s.Table(). Other name-based groups (name→handle,
+	// symbol info, version) keep their built-in shapes. When a
+	// value-by-name request arrives and the matching BySymbol hook is
+	// set, it takes over that request; otherwise the built-in path serves
+	// it (the raw hooks above only see non-name index groups). Same set-
+	// before-Start/Serve, no-lock, and ONCHA rules as the raw hooks.
 	OnReadBySymbol      func(name string, length int) (data []byte, err error)
 	OnWriteBySymbol     func(name string, data []byte) error
 	OnReadWriteBySymbol func(name string, readSize int, writeData []byte) (data []byte, err error)
