@@ -175,6 +175,16 @@ func (s *Server) AddSymbol(name string, dataType uint32, value []byte) error {
 	return err
 }
 
+// AddSymbolWithTypeName adds a writable symbol with an explicit user-defined
+// PLC type name for the wire — e.g. an enum-typed variable whose base type
+// is DINT but whose type name is "E_Gear", exactly like a real TwinCAT
+// target reports. An empty typeName derives the wire name from dataType.
+// Same errors as AddSymbol.
+func (s *Server) AddSymbolWithTypeName(name string, dataType uint32, typeName string, value []byte) error {
+	_, err := s.table.AddWithTypeName(name, dataType, typeName, value, true)
+	return err
+}
+
 // AddReadOnlySymbol adds a symbol that rejects WRITE / WRITE_CONTROL with
 // ADSERR_DEVICE_ACCESS_DENIED, like a const or readonly PLC variable. Same
 // errors as AddSymbol.

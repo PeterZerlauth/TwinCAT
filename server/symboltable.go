@@ -19,6 +19,12 @@ import (
 type Symbol struct {
 	Name     string
 	DataType uint32
+	// TypeName is an optional user-defined PLC type name for the wire —
+	// e.g. an enum-typed variable carries its base type code (DataType)
+	// plus the enum's name ("E_Gear"), exactly like a real TwinCAT target
+	// reports. Empty means: derive the wire type name from DataType
+	// (ads.DataTypeName). It never affects value encoding.
+	TypeName string
 	Value    []byte
 	Writable bool
 	Flags    uint32
@@ -64,6 +70,15 @@ func symError(code uint32, op string) error {
 // (no encoding). Duplicate names are rejected. The returned symbol is a
 // copy.
 func (t *SymbolTable) Add(name string, dataType uint32, value []byte, writable bool) (*Symbol, error) {
+	return t.AddWithTypeName(name, dataType, "", value, writable)
+}
+
+// AddWithTypeName is Add with an explicit user-defined PLC type name for the
+// wire (Symbol.TypeName): an enum-typed variable, for example, carries its
+// base type code plus the enum's name ("E_Gear") exactly like a real
+// TwinCAT target reports. An empty typeName derives the wire type name from
+// dataType (ads.DataTypeName).
+func (t *SymbolTable) AddWithTypeName(name string, dataType uint32, typeName string, value []byte, writable bool) (*Symbol, error) {
 	if name == "" {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code, "add symbol: empty name")
 	}
@@ -94,6 +109,7 @@ func (t *SymbolTable) Add(name string, dataType uint32, value []byte, writable b
 	s := &Symbol{
 		Name:     name,
 		DataType: dataType,
+		TypeName: typeName,
 		Value:    append(make([]byte, 0, len(value)), value...),
 		Writable: writable,
 		Flags:    flags,
@@ -301,6 +317,7 @@ func (t *SymbolTable) Download(blob []byte) error {
 			// Update in place: the handle is stable; the value survives
 			// while the size does not change.
 			s.DataType = e.DataType
+			s.TypeName = e.Type
 			s.Writable = writable
 			s.Flags = flags
 			if len(s.Value) != int(e.Size) {
@@ -311,6 +328,7 @@ func (t *SymbolTable) Download(blob []byte) error {
 		s := &Symbol{
 			Name:     e.Name,
 			DataType: e.DataType,
+			TypeName: e.Type,
 			Value:    make([]byte, e.Size),
 			Writable: writable,
 			Flags:    flags,
@@ -335,8 +353,9 @@ func (t *SymbolTable) blobLocked() []byte {
 // (ads.EncodeSymbolEntry): IGroup/IOffset announce the value access path
 // (IGrpSymValByHnd + handle) — the runtime value handler must accept
 // exactly that pair (roadmap S2: functional self-consistency). The type
-// string is the PLC type name from the ADSDATATYPEID table; the comment is
-// always empty in v1.
+// string is the symbol's user-defined TypeName when set (an enum's name,
+// e.g.), otherwise the PLC type name from the ADSDATATYPEID table; the
+// comment is always empty in v1.
 func encodeSymbolEntry(s *Symbol) []byte {
 	return ads.EncodeSymbolEntry(ads.SymbolEntry{
 		IGroup:   ads.IGrpSymValByHnd,
@@ -345,8 +364,17 @@ func encodeSymbolEntry(s *Symbol) []byte {
 		DataType: s.DataType,
 		Flags:    s.Flags,
 		Name:     s.Name,
-		Type:     ads.DataTypeName(s.DataType),
+		Type:     s.typeName(),
 	})
+}
+
+// typeName returns the wire type name: the symbol's user-defined TypeName
+// when set, otherwise the built-in name derived from the data type code.
+func (s *Symbol) typeName() string {
+	if s.TypeName != "" {
+		return s.TypeName
+	}
+	return ads.DataTypeName(s.DataType)
 }
 
 // typeSize returns the fixed wire size of a v1 data type. STRING, WSTRING

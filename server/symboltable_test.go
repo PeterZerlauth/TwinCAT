@@ -462,3 +462,83 @@ func TestSymbolTableConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// TestSymbolTableTypeName verifies the optional TypeName extension: a symbol
+// added via AddWithTypeName reports its custom PLC type name (e.g. an enum
+// name such as "E_Gear") in its wire entries, while plain Add keeps deriving
+// the built-in type name from the data-type code. TwinCAT enum declarations
+// carry compile-time attributes ({attribute 'qualified_only'},
+// {attribute 'strict'}) that never cross the wire; the base type code plus
+// the enum's type name is exactly what a real target reports.
+func TestSymbolTableTypeName(t *testing.T) {
+	tbl := NewSymbolTable()
+	if _, err := tbl.AddWithTypeName("MAIN.gear", ads.DTDInt, "E_Gear", []byte{1, 0, 0, 0}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tbl.Add("MAIN.plain", ads.DTDInt, []byte{2, 0, 0, 0}, true); err != nil {
+		t.Fatal(err)
+	}
+
+	entry, err := tbl.InfoByName("MAIN.gear")
+	if err != nil {
+		t.Fatalf("InfoByName: %v", err)
+	}
+	entries, err := ads.ParseSymbolEntries(entry)
+	if err != nil {
+		t.Fatalf("ParseSymbolEntries: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Type != "E_Gear" {
+		t.Errorf("InfoByName entries = %+v, want type E_Gear", entries)
+	}
+	if entries[0].DataType != ads.DTDInt {
+		t.Errorf("InfoByName dataType = %#x, want DTDInt", entries[0].DataType)
+	}
+
+	blob, err := tbl.UploadBlob()
+	if err != nil {
+		t.Fatalf("UploadBlob: %v", err)
+	}
+	uploaded, err := ads.ParseSymbolEntries(blob)
+	if err != nil {
+		t.Fatalf("ParseSymbolEntries: %v", err)
+	}
+	if len(uploaded) != 2 {
+		t.Fatalf("upload entries = %d, want 2", len(uploaded))
+	}
+	if uploaded[0].Type != "E_Gear" {
+		t.Errorf("upload[0].Type = %q, want E_Gear", uploaded[0].Type)
+	}
+	if uploaded[1].Type != "DINT" {
+		t.Errorf("upload[1].Type = %q, want derived DINT", uploaded[1].Type)
+	}
+}
+
+// TestSymbolTableDownloadTypeName verifies an upload→download round trip
+// preserves wire type names: an enum symbol stays an enum symbol on the
+// receiving table.
+func TestSymbolTableDownloadTypeName(t *testing.T) {
+	src := NewSymbolTable()
+	if _, err := src.AddWithTypeName("MAIN.gear", ads.DTDInt, "E_Gear", []byte{1, 0, 0, 0}, true); err != nil {
+		t.Fatal(err)
+	}
+	blob, err := src.UploadBlob()
+	if err != nil {
+		t.Fatalf("UploadBlob: %v", err)
+	}
+
+	dst := NewSymbolTable()
+	if err := dst.Download(blob); err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	entry, err := dst.InfoByName("MAIN.gear")
+	if err != nil {
+		t.Fatalf("InfoByName: %v", err)
+	}
+	entries, err := ads.ParseSymbolEntries(entry)
+	if err != nil {
+		t.Fatalf("ParseSymbolEntries: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Type != "E_Gear" {
+		t.Errorf("downloaded entries = %+v, want type E_Gear", entries)
+	}
+}
