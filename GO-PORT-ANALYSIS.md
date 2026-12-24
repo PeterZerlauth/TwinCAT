@@ -514,34 +514,54 @@ var ErrSymbolNotFound = &Error{0x0610} /* etc. */
 type SymbolEntry struct { Name, Type, Comment string; DataType uint32; Size uint32; Flags uint32 }
 func ParseSymbolEntries(blob []byte) ([]SymbolEntry, error)
 
-// ---- client ----
+// ---- client (target-bound: Connect binds the target once; ops carry no dst) ----
 type Client struct { ... }
-func Dial(gateway string) (*Client, error)          // TCP to host:48898
-func (c *Client) OpenPort() (uint16, error)     //  i would like client connect()
-func (c *Client) ClosePort(port uint16) error   // same as close.....
+func NewClient() *Client
+func (c *Client) Connect(netId string, port uint16) error   // bind target device (was Dial+OpenPort)
 func (c *Client) Close() error
-func (c *Client) Read(port uint16, dst Addr, group, offset uint32, size uint32) ([]byte, error)
-func (c *Client) Write(port uint16, dst Addr, group, offset uint32, data []byte) error
-func (c *Client) ReadWrite(...) (read []byte, err error)
-func (c *Client) GetHandle(port uint16, dst Addr, name string) (uint32, error)
-func (c *Client) ReadByName(port uint16, dst Addr, name string) ([]byte, error)
-func (c *Client) WriteByName(port uint16, dst Addr, name string, v any) error
-func (c *Client) GetState(port uint16, dst Addr) (adsState, devState uint16, err error)
-func (c *Client) ReadDeviceInfo(port uint16, dst Addr) (name string, version [3]uint, err error)
+// typed, name-based — the primary surface:
+func (c *Client) Read(name string) (any, error)
+func (c *Client) Write(name string, v any) error
+// raw group/offset and handle forms:
+func (c *Client) ReadGroup(group uint16, offset, size uint32) ([]byte, error)
+func (c *Client) WriteGroup(group uint16, offset uint32, data []byte) error
+func (c *Client) ReadByHandle(handle, size uint32) ([]byte, error)
+func (c *Client) WriteByHandle(handle uint32, data []byte) error
+func (c *Client) GetHandle(name string) (uint32, error)
+func (c *Client) ReleaseHandle(handle uint32) error
+// device, state and symbol metadata:
+func (c *Client) GetState() (State, error)
+func (c *Client) SetState(st State, data ...byte) error
+func (c *Client) ReadDeviceInfo() (DeviceInfo, error)
+func (c *Client) ListSymbols() ([]ads.SymbolEntry, error)
+func (c *Client) DataTypes() ([]uint32, error)
+func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error)
+func (c *Client) DownloadSymbols(entries []ads.SymbolEntry) error
+// also present: ReadArray/WriteArray, ReadStruct/WriteStruct, InvokeRpcMethod,
+// Notifications/DelNotification, the file service (OpenFile/Read/Write/
+// DeleteFile/RenameFile/Find*), StartProcess/SetNumProc and Timeout/SetTimeout.
 
 // ---- router ----
 type Router struct { ... }
-func NewRouter(netId NetId, listenAddr string) *Router
-func (r *Router) ListenAndServe() error             // :48898 Start()
-func (r *Router) AddRoute(netId NetId, gateway string) error
-func (r *Router) Close() error
+func NewRouter(configPath string) (*Router, error)
+func NewRouterWithNetId(netId ads.NetId, listenAddr string) *Router
+func (r *Router) Start() error                     // bind + serve (was ListenAndServe)
+func (r *Router) Run() error                       // blocking twin for the main goroutine
+func (r *Router) Stop() error
+func (r *Router) Wait()
+func (r *Router) ListenAddr() string
+func (r *Router) AddRoute(netId ads.NetId, gateway string) error
+func (r *Router) AddRouteWithTLS(netId ads.NetId, gateway string, tlsConfig *TlsConfig) error
+func (r *Router) DelRoute(netId ads.NetId) error
 
 // ---- server ----
 type Server struct { ... }
 func NewServer(name string) *Server
 func (s *Server) AddSymbol(name string, dataType uint32, value []byte, writable bool) error
-server.start() ....
-func (s *Server) Serve(conn net.Conn) error         // called by router per inbound conn
+func (s *Server) Start() error                          // serve standalone
+func (s *Server) StartWithRouter(routerAddr string) error  // attach to a running router
+func (s *Server) Stop()
+func (s *Server) Serve(conn net.Conn) error             // per-inbound-conn handler (still present)
 ```
 
 Design notes:
