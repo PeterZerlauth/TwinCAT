@@ -168,7 +168,7 @@ The checked-in table lives in `results/` (CSV, one row per cell per client).
 `latest.csv` is refreshed by each full run; dated snapshots are kept alongside
 it. Regenerate with `./benchmark/run.sh` and commit the updated table.
 
-**Full-run summary (2026-12-23):** 280 rows (140 Go + 140 C++), zero errors across every row. The Go stack sustains ~90–104% of AdsLib C++ throughput across every command and payload size; the only gap is 64 KiB–1 MiB writes at concurrency 64 (56–71% — a payload-copy/memory-bandwidth cost, noted for future optimization). Push rate matches within a few percent (~950 pushes/s at conc=1 ≈ the 1 ms server floor).
+**Full-run summary (2026-12-24):** 280 rows (140 Go + 140 C++), zero errors across every row. The Go stack sustains ~93% of AdsLib C++ throughput on average (range 67–146% — Go matches or exceeds C++ on many cells, e.g. large reads and state/control at high concurrency); the only systematic gap is 64 KiB–1 MiB writes at concurrency 64 (~67–76% — a payload-copy/memory-bandwidth cost, noted for future optimization). Push rate matches within a few percent (~950 pushes/s at conc=1 ≈ the 1 ms server floor).
 
 ### Detailed per-command throughput (ops/s) — selected points from the full run
 
