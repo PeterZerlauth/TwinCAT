@@ -29,7 +29,9 @@ package, an AMS **router** service, a synchronous **client**, and an ADS
 ## Explicitly NOT in scope (for the start)
 - `ECatAccess`, `MasterDcStatAccess` (EtherCAT) — not needed.
 - Logger / `Log.cpp` — no logging framework; plain `error` returns only.
-- Secure ADS / TLS (`TlsSocket`, `TlsConfig`) — deferred.
+- Secure ADS / TLS (`TlsSocket`, `TlsConfig`) — deferred at the start; S1–S4
+  are implemented (2026-12-24); the remaining gap is a full integration test
+  (see "Secure ADS — full integration test" below).
 - `RegistryAccess`, `RTimeAccess`, `LicenseAccess`, `SysServAccess`, `AdsFile`
   (system-service modules) — not needed.
 - `RouterAccess` (PCI scan etc.) — not needed.
@@ -61,11 +63,14 @@ package, an AMS **router** service, a synchronous **client**, and an ADS
 
 ## Build order (milestones)
 
-**Status (2026-12-23):** Milestones 1–6 done; Phase 2 (notifications) done;
+**Status (2026-12-24):** Milestones 1–6 done; Phase 2 (notifications) done;
 client API redesigned to the target-bound shape (`Connect` + dst-free
 operations — see the redesign section in client/roadmap.md); Phase 3 (RPC +
-rich types) done; Phase 4 (benchmarks) done. Remaining: **Secure ADS (TLS)** —
-held by the user (S1 on hold; see SECURE_ADS_SPEC.md and the Phase 3/4 notes).
+rich types) done; Phase 4 (benchmarks) done. **Secure ADS (TLS)** S1–S4 are
+implemented (2026-12-24: self-signed/fingerprint, SharedCA, IgnoreCN,
+credentials — see SECURE_ADS_SPEC.md); the remaining gap is a full end-to-end
+integration test for the secure router↔router path (see "Secure ADS — full
+integration test" below).
 
 ## User suggestions (high priority)
 
@@ -240,7 +245,7 @@ Mirrors the Open list in Task.md, topmost first:
    Deep dive done 2026-12-22: topology verified router-to-router (spec §10),
    function inventory (§11), config.json design (§12), and a detailed
    difficulty-ordered implementation roadmap S1–S6 with SSC/fingerprint
-   first (§13). Implementation starts once the user approves the plan.
+   first (§13). S1–S4 are implemented (2026-12-24); the remaining gap is a full end-to-end integration test — see **Secure ADS — full integration test (future work)** below.
 9. **Phase 2 remainder.** More index groups (beyond 0xF003–0xF00C), file
    access (AdsFile/SysServAccess equivalent). — SysServAccess equivalent
    done 2026-12-23 (group 240 SYSTEMSERVICE_SYSSERV_STATE + RECONFIG,
@@ -272,6 +277,44 @@ Mirrors the Open list in Task.md, topmost first:
     dependency exception is made. Not scheduled; user decides whether (and
     where) it belongs. See SECURE_ADS_SPEC.md §9.4 for the investigation
     notes.
+
+## Secure ADS — full integration test (future work)
+
+Secure ADS S1–S4 (self-signed/fingerprint, SharedCA, IgnoreCN, credentials) are
+implemented and covered by unit/component tests in `ads/` and `router/`, but
+there is **no full end-to-end integration test** yet — nothing drives a real
+`client.Client` through a secure router↔router route to a real `server.Server`
+and back. Closing that gap is the remaining work for 100% e2e coverage.
+
+**Goal:** a TLS twin of `router/integration_test.go` `TestIntegrationTwoRouters`.
+Secure ADS is router↔router only, so the topology is:
+`client.Client` →(plain)→ RouterA →(TLS secure route via `AddRouteWithTLS`)→
+RouterB ←(plain)← `server.Server`. All building blocks already exist:
+`router.Start()` serves both the plain (:48898) and TLS (:8016) listeners;
+`AddRouteWithTLS` (router/route.go); `writeSelfSignedCert`
+(router/tls_listener_test.go); `client.NewClient`+`Connect`;
+`server.NewServer`+`Register`/`Serve`.
+
+Small steps (each independently committable):
+
+1. **Shared test fixtures.** Extract `writeSelfSignedCert` (and add a CA-signing
+   helper) plus a router-config builder (sets `TlsPort`, `Servers[].Tls`,
+   `RemoteConnections[].Tls`) into a test helper usable from `integration/`.
+   No production code.
+2. **S1 self-signed secure route e2e.** RouterA + RouterB (both plain+TLS);
+   self-signed cert on B; `RouterA.AddRouteWithTLS(B_netId, B_addr,
+   {Mode: SelfSigned, Fingerprint: B_fp})`; real client → A →
+   `Connect(B_netId, serverPort)` → `Read`+`Write` round-trip; assert values.
+3. **S2 SharedCA leg.** A CA signs B's cert; A's route `{SharedCA, CaFile}`;
+   positive case + negative case (A without the CA fails the handshake).
+4. **S3 IgnoreCN leg.** Cert whose CN ≠ the target; A's route `{IgnoreCn:true}`;
+   positive + negative.
+5. **S4 credentials leg.** B's `Servers[].AllowedUsers = [alice]`; A's route
+   `{Username, Password}`; positive + error-4 refusal on wrong/missing creds.
+6. **CI wiring.** Tests live in `integration/` so `go test ./...` picks them up;
+   confirm `go test -race ./integration/...` passes.
+7. **Docs.** Mark S1–S4 integration coverage 100% in SECURE_ADS_SPEC.md / the
+   compatibility table; S5 (PSK) and the S6 extras stay documented gaps.
 
 ## CI / release pipeline (2026-12-22)
 
