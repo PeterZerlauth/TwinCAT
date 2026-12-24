@@ -88,7 +88,17 @@ func (s *Server) handleRead(payload []byte) []byte {
 	if err != nil {
 		return readErrorPayload(err)
 	}
-	if s.OnRead != nil {
+	if name := hookReadName(req.IGroup, tail); name != "" {
+		// Name-based read: the symbolic hook's domain. Without the hook the
+		// built-in path below serves the request.
+		if s.OnReadBySymbol != nil {
+			data, err := s.OnReadBySymbol(name, int(req.Size))
+			if err != nil && errorCode(err) != 0 {
+				return readErrorPayload(err)
+			}
+			return readDataPayload(clampRead(data, req.Size))
+		}
+	} else if s.OnRead != nil {
 		data, err := s.OnRead(uint(req.IGroup), uint(req.IOffset), int(req.Size))
 		if err != nil && errorCode(err) != 0 {
 			return readErrorPayload(err)
@@ -245,7 +255,21 @@ func (s *Server) handleWrite(payload []byte) []byte {
 	if err != nil {
 		return resultPayload(errorCode(err))
 	}
-	if s.OnWrite != nil {
+	if req.IGroup == ads.IGrpSymValByName {
+		// Name-based write: the symbolic hook's domain. It receives the
+		// symbol name and the value bytes that follow it; without the hook
+		// the built-in path below serves the request.
+		if s.OnWriteBySymbol != nil {
+			name, value, err := splitWriteByName(req.Data)
+			if err != nil {
+				return resultPayload(errorCode(err))
+			}
+			if err := s.OnWriteBySymbol(name, value); err != nil && errorCode(err) != 0 {
+				return resultPayload(errorCode(err))
+			}
+			return resultPayload(0)
+		}
+	} else if s.OnWrite != nil {
 		if err := s.OnWrite(uint(req.IGroup), uint(req.IOffset), req.Data); err != nil && errorCode(err) != 0 {
 			return resultPayload(errorCode(err))
 		}
@@ -383,7 +407,17 @@ func (s *Server) handleReadWrite(payload []byte) []byte {
 	if err != nil {
 		return readErrorPayload(err)
 	}
-	if s.OnReadWrite != nil {
+	if name := hookReadWriteName(req.IGroup, req.WriteData); name != "" {
+		// Name-based read/write: the symbolic hook's domain. Without the
+		// hook the built-in path below serves the request.
+		if s.OnReadWriteBySymbol != nil {
+			data, err := s.OnReadWriteBySymbol(name, int(req.ReadSize), req.WriteData)
+			if err != nil && errorCode(err) != 0 {
+				return readErrorPayload(err)
+			}
+			return readDataPayload(clampRead(data, req.ReadSize))
+		}
+	} else if s.OnReadWrite != nil {
 		data, err := s.OnReadWrite(uint(req.IGroup), uint(req.IOffset), int(req.ReadSize), req.WriteData)
 		if err != nil && errorCode(err) != 0 {
 			return readErrorPayload(err)
@@ -608,6 +642,37 @@ func splitWriteByName(data []byte) (string, []byte, error) {
 		return "", nil, symError(ads.ErrDeviceInvalidParam.Code, "empty symbol name")
 	}
 	return name, data[i+1:], nil
+}
+
+// hookReadName returns the symbol name a name-based read index group
+// carries in its request tail, or "" when the group is not name-based.
+// The dispatch uses it to hand the name to OnReadBySymbol.
+func hookReadName(iGroup uint32, tail []byte) string {
+	switch iGroup {
+	case ads.IGrpSymHndByName, ads.IGrpSymValByName, ads.IGrpSymInfoByNameEx,
+		ads.IGrpSymInfoByName, ads.IGrpSymVersion:
+		name, err := symbolName(tail)
+		if err != nil {
+			return ""
+		}
+		return name
+	}
+	return ""
+}
+
+// hookReadWriteName returns the symbol name a name-based read/write index
+// group carries in its write data, or "" when the group is not name-based.
+// The dispatch uses it to hand the name to OnReadWriteBySymbol.
+func hookReadWriteName(iGroup uint32, writeData []byte) string {
+	switch iGroup {
+	case ads.IGrpSymHndByName, ads.IGrpSymValByName:
+		name, err := symbolName(writeData)
+		if err != nil {
+			return ""
+		}
+		return name
+	}
+	return ""
 }
 
 // clampRead truncates data to the requested read size: the server never

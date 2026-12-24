@@ -208,3 +208,117 @@ func TestHooksOnReadWriteNilBuiltin(t *testing.T) {
 		t.Errorf("built-in payload = %v, want handle 1", payload)
 	}
 }
+
+// Symbolic (by-name) hook tests: the …BySymbol family serves the name-based
+// index groups (IGrpSymValByName 0xF004, name→handle 0xF003). The dispatch
+// hands the symbol name to these hooks; the raw index-group/offset hooks and
+// the built-in index groups are untouched (see TestHooksSymbolicRouting…).
+
+func TestHooksOnReadBySymbol(t *testing.T) {
+	s := testServer(t)
+	var (
+		gotName   string
+		gotLength int
+	)
+	s.OnReadBySymbol = func(name string, length int) ([]byte, error) {
+		gotName, gotLength = name, length
+		if name == "MAIN.nCounter" {
+			return []byte{7, 0, 0, 0, 0}, nil // longer than asked → clamped
+		}
+		return nil, symError(ads.ErrSymbolNotFound.Code, "no such symbol")
+	}
+
+	// Name-based read: the symbolic hook receives the symbol name, and its
+	// data goes out clamped to the requested length like every read path.
+	_, payload := call(t, s, ads.CmdRead,
+		readPayload(ads.IGrpSymValByName, 0, 4, []byte("MAIN.nCounter")...))
+	if u32At(payload, 0) != 0 || u32At(payload, 4) != 4 ||
+		!bytes.Equal(payload[8:], []byte{7, 0, 0, 0}) {
+		t.Errorf("symbolic read payload = %v, want {0, 4, 07000000}", payload)
+	}
+	if gotName != "MAIN.nCounter" || gotLength != 4 {
+		t.Errorf("hook args = (%q, %d), want (MAIN.nCounter, 4)", gotName, gotLength)
+	}
+
+	// The hook's error reaches the client as an 8-byte read-error.
+	_, payload = call(t, s, ads.CmdRead,
+		readPayload(ads.IGrpSymValByName, 0, 4, []byte("MAIN.nope")...))
+	if len(payload) != 8 || u32At(payload, 0) != uint32(ads.ErrSymbolNotFound.Code) {
+		t.Errorf("symbolic read error payload = %v, want {SymbolNotFound, 0}", payload)
+	}
+}
+
+func TestHooksOnWriteBySymbol(t *testing.T) {
+	s := testServer(t)
+	var (
+		gotName string
+		gotData []byte
+	)
+	s.OnWriteBySymbol = func(name string, data []byte) error {
+		gotName, gotData = name, data
+		if name == "MAIN.nCounter" {
+			return nil
+		}
+		return symError(ads.ErrSymbolNotFound.Code, "no such symbol")
+	}
+
+	// Name-based write: the dispatch splits the NUL-terminated name from the
+	// value and hands both to the symbolic hook. The built-in never runs, so
+	// nCounter keeps its original value.
+	data := append([]byte("MAIN.nCounter\x00"), 7, 0, 0, 0)
+	_, payload := call(t, s, ads.CmdWrite,
+		readPayload(ads.IGrpSymValByName, 0, uint32(len(data)), data...))
+	if len(payload) != 4 || u32At(payload, 0) != 0 {
+		t.Fatalf("symbolic write payload = %v, want {0}", payload)
+	}
+	if gotName != "MAIN.nCounter" || !bytes.Equal(gotData, []byte{7, 0, 0, 0}) {
+		t.Errorf("hook args = (%q, %v), want (MAIN.nCounter, 07000000)", gotName, gotData)
+	}
+	sym, err := s.table.Get("MAIN.nCounter")
+	if err != nil || !bytes.Equal(sym.Value, []byte{42, 0, 0, 0}) {
+		t.Errorf("nCounter = %v, %v; want untouched 42", sym, err)
+	}
+}
+
+func TestHooksOnReadWriteBySymbol(t *testing.T) {
+	s := testServer(t)
+	var gotName string
+	s.OnReadWriteBySymbol = func(name string, readSize int, writeData []byte) ([]byte, error) {
+		gotName = name
+		if name == "MAIN.nCounter" {
+			return []byte{9, 9, 9, 9}, nil
+		}
+		return nil, symError(ads.ErrSymbolNotFound.Code, "no such symbol")
+	}
+
+	// Name-based read/write: the symbolic hook receives the symbol name.
+	_, payload := call(t, s, ads.CmdReadWrite,
+		rwPayload(ads.IGrpSymValByName, 0, 4, []byte("MAIN.nCounter")...))
+	if u32At(payload, 0) != 0 || u32At(payload, 4) != 4 ||
+		!bytes.Equal(payload[8:], []byte{9, 9, 9, 9}) {
+		t.Errorf("symbolic read/write payload = %v, want {0, 4, 09090909}", payload)
+	}
+	if gotName != "MAIN.nCounter" {
+		t.Errorf("hook name = %q, want MAIN.nCounter", gotName)
+	}
+}
+
+func TestHooksSymbolicRoutingSkipsRawHook(t *testing.T) {
+	s := testServer(t)
+	rawCalled := false
+	s.OnRead = func(indexGroup, indexOffset uint, length int) ([]byte, error) {
+		rawCalled = true
+		return []byte{1, 1, 1, 1}, nil
+	}
+	// A name-based read routes to the symbolic hook (or the built-in), never
+	// to the raw index-group/offset hook: with only the raw hook set, the
+	// built-in serves the real value.
+	_, payload := call(t, s, ads.CmdRead,
+		readPayload(ads.IGrpSymValByName, 0, 4, []byte("MAIN.nCounter")...))
+	if rawCalled {
+		t.Errorf("raw OnRead must not serve name-based groups")
+	}
+	if u32At(payload, 0) != 0 || !bytes.Equal(payload[8:], []byte{42, 0, 0, 0}) {
+		t.Errorf("payload = %v, want built-in nCounter 42", payload)
+	}
+}
