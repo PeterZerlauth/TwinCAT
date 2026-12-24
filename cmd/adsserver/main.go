@@ -28,8 +28,23 @@ func main() {
 	s.AddSymbol("MAIN.iInt", ads.DTInt, []byte{0xF9, 0xFF})
 	s.AddSymbol("MAIN.rReal", ads.DTReal, []byte{0x00, 0x00, 0x60, 0x40})
 	s.AddSymbol("MAIN.bBool", ads.DTBool, []byte{1})
-	s.AddSymbol("MAIN.sGreeting", ads.DTString, plcstring.String(10, "hello"))
-	s.AddSymbol("MAIN.wName", ads.DTWString, plcstring.WString(4, "hi"))
+	// PLC string symbols: the plcstring struct helpers reserve the buffer
+	// (NewString/NewWString with the declared capacity), fill the value
+	// (Set) and hand the raw NUL-terminated buffer to the symbol table
+	// (Bytes). STRING(10) holds 10 Latin-1 chars + NUL; WSTRING(4) holds
+	// 4 UTF-16 units + a NUL word.
+	greeting := plcstring.NewString(10)
+	wName := plcstring.NewWString(4)
+	if err := greeting.Set("hello"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := wName.Set("hi"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	s.AddSymbol("MAIN.sGreeting", ads.DTString, greeting.Bytes())
+	s.AddSymbol("MAIN.wName", ads.DTWString, wName.Bytes())
 
 	// RPC method hosting (Beckhoff C# parity: in .NET you derive from
 	// TwinCAT.Ads.Server.AdsServer and override the indication handlers;
