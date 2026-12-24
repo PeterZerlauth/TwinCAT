@@ -14,7 +14,7 @@ func main() {
 	// Connect to the example server (cmd/adsserver) on this machine: the
 	// localhost AMS NetId plus the server's default AMS port (26000), so the
 	// reads and writes below address real variables.
-	if err := c.Connect(ads.NetIdLocalhost.String(), 26000); err != nil {
+	if err := c.Connect("127.0.0.1.1.1", 26000); err != nil {
 		panic(err)
 	}
 
