@@ -34,6 +34,22 @@ func main() {
 	// a real TwinCAT target reports; the client reads it as the base type.
 	s.AddSymbolWithTypeName("MAIN.gear", ads.DTDInt, "E_Gear", []byte{1, 0, 0, 0})
 
+	// Struct support: a struct is one BIGTYPE symbol whose wire image is
+	// the packed little-endian concatenation of its field encodings in
+	// declaration order — no alignment padding (a server-defined
+	// convention; a real TwinCAT target may pad, so flattened name.field
+	// symbols are the interop-friendly alternative). Fields may be any
+	// fixed-size type or STRING/WSTRING (Size = the STRING/WSTRING wire
+	// buffer); BIGTYPE, VOID and nested-composite fields are rejected.
+	// The client mirrors the same declaration with ReadStruct /
+	// WriteStruct (client/struct.go); for member-level access register
+	// flattened MAIN.player.Health symbols alongside the struct.
+	s.AddStructSymbol("MAIN.player", []ads.StructField{
+		{Name: "Health", DataType: ads.DTDInt},
+		{Name: "Name", DataType: ads.DTString, Size: 32},
+		{Name: "Speed", DataType: ads.DTReal},
+	}, []any{int32(100), "hero", float32(3.5)})
+
 	// RPC method hosting (Beckhoff C# parity: in .NET you derive from
 	// TwinCAT.Ads.Server.AdsServer and override the indication handlers;
 	// here we host a method on a symbol instead). Register the target
