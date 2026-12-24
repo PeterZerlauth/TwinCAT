@@ -27,8 +27,8 @@ func main() {
 	s.AddSymbol("MAIN.iInt", ads.DTInt, []byte{0xF9, 0xFF})
 	s.AddSymbol("MAIN.rReal", ads.DTReal, []byte{0x00, 0x00, 0x60, 0x40})
 	s.AddSymbol("MAIN.bBool", ads.DTBool, []byte{1})
-	s.AddSymbol("MAIN.sGreeting", ads.DTString, []byte("hello\x00\x00\x00\x00\x00\x00"))
-	s.AddSymbol("MAIN.wName", ads.DTWString, []byte{0x68, 0x00, 0x69, 0x00, 0, 0, 0, 0, 0, 0})
+	s.AddSymbol("MAIN.sGreeting", ads.DTString, server.String(10, "hello"))
+	s.AddSymbol("MAIN.wName", ads.DTWString, server.WString(4, "hi"))
 
 	// RPC method hosting (Beckhoff C# parity: in .NET you derive from
 	// TwinCAT.Ads.Server.AdsServer and override the indication handlers;
