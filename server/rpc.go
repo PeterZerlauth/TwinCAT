@@ -43,20 +43,20 @@ import (
 // marks RPC-enabled symbols on a real PLC is not enforced here (the
 // registry is authoritative); enforcing it is future work.
 
-// RpcParam declares one RPC method parameter: its name (documentation and
+// rpcParam declares one RPC method parameter: its name (documentation and
 // error messages only — the wire carries types, not names) and its data
 // type (an ads.DT* code). Size is the wire size for the variable-size types
 // — the whole NUL-terminated PLC buffer for STRING/WSTRING (the buffer for
 // STRING(size-1)/WSTRING(size/2-1)) and the memory image length for
 // BIGTYPE — and must be 0 (or the type's fixed size) for every fixed-size
 // type. DTVoid is only valid as a method's return type (no return value).
-type RpcParam struct {
+type rpcParam struct {
 	Name     string
 	DataType uint32
 	Size     int
 }
 
-// RpcMethod is one server-exposed RPC method. SymbolPath names the RPC-
+// rpcMethod is one server-exposed RPC method. SymbolPath names the RPC-
 // enabled object the method belongs to (it must exist in the server's
 // symbol table — see the fidelity note above); MethodName the method. In
 // declares the required VAR_INPUT parameters, Ret the return value
@@ -67,14 +67,14 @@ type RpcParam struct {
 // written back to the client as the response Result, any other error as
 // ErrDeviceError.
 //
-// Register with Server.RegisterRpcMethod before the server serves; the
+// Register with Server.registerRpcMethod before the server serves; the
 // method table is not meant to change while requests are in flight.
-type RpcMethod struct {
+type rpcMethod struct {
 	SymbolPath string
 	MethodName string
-	In         []RpcParam
-	Ret        RpcParam
-	Out        []RpcParam
+	In         []rpcParam
+	Ret        rpcParam
+	Out        []rpcParam
 	Invoke     func(in []any) (ret any, out []any, err error)
 }
 
@@ -84,7 +84,7 @@ type rpcKey struct {
 	method string
 }
 
-// RegisterRpcMethod registers an RPC method. It validates the declaration
+// registerRpcMethod registers an RPC method. It validates the declaration
 // (non-empty symbol path and method name, a non-nil Invoke, every parameter
 // a supported data type with a sane size — variable-size types need their
 // buffer size, fixed-size types must not declare a wrong one, DTVoid only
@@ -92,7 +92,7 @@ type rpcKey struct {
 // rejects a duplicate (symbol path, method name) with ErrDeviceExists. The
 // parameter declarations are copied; later mutation of the argument never
 // touches the registry.
-func (s *Server) RegisterRpcMethod(m RpcMethod) error {
+func (s *Server) registerRpcMethod(m rpcMethod) error {
 	if m.SymbolPath == "" {
 		return symError(ads.ErrDeviceInvalidParam.Code, "register rpc: empty symbol path")
 	}
@@ -128,7 +128,7 @@ func (s *Server) RegisterRpcMethod(m RpcMethod) error {
 		return symError(ads.ErrDeviceExists.Code,
 			fmt.Sprintf("register rpc %s.%s", m.SymbolPath, m.MethodName))
 	}
-	s.rpcMethods[key] = &RpcMethod{
+	s.rpcMethods[key] = &rpcMethod{
 		SymbolPath: m.SymbolPath,
 		MethodName: m.MethodName,
 		In:         cloneRpcParams(m.In),
@@ -141,11 +141,11 @@ func (s *Server) RegisterRpcMethod(m RpcMethod) error {
 
 // cloneRpcParams deep-copies a parameter slice so registry state cannot be
 // mutated through the caller's slices.
-func cloneRpcParams(in []RpcParam) []RpcParam {
+func cloneRpcParams(in []rpcParam) []rpcParam {
 	if in == nil {
 		return nil
 	}
-	return append(make([]RpcParam, 0, len(in)), in...)
+	return append(make([]rpcParam, 0, len(in)), in...)
 }
 
 // validateRpcParam checks one declared parameter. allowVoid marks the
@@ -153,7 +153,7 @@ func cloneRpcParams(in []RpcParam) []RpcParam {
 // output parameters must carry a real type. Variable-size types (STRING/
 // WSTRING/BIGTYPE) need a valid buffer size; fixed-size types must declare
 // 0 or their exact wire size.
-func validateRpcParam(what string, p RpcParam, allowVoid bool) error {
+func validateRpcParam(what string, p rpcParam, allowVoid bool) error {
 	if allowVoid && p.DataType == ads.DTVoid {
 		return nil
 	}
@@ -187,7 +187,7 @@ func validateRpcParam(what string, p RpcParam, allowVoid bool) error {
 }
 
 // lookupRpcMethod returns the registered method for (path, method), or nil.
-func (s *Server) lookupRpcMethod(path, method string) *RpcMethod {
+func (s *Server) lookupRpcMethod(path, method string) *rpcMethod {
 	s.rpcMu.Lock()
 	defer s.rpcMu.Unlock()
 	return s.rpcMethods[rpcKey{path: path, method: method}]
@@ -235,7 +235,7 @@ func (s *Server) rpcMethodInfo(tail []byte, size uint32) ([]byte, error) {
 // rpcParamWireSize reports the wire size a declared parameter occupies: the
 // type's fixed size for fixed-size types, the declared buffer size for the
 // variable-size ones.
-func rpcParamWireSize(p RpcParam) int {
+func rpcParamWireSize(p rpcParam) int {
 	if n, ok := typeSize(p.DataType); ok {
 		return n
 	}

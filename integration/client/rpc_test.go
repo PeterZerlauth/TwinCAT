@@ -4,7 +4,6 @@ package integration
 
 import (
 	"errors"
-	"fmt"
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
@@ -13,47 +12,23 @@ import (
 
 // rpcServer extends the fixed integration layout with the BIGTYPE symbol
 // the RPC methods attach to (a real runtime resolves the symbol path
-// first, so the table entry is the object's stand-in) and registers one
-// method with mixed parameter types.
+// first, so the table entry is the object's stand-in) and registers two
+// methods through the public RegisterRpc2 API — the only registration
+// surface, so both use fixed-size scalar types (RegisterRpc2 maps Go
+// types to ADS types and rejects string/OUT, which stay covered by the
+// internal server tests).
 func rpcServer(t *testing.T, s *server.Server) {
 	t.Helper()
 	if _, err := s.Table().Add("MAIN.calc", ads.DTBigType, make([]byte, 8), true); err != nil {
 		t.Fatalf("Add MAIN.calc: %v", err)
 	}
-	if err := s.RegisterRpcMethod(server.RpcMethod{
-		SymbolPath: "MAIN.calc",
-		MethodName: "Sum",
-		In: []server.RpcParam{
-			{Name: "a", DataType: ads.DTDInt},
-			{Name: "b", DataType: ads.DTDInt},
-		},
-		Ret: server.RpcParam{DataType: ads.DTDInt},
-		Invoke: func(in []any) (any, []any, error) {
-			return in[0].(int32) + in[1].(int32), nil, nil
-		},
-	}); err != nil {
+	if err := server.RegisterRpc2(s, "MAIN.calc", "Sum",
+		func(a, b int32) int32 { return a + b }); err != nil {
 		t.Fatalf("register Sum: %v", err)
 	}
-	if err := s.RegisterRpcMethod(server.RpcMethod{
-		SymbolPath: "MAIN.calc",
-		MethodName: "Format",
-		In: []server.RpcParam{
-			{Name: "label", DataType: ads.DTString, Size: 8},
-		},
-		Ret: server.RpcParam{DataType: ads.DTWString, Size: 16},
-		Out: []server.RpcParam{
-			{Name: "length", DataType: ads.DTWord},
-		},
-		Invoke: func(in []any) (any, []any, error) {
-			label, ok := in[0].(string)
-			if !ok {
-				return nil, nil, fmt.Errorf("label: got %T", in[0])
-			}
-			res := fmt.Sprintf("%s!", label)
-			return res, []any{uint16(len(res))}, nil
-		},
-	}); err != nil {
-		t.Fatalf("register Format: %v", err)
+	if err := server.RegisterRpc2(s, "MAIN.calc", "Scale",
+		func(x float64, n int32) float64 { return x * float64(n) }); err != nil {
+		t.Fatalf("register Scale: %v", err)
 	}
 }
 
@@ -86,17 +61,17 @@ func TestClientRpcRoundTrip(t *testing.T) {
 		t.Errorf("second Sum ret = %v, want int32(0)", ret)
 	}
 
-	// Variable-size types: a STRING argument, a WSTRING return and a WORD
-	// OUT parameter round-trip through the real wire.
-	ret, out, err = c.InvokeRpcMethod("MAIN.calc", "Format", "hi")
+	// Mixed fixed types: float64 + int32 arguments and a float64 return
+	// round-trip through the real wire, driven by RegisterRpc2's mapping.
+	ret, out, err = c.InvokeRpcMethod("MAIN.calc", "Scale", 2.5, int32(4))
 	if err != nil {
-		t.Fatalf("Format: %v", err)
+		t.Fatalf("Scale: %v", err)
 	}
-	if ret != "hi!" {
-		t.Errorf("Format ret = %q, want %q", ret, "hi!")
+	if ret != float64(10.0) {
+		t.Errorf("Scale ret = %v (%T), want float64(10.0)", ret, ret)
 	}
-	if len(out) != 1 || out[0] != uint16(3) {
-		t.Errorf("Format out = %v, want [uint16(3)]", out)
+	if len(out) != 0 {
+		t.Errorf("Scale out = %v, want empty", out)
 	}
 }
 
@@ -122,9 +97,9 @@ func TestClientRpcErrors(t *testing.T) {
 	if _, _, err := c.InvokeRpcMethod("MAIN.calc", "Sum", int32(1)); err == nil {
 		t.Errorf("arg count mismatch: want error")
 	}
-	// A STRING argument that does not fit the declared PLC buffer fails
-	// client-side before any wire traffic.
-	if _, _, err := c.InvokeRpcMethod("MAIN.calc", "Format", "toolong-string"); err == nil {
-		t.Errorf("string overflow: want error")
+	// An argument whose Go type does not match the declared parameter type
+	// fails client-side before any wire traffic.
+	if _, _, err := c.InvokeRpcMethod("MAIN.calc", "Scale", "not-a-number", int32(4)); err == nil {
+		t.Errorf("type mismatch: want error")
 	}
 }

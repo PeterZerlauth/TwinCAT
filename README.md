@@ -150,7 +150,8 @@ go test -tags cxx ./integration/...  # C++ integration (zero skips)
 - **Phase 1–6**: complete (ADS protocol, symbol table, device notifications, RPC +
   rich types, benchmarks)
 - **Phase 2 (notifications)**: complete — ADD/DEL + push throughput across concurrency
-- **Phase 3 (RPC + rich types)**: complete — InvokeRpcMethod, symbol attributes,
+- **Phase 3 (RPC + rich types)**: complete — server `RegisterRpc2` (generic,
+  type-safe) + client `InvokeRpcMethod`, symbol attributes,
   IGrpRpcCall 0xF00D / IGrpRpcMethodInfo 0xF00E
 - **Phase 4 (benchmarks)**: complete — 280 rows, zero errors; Go sustains ~90–104%
   of AdsLib C++ throughput across every command/size

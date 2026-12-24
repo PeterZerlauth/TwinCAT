@@ -323,7 +323,7 @@ client/server API end to end. Two library features that mirror real
 Beckhoff C#/.NET APIs still lack a runnable example in the mains; add them
 in this order, each grounded in the real Beckhoff feature first:
 
-1. **RPC method invocation.** Server: `RegisterRpcMethod` hosts a method on
+1. **RPC method invocation.** Server: `RegisterRpc2` hosts a method on
    a symbol; client: `InvokeRpcMethod` calls it. Grounded in the real .NET
    API — `TcAdsClient` implements `ITcAdsRpcInvoke` (TwinCAT.Ads.dll) and
    `InvokeRpcMethod` is a method call on a PLC object
@@ -338,7 +338,7 @@ in this order, each grounded in the real Beckhoff feature first:
    0x701); the Go fields are the composition equivalent.
 
 Both are now covered by runnable examples and tests. The RPC example
-lands in `cmd/adsserver` (RegisterRpcMethod `MAIN.calc.Sum`) and
+lands in `cmd/adsserver` (RegisterRpc2 `MAIN.calc.Sum`) and
 `cmd/adsclient` (InvokeRpcMethod). The hooks example landed later as a
 two-family design (2026-12-24, commits c1f9b13/c52ba94/26f4449): the
 raw `OnRead`/`OnWrite`/`OnReadWrite` keep the index-group/offset domain,
@@ -471,10 +471,14 @@ tests.
   client can encode arguments, mirrors browsing `IRpcMethod.Parameters`).
   Shared codecs `ads.RpcEncodeParam`/`RpcDecodeParam` (fixed types via
   EncodeValue, STRING/WSTRING via the PLC buffer codecs, BIGTYPE the raw
-  image). Server: `RegisterRpcMethod(RpcMethod{SymbolPath, MethodName, In,
-  Ret, Out, Invoke})` with declaration validation; the symbol the method
-  belongs to must exist in the table (a real runtime resolves the symbol
-  path first); `*ads.Error` from Invoke carries its code to the client.
+  image). Server registration: the public API is `RegisterRpc2(s, symbolPath,
+  methodName, fn)` (2026-12-24) — it reflects over `fn`'s signature to build the
+  parameter declarations and invoke shim, so callers never touch the manual
+  `RpcMethod`/`RpcParam`/`RegisterRpcMethod` (now unexported internal details;
+  they still back the wire path and the internal string/OUT/void tests). The
+  symbol the method belongs to must exist in the table (a real runtime resolves
+  the symbol path first); `*ads.Error` from the handler carries its code to the
+  client.
   Client: `InvokeRpcMethod(symbolPath, methodName, in...) (ret, out, err)`
   with a cached 0xF00E declaration (invalidated on ErrSymbolNotFound,
   cleared with the port caches). TCCOMIFACEPTR flag enforcement left as

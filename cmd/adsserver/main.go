@@ -33,22 +33,13 @@ func main() {
 	// RPC method hosting (Beckhoff C# parity: in .NET you derive from
 	// TwinCAT.Ads.Server.AdsServer and override the indication handlers;
 	// here we host a method on a symbol instead). Register the target
-	// symbol first, then attach the method. Sum adds two DINT arguments —
-	// see InvokeRpcMethod in cmd/adsclient.
+	// symbol first, then attach the method. RegisterRpc2 reflects over the
+	// handler's signature: its int32 parameters become two DINT VAR_INPUTs
+	// and its int32 return becomes a DINT return — see InvokeRpcMethod in
+	// cmd/adsclient.
 	s.AddSymbol("MAIN.calc", ads.DTBigType, make([]byte, 8))
-	if err := s.RegisterRpcMethod(server.RpcMethod{
-		SymbolPath: "MAIN.calc",
-		MethodName: "Sum",
-		In: []server.RpcParam{
-			{Name: "a", DataType: ads.DTDInt},
-			{Name: "b", DataType: ads.DTDInt},
-		},
-		Ret: server.RpcParam{DataType: ads.DTDInt},
-		Invoke: func(in []any) (any, []any, error) {
-			a, b := in[0].(int32), in[1].(int32)
-			return a + b, nil, nil
-		},
-	}); err != nil {
+	if err := server.RegisterRpc2(s, "MAIN.calc", "Sum",
+		func(a, b int32) int32 { return a + b }); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

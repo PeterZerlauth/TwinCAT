@@ -124,10 +124,10 @@ type Server struct {
 	OnReadWriteBySymbol func(name string, readSize int, writeData []byte) (data []byte, err error)
 
 	// RPC method registry (phase 3, rpc.go). rpcMu guards rpcMethods,
-	// keyed by symbol path and method name; RegisterRpcMethod populates it
+	// keyed by symbol path and method name; registerRpcMethod populates it
 	// before the server serves, and the 0xF00D/0xF00E handlers read it.
 	rpcMu      sync.Mutex
-	rpcMethods map[rpcKey]*RpcMethod
+	rpcMethods map[rpcKey]*rpcMethod
 
 	// Device-notification state (phase 2, roadmap S3). notifyMu guards
 	// the notification registry, connW and nextNotify. connW is the
@@ -156,7 +156,7 @@ func NewServer(name string, port uint16) *Server {
 		restartCounter: 1, // initial start done; the counter never reports 0
 		files:          newFileStore(),
 		notifies:       make(map[uint32]*notification),
-		rpcMethods:     make(map[rpcKey]*RpcMethod),
+		rpcMethods:     make(map[rpcKey]*rpcMethod),
 	}
 }
 

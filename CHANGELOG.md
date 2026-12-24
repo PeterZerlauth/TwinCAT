@@ -1,5 +1,25 @@
 # Changelog
 
+## [Unreleased — 2026-12-24]
+
+### Added
+- **Generic RPC registration `server.RegisterRpc2`**: the public, type-safe way to
+  host an RPC method — `RegisterRpc2(s, "MAIN.calc", "Sum", func(a, b int32) int32 {…})`.
+  It reflects over the handler's signature: any number of inputs, automatic Go→ADS type
+  mapping (bool, int8/16/32/64, uint8/16/32/64, float32/64, and a void return), and
+  descriptive registration-time errors for unsupported types. Variable-size types
+  (STRING/WSTRING/BIGTYPE) and OUT parameters stay internal — they are not part of the
+  public API.
+- **Symbolic name-based server hooks** `OnReadBySymbol`/`OnWriteBySymbol`/
+  `OnReadWriteBySymbol`: serve value-by-name (`IGrpSymValByName`) access through the
+  symbol table, alongside the raw index-group/offset hooks.
+
+### Changed
+- **RPC registration**: the manual `RpcMethod`/`RpcParam`/`RegisterRpcMethod` are now
+  unexported implementation details; `RegisterRpc2` is the only public registration
+  API. The examples (`cmd/adsserver`) and tests were migrated to it. The wire format
+  and the client's `InvokeRpcMethod` are unchanged.
+
 ## [0.5.0-pre-release-2026-12-23] — Pre-Release
 
 ### Added

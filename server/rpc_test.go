@@ -62,59 +62,59 @@ func rpcRespData(t *testing.T, resp []byte) []byte {
 
 func TestRegisterRpcMethodValidation(t *testing.T) {
 	s := rpcTestServer(t)
-	ok := RpcMethod{
+	ok := rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "M",
-		Ret:        RpcParam{DataType: ads.DTDInt},
+		Ret:        rpcParam{DataType: ads.DTDInt},
 		Invoke:     func(in []any) (any, []any, error) { return int32(0), nil, nil },
 	}
 	cases := []struct {
 		name string
-		m    RpcMethod
+		m    rpcMethod
 		code uint32
 	}{
-		{"empty path", func() RpcMethod { m := ok; m.SymbolPath = ""; return m }(), ads.ErrDeviceInvalidParam.Code},
-		{"empty method", func() RpcMethod { m := ok; m.MethodName = ""; return m }(), ads.ErrDeviceInvalidParam.Code},
-		{"nil invoke", func() RpcMethod { m := ok; m.Invoke = nil; return m }(), ads.ErrDeviceInvalidParam.Code},
-		{"missing symbol", func() RpcMethod { m := ok; m.SymbolPath = "MAIN.nope"; return m }(), ads.ErrSymbolNotFound.Code},
-		{"void input", func() RpcMethod {
+		{"empty path", func() rpcMethod { m := ok; m.SymbolPath = ""; return m }(), ads.ErrDeviceInvalidParam.Code},
+		{"empty method", func() rpcMethod { m := ok; m.MethodName = ""; return m }(), ads.ErrDeviceInvalidParam.Code},
+		{"nil invoke", func() rpcMethod { m := ok; m.Invoke = nil; return m }(), ads.ErrDeviceInvalidParam.Code},
+		{"missing symbol", func() rpcMethod { m := ok; m.SymbolPath = "MAIN.nope"; return m }(), ads.ErrSymbolNotFound.Code},
+		{"void input", func() rpcMethod {
 			m := ok
-			m.In = []RpcParam{{Name: "x", DataType: ads.DTVoid}}
+			m.In = []rpcParam{{Name: "x", DataType: ads.DTVoid}}
 			return m
 		}(), ads.ErrDeviceInvalidParam.Code},
-		{"string without size", func() RpcMethod {
+		{"string without size", func() rpcMethod {
 			m := ok
-			m.In = []RpcParam{{Name: "s", DataType: ads.DTString, Size: 0}}
+			m.In = []rpcParam{{Name: "s", DataType: ads.DTString, Size: 0}}
 			return m
 		}(), ads.ErrDeviceInvalidParam.Code},
-		{"wstring odd size", func() RpcMethod {
+		{"wstring odd size", func() rpcMethod {
 			m := ok
-			m.In = []RpcParam{{Name: "s", DataType: ads.DTWString, Size: 7}}
+			m.In = []rpcParam{{Name: "s", DataType: ads.DTWString, Size: 7}}
 			return m
 		}(), ads.ErrDeviceInvalidParam.Code},
-		{"fixed size mismatch", func() RpcMethod {
+		{"fixed size mismatch", func() rpcMethod {
 			m := ok
-			m.In = []RpcParam{{Name: "x", DataType: ads.DTDInt, Size: 8}}
+			m.In = []rpcParam{{Name: "x", DataType: ads.DTDInt, Size: 8}}
 			return m
 		}(), ads.ErrDeviceInvalidParam.Code},
-		{"unsupported type", func() RpcMethod {
+		{"unsupported type", func() rpcMethod {
 			m := ok
-			m.In = []RpcParam{{Name: "x", DataType: 0x77}}
+			m.In = []rpcParam{{Name: "x", DataType: 0x77}}
 			return m
 		}(), ads.ErrDeviceInvalidParam.Code},
 	}
 	for _, c := range cases {
-		err := s.RegisterRpcMethod(c.m)
+		err := s.registerRpcMethod(c.m)
 		var ae *ads.Error
 		if !errors.As(err, &ae) || ae.Code != c.code {
 			t.Errorf("%s: error = %v, want code 0x%X", c.name, err, c.code)
 		}
 	}
 	// A valid registration succeeds; a duplicate is rejected.
-	if err := s.RegisterRpcMethod(ok); err != nil {
+	if err := s.registerRpcMethod(ok); err != nil {
 		t.Fatalf("first register: %v", err)
 	}
-	err := s.RegisterRpcMethod(ok)
+	err := s.registerRpcMethod(ok)
 	var ae *ads.Error
 	if !errors.As(err, &ae) || ae.Code != ads.ErrDeviceExists.Code {
 		t.Errorf("duplicate: error = %v, want ErrDeviceExists", err)
@@ -123,14 +123,14 @@ func TestRegisterRpcMethodValidation(t *testing.T) {
 
 func TestRpcCallSum(t *testing.T) {
 	s := rpcTestServer(t)
-	if err := s.RegisterRpcMethod(RpcMethod{
+	if err := s.registerRpcMethod(rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "Sum",
-		In: []RpcParam{
+		In: []rpcParam{
 			{Name: "a", DataType: ads.DTDInt},
 			{Name: "b", DataType: ads.DTDInt},
 		},
-		Ret: RpcParam{DataType: ads.DTDInt},
+		Ret: rpcParam{DataType: ads.DTDInt},
 		Invoke: func(in []any) (any, []any, error) {
 			a, b := in[0].(int32), in[1].(int32)
 			return a + b, nil, nil
@@ -162,15 +162,15 @@ func TestRpcCallSum(t *testing.T) {
 
 func TestRpcCallStringsBigTypeOuts(t *testing.T) {
 	s := rpcTestServer(t)
-	if err := s.RegisterRpcMethod(RpcMethod{
+	if err := s.registerRpcMethod(rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "Format",
-		In: []RpcParam{
+		In: []rpcParam{
 			{Name: "label", DataType: ads.DTString, Size: 8},
 			{Name: "data", DataType: ads.DTBigType, Size: 4},
 		},
-		Ret: RpcParam{DataType: ads.DTWString, Size: 16},
-		Out: []RpcParam{
+		Ret: rpcParam{DataType: ads.DTWString, Size: 16},
+		Out: []rpcParam{
 			{Name: "count", DataType: ads.DTWord},
 			{Name: "flag", DataType: ads.DTBool},
 		},
@@ -239,10 +239,10 @@ func TestRpcCallStringsBigTypeOuts(t *testing.T) {
 func TestRpcCallVoidReturn(t *testing.T) {
 	s := rpcTestServer(t)
 	called := false
-	if err := s.RegisterRpcMethod(RpcMethod{
+	if err := s.registerRpcMethod(rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "Ping",
-		Ret:        RpcParam{DataType: ads.DTVoid},
+		Ret:        rpcParam{DataType: ads.DTVoid},
 		Invoke: func(in []any) (any, []any, error) {
 			called = true
 			return nil, nil, nil
@@ -267,11 +267,11 @@ func TestRpcCallVoidReturn(t *testing.T) {
 
 func TestRpcCallErrors(t *testing.T) {
 	s := rpcTestServer(t)
-	if err := s.RegisterRpcMethod(RpcMethod{
+	if err := s.registerRpcMethod(rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "Sum",
-		In:         []RpcParam{{Name: "a", DataType: ads.DTDInt}, {Name: "b", DataType: ads.DTDInt}},
-		Ret:        RpcParam{DataType: ads.DTDInt},
+		In:         []rpcParam{{Name: "a", DataType: ads.DTDInt}, {Name: "b", DataType: ads.DTDInt}},
+		Ret:        rpcParam{DataType: ads.DTDInt},
 		Invoke:     func(in []any) (any, []any, error) { return int32(0), nil, nil },
 	}); err != nil {
 		t.Fatalf("register: %v", err)
@@ -308,10 +308,10 @@ func TestRpcCallErrors(t *testing.T) {
 
 func TestRpcCallMethodErrorPropagation(t *testing.T) {
 	s := rpcTestServer(t)
-	if err := s.RegisterRpcMethod(RpcMethod{
+	if err := s.registerRpcMethod(rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "Boom",
-		Ret:        RpcParam{DataType: ads.DTVoid},
+		Ret:        rpcParam{DataType: ads.DTVoid},
 		Invoke:     func(in []any) (any, []any, error) { return nil, nil, errors.New("boom") },
 	}); err != nil {
 		t.Fatalf("register: %v", err)
@@ -323,10 +323,10 @@ func TestRpcCallMethodErrorPropagation(t *testing.T) {
 	}
 
 	// An *ads.Error from the method carries its own code.
-	if err := s.RegisterRpcMethod(RpcMethod{
+	if err := s.registerRpcMethod(rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "Busy",
-		Ret:        RpcParam{DataType: ads.DTVoid},
+		Ret:        rpcParam{DataType: ads.DTVoid},
 		Invoke: func(in []any) (any, []any, error) {
 			return nil, nil, &ads.Error{Code: ads.ErrDeviceBusy.Code}
 		},
@@ -342,11 +342,11 @@ func TestRpcCallMethodErrorPropagation(t *testing.T) {
 
 func TestRpcCallOutCountMismatch(t *testing.T) {
 	s := rpcTestServer(t)
-	if err := s.RegisterRpcMethod(RpcMethod{
+	if err := s.registerRpcMethod(rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "Two",
-		Ret:        RpcParam{DataType: ads.DTVoid},
-		Out:        []RpcParam{{Name: "a", DataType: ads.DTWord}, {Name: "b", DataType: ads.DTWord}},
+		Ret:        rpcParam{DataType: ads.DTVoid},
+		Out:        []rpcParam{{Name: "a", DataType: ads.DTWord}, {Name: "b", DataType: ads.DTWord}},
 		Invoke:     func(in []any) (any, []any, error) { return nil, []any{uint16(1)}, nil },
 	}); err != nil {
 		t.Fatalf("register: %v", err)
@@ -360,14 +360,14 @@ func TestRpcCallOutCountMismatch(t *testing.T) {
 
 func TestRpcMethodInfo(t *testing.T) {
 	s := rpcTestServer(t)
-	if err := s.RegisterRpcMethod(RpcMethod{
+	if err := s.registerRpcMethod(rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "Sum",
-		In: []RpcParam{
+		In: []rpcParam{
 			{Name: "a", DataType: ads.DTDInt},
 			{Name: "b", DataType: ads.DTDInt},
 		},
-		Ret: RpcParam{DataType: ads.DTDInt},
+		Ret: rpcParam{DataType: ads.DTDInt},
 		Invoke: func(in []any) (any, []any, error) {
 			return in[0].(int32) + in[1].(int32), nil, nil
 		},
