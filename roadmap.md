@@ -335,15 +335,19 @@ in this order, each grounded in the real Beckhoff feature first:
    `TwinCAT.Ads.Server.AdsServer` exposes `protected virtual
    OnReadAsync`/`OnWriteAsync`/`OnReadWriteAsync` that derived servers
    override (an un-overridden indication returns DeviceServiceNotSupported
-   0x701); the Go fields are the composition equivalent. Known Go
-   limitation: the hooks don't see the name tail, so name-based index groups
-   need the built-in path (nil hook) or the `s.Table()` escape hatch.
+   0x701); the Go fields are the composition equivalent.
 
-Both are already covered by unit + e2e tests (`server/rpc_test.go`,
-`client/rpc_test.go`, `integration/client/rpc_test.go`;
-`server/hooks_test.go`, `integration/client/client_test.go`
-`TestClientHandlerHooks`) — the examples just surface them in the runnable
-mains.
+Both are now covered by runnable examples and tests. The RPC example
+lands in `cmd/adsserver` (RegisterRpcMethod `MAIN.calc.Sum`) and
+`cmd/adsclient` (InvokeRpcMethod). The hooks example landed later as a
+two-family design (2026-12-24, commits c1f9b13/c52ba94/26f4449): the
+raw `OnRead`/`OnWrite`/`OnReadWrite` keep the index-group/offset domain,
+and a new symbolic family `OnReadBySymbol`/`OnWriteBySymbol`/
+`OnReadWriteBySymbol(name, …)` serves value-by-name (IGrpSymValByName)
+through `s.Table()` — the earlier "hooks don't see the name tail"
+limitation is gone; name→handle, symbol-info and version groups keep
+their built-in shapes. `cmd/adsserver` installs the symbolic hooks
+unconditionally (value access by name; everything else built-in).
 
 ## CI / release pipeline (2026-12-22)
 
