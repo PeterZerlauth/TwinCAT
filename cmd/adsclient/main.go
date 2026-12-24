@@ -90,5 +90,11 @@ func main() {
 		panic(err)
 	}
 
-	// c.InvokeRcMethod is missing!
+	// Invoke an RPC method hosted by the server (see RegisterRpcMethod in
+	// cmd/adsserver): MAIN.calc.Sum adds two DINT values.
+	ret, outs, err := c.InvokeRpcMethod("MAIN.calc", "Sum", int32(3), int32(4))
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("RPC MAIN.calc.Sum(3,4):", ret, "out:", outs)
 }
