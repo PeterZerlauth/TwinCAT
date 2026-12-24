@@ -1,2 +1,2 @@
-[] some tests are failing
-[] i dont like the readme.md rework it for humans link there roter/reame.md
+[x] some tests are failing — fixed: server arena data race (per-conn arena in Serve + sync.Pool for HandleFrame) and readErrorPayload stale ReadLength; all gates green (gofmt, vet, staticcheck, go test -race ./..., C++ harness 9/9)
+[x] i dont like the readme.md rework it for humans link there roter/reame.md — README reworked for humans: prose intro, quick start, features, links to the per-package roadmaps (router/roadmap.md, server/, client/, ads/) and a documentation map
