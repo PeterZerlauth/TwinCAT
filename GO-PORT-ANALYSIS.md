@@ -517,8 +517,8 @@ func ParseSymbolEntries(blob []byte) ([]SymbolEntry, error)
 // ---- client ----
 type Client struct { ... }
 func Dial(gateway string) (*Client, error)          // TCP to host:48898
-func (c *Client) OpenPort() (uint16, error)
-func (c *Client) ClosePort(port uint16) error
+func (c *Client) OpenPort() (uint16, error)     //  i would like client connect()
+func (c *Client) ClosePort(port uint16) error   // same as close.....
 func (c *Client) Close() error
 func (c *Client) Read(port uint16, dst Addr, group, offset uint32, size uint32) ([]byte, error)
 func (c *Client) Write(port uint16, dst Addr, group, offset uint32, data []byte) error
@@ -532,7 +532,7 @@ func (c *Client) ReadDeviceInfo(port uint16, dst Addr) (name string, version [3]
 // ---- router ----
 type Router struct { ... }
 func NewRouter(netId NetId, listenAddr string) *Router
-func (r *Router) ListenAndServe() error             // :48898
+func (r *Router) ListenAndServe() error             // :48898 Start()
 func (r *Router) AddRoute(netId NetId, gateway string) error
 func (r *Router) Close() error
 
@@ -540,6 +540,7 @@ func (r *Router) Close() error
 type Server struct { ... }
 func NewServer(name string) *Server
 func (s *Server) AddSymbol(name string, dataType uint32, value []byte, writable bool) error
+server.start() ....
 func (s *Server) Serve(conn net.Conn) error         // called by router per inbound conn
 ```
 
