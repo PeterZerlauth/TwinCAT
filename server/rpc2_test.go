@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/plcstring"
 )
 
 // RegisterRpc2 tests: the public reflection-based registration. They drive
@@ -189,5 +190,111 @@ func TestRegisterRpc2Errors(t *testing.T) {
 	if err := RegisterRpc2(s, "MAIN.calc", "Dup", func() int32 { return 2 }); err == nil ||
 		errorCode(err) != ads.ErrDeviceExists.Code {
 		t.Errorf("duplicate: err = %v, want ErrDeviceExists", err)
+	}
+}
+
+// TestRegisterRpc2StringArray verifies a fixed [N]byte handler parameter and
+// return are served as an ADS STRING: [N]byte is the whole NUL-terminated PLC
+// buffer (N bytes = N-1 chars) and the handler reads/writes its content with
+// plcstring. Round-trips "Alice" in, "hi Alice" out.
+func TestRegisterRpc2StringArray(t *testing.T) {
+	s := rpcTestServer(t)
+
+	type Name80 [81]byte // STRING(80): 81 bytes = 80 chars + NUL
+	greet := func(in Name80) Name80 {
+		var out Name80
+		name, err := plcstring.GetString(in[:])
+		if err != nil {
+			return out
+		}
+		plcstring.SetString(out[:], "hi "+name) // "hi Alice" fits easily in 80 chars
+		return out
+	}
+	if err := RegisterRpc2(s, "MAIN.calc", "Greet", greet); err != nil {
+		t.Fatalf("RegisterRpc2: %v", err)
+	}
+
+	m := s.lookupRpcMethod("MAIN.calc", "Greet")
+	if m == nil {
+		t.Fatal("method not registered")
+	}
+	if m.In[0].DataType != ads.DTString || m.In[0].Size != 81 {
+		t.Errorf("input decl = (DT 0x%X, size %d), want (DTString, 81)", m.In[0].DataType, m.In[0].Size)
+	}
+	if m.Ret.DataType != ads.DTString || m.Ret.Size != 81 {
+		t.Errorf("return decl = (DT 0x%X, size %d), want (DTString, 81)", m.Ret.DataType, m.Ret.Size)
+	}
+
+	arg, err := ads.RpcEncodeParam(ads.DTString, 81, "Alice")
+	if err != nil {
+		t.Fatalf("encode arg: %v", err)
+	}
+	data := rpc2Call(t, s, "MAIN.calc", "Greet", arg)
+	if got := u32At(data, 0); got != 81 {
+		t.Fatalf("retLen = %d, want 81", got)
+	}
+	if got, err := ads.DecodePlcString(data[4:85]); err != nil || got != "hi Alice" {
+		t.Errorf("return = %q, %v; want %q", got, err, "hi Alice")
+	}
+}
+
+// TestRegisterRpc2WStringArray verifies a fixed [N]uint16 handler parameter
+// and return are served as an ADS WSTRING: [M]uint16 is the whole UTF-16
+// buffer (2*M bytes = M-1 chars). The echo handler never inspects content, so
+// the shim's uint16<->UTF-16LE conversion is exercised end to end without a
+// manual handler-side conversion.
+func TestRegisterRpc2WStringArray(t *testing.T) {
+	s := rpcTestServer(t)
+
+	type WName40 [41]uint16 // WSTRING(40): 41 UTF-16 units = 82 bytes
+	echo := func(in WName40) WName40 { return in }
+	if err := RegisterRpc2(s, "MAIN.calc", "EchoW", echo); err != nil {
+		t.Fatalf("RegisterRpc2: %v", err)
+	}
+
+	m := s.lookupRpcMethod("MAIN.calc", "EchoW")
+	if m == nil {
+		t.Fatal("method not registered")
+	}
+	if m.In[0].DataType != ads.DTWString || m.In[0].Size != 82 {
+		t.Errorf("input decl = (DT 0x%X, size %d), want (DTWString, 82)", m.In[0].DataType, m.In[0].Size)
+	}
+	if m.Ret.DataType != ads.DTWString || m.Ret.Size != 82 {
+		t.Errorf("return decl = (DT 0x%X, size %d), want (DTWString, 82)", m.Ret.DataType, m.Ret.Size)
+	}
+
+	arg, err := ads.RpcEncodeParam(ads.DTWString, 82, "héllo")
+	if err != nil {
+		t.Fatalf("encode arg: %v", err)
+	}
+	data := rpc2Call(t, s, "MAIN.calc", "EchoW", arg)
+	if got := u32At(data, 0); got != 82 {
+		t.Fatalf("retLen = %d, want 82", got)
+	}
+	if got, err := ads.DecodePlcWString(data[4:86]); err != nil || got != "héllo" {
+		t.Errorf("return = %q, %v; want %q", got, err, "héllo")
+	}
+}
+
+// TestRegisterRpc2CharArraysRejected verifies only uint8/uint16-element arrays
+// are treated as char arrays; any other element type (and a bare string, which
+// carries no buffer size) is rejected with a descriptive error.
+func TestRegisterRpc2CharArraysRejected(t *testing.T) {
+	s := rpcTestServer(t)
+
+	bad := []struct {
+		name string
+		fn   any
+	}{
+		{"int32 elem", func([4]int32) int32 { return 0 }},
+		{"uint32 elem", func([4]uint32) int32 { return 0 }},
+		{"float64 elem", func([4]float64) int32 { return 0 }},
+		{"int32 return", func() [4]int32 { return [4]int32{} }},
+	}
+	for _, tc := range bad {
+		if err := RegisterRpc2(s, "MAIN.calc", "Bad_"+tc.name, tc.fn); err == nil ||
+			errorCode(err) != ads.ErrDeviceInvalidParam.Code {
+			t.Errorf("%s: err = %v, want ErrDeviceInvalidParam", tc.name, err)
+		}
 	}
 }

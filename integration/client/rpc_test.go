@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/plcstring"
 	"github.com/PeterZerlauth/TwinCAT/server"
 )
 
@@ -101,5 +102,42 @@ func TestClientRpcErrors(t *testing.T) {
 	// fails client-side before any wire traffic.
 	if _, _, err := c.InvokeRpcMethod("MAIN.calc", "Scale", "not-a-number", int32(4)); err == nil {
 		t.Errorf("type mismatch: want error")
+	}
+}
+
+// TestClientRpcStringRoundTrip proves a fixed char-array RPC method works
+// end to end: the handler takes and returns a [81]byte (ADS STRING(80),
+// 81 bytes = 80 chars + NUL), the client encodes a Go string argument into
+// the 0xF00E-declared buffer, and the decoded return comes back a Go string.
+func TestClientRpcStringRoundTrip(t *testing.T) {
+	type Name80 [81]byte // STRING(80): 81 bytes = 80 chars + NUL
+	greet := func(in Name80) Name80 {
+		var out Name80
+		name, err := plcstring.GetString(in[:])
+		if err != nil {
+			return out
+		}
+		plcstring.SetString(out[:], "hi "+name)
+		return out
+	}
+
+	netID := parseNetID(t, routerNetIDStr)
+	r := startRouter(t, netID)
+	s := startGoServer(t, r)
+	rpcServer(t, s)
+	if err := server.RegisterRpc2(s, "MAIN.calc", "Greet", greet); err != nil {
+		t.Fatalf("register Greet: %v", err)
+	}
+	c := newTestClient(t, r)
+
+	ret, out, err := c.InvokeRpcMethod("MAIN.calc", "Greet", "Alice")
+	if err != nil {
+		t.Fatalf("Greet: %v", err)
+	}
+	if ret != "hi Alice" {
+		t.Errorf("Greet ret = %v (%T), want \"hi Alice\"", ret, ret)
+	}
+	if len(out) != 0 {
+		t.Errorf("Greet out = %v, want empty", out)
 	}
 }
