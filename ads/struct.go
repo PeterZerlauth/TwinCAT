@@ -28,11 +28,56 @@ import "fmt"
 // values[i]); it is not carried on the wire. DataType is the field's
 // ADSDATATYPEID. Size is the wire size for the variable-size types — for
 // STRING/WSTRING the whole NUL-terminated PLC buffer — and is ignored for
-// fixed-size types.
+// fixed-size types. Value carries the field's native Go value on the
+// write/registration side (the Field/StringField/WStringField constructors
+// set it); the read side ignores it and fills values from the wire.
 type StructField struct {
 	Name     string
 	DataType uint32
 	Size     int
+	Value    any
+}
+
+// Field declares a fixed-size struct field carrying value — the native Go
+// type of dataType (see ads.EncodeValue / RpcEncodeParam). It is the building
+// block of the variadic struct APIs (server.AddStructSymbol,
+// client.ReadStruct/WriteStruct):
+//
+//	s.AddStructSymbol("MAIN.player",
+//		ads.Field("Health", ads.DTDInt, int32(100)),
+//		ads.StringField("Name", 32, "hero"),
+//		ads.Field("Speed", ads.DTReal, float32(3.5)))
+//
+// Size is left to the wire-size table (fixed-size types ignore it); use
+// StringField/WStringField for STRING/WSTRING, which need a buffer size.
+func Field(name string, dataType uint32, value any) StructField {
+	return StructField{Name: name, DataType: dataType, Value: value}
+}
+
+// StringField declares a STRING struct field of the given wire buffer size
+// (the whole NUL-terminated PLC buffer, ≥ 1) carrying value. See Field for the
+// variadic struct API example.
+func StringField(name string, size int, value string) StructField {
+	return StructField{Name: name, DataType: DTString, Size: size, Value: value}
+}
+
+// WStringField declares a WSTRING struct field of the given wire buffer size
+// (the whole NUL-terminated UTF-16 PLC buffer, even and ≥ 2) carrying value.
+// See Field for the variadic struct API example.
+func WStringField(name string, size int, value string) StructField {
+	return StructField{Name: name, DataType: DTWString, Size: size, Value: value}
+}
+
+// FieldValues extracts each field's Value, in order — the values slice that
+// pairs with fields for ads.EncodeStructValue. The variadic struct APIs use
+// it to turn a field-centric declaration into the (fields, values) pair the
+// encoder takes.
+func FieldValues(fields []StructField) []any {
+	values := make([]any, len(fields))
+	for i, f := range fields {
+		values[i] = f.Value
+	}
+	return values
 }
 
 // StructFieldSize returns the wire size of one struct field: the natural

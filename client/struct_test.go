@@ -13,13 +13,15 @@ import (
 // lookup, the symbol info and the value read/write, and inspects the exact
 // request payloads the client sent.
 
-// structFields is the layout of the test struct: DINT id, BOOL flag,
-// STRING(5) name, REAL value — a packed 15-byte image.
+// structFields declares the test struct — DINT id, BOOL flag, STRING(6)
+// name, REAL value, a packed 15-byte image — carrying the values the write
+// tests use ({7, true, "hi", 1.5}). Reads ignore the values; writes encode
+// them.
 var structFields = []ads.StructField{
-	{Name: "id", DataType: ads.DTDInt},
-	{Name: "flag", DataType: ads.DTBool},
-	{Name: "name", DataType: ads.DTString, Size: 6},
-	{Name: "value", DataType: ads.DTReal},
+	ads.Field("id", ads.DTDInt, int32(7)),
+	ads.Field("flag", ads.DTBool, true),
+	ads.StringField("name", 6, "hi"),
+	ads.Field("value", ads.DTReal, float32(1.5)),
 }
 
 // structImage is the 15-byte wire image of {7, true, "hi", 1.5}.
@@ -59,7 +61,7 @@ func TestReadStruct(t *testing.T) {
 		return nil
 	})
 
-	got, err := c.ReadStruct("MAIN.st", structFields)
+	got, err := c.ReadStruct("MAIN.st", structFields...)
 	if err != nil {
 		t.Fatalf("ReadStruct: %v", err)
 	}
@@ -68,7 +70,7 @@ func TestReadStruct(t *testing.T) {
 	}
 
 	// The second read reuses the cached info: no second info fetch.
-	if _, err := c.ReadStruct("MAIN.st", structFields); err != nil {
+	if _, err := c.ReadStruct("MAIN.st", structFields...); err != nil {
 		t.Fatalf("second ReadStruct: %v", err)
 	}
 	if atomic.LoadInt32(&infoHits) != 1 {
@@ -97,7 +99,7 @@ func TestReadStructErrors(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := scalar.ReadStruct("MAIN.n", structFields); err == nil {
+	if _, err := scalar.ReadStruct("MAIN.n", structFields...); err == nil {
 		t.Error("ReadStruct on a DINT symbol should fail")
 	}
 	if atomic.LoadInt32(&valueHits) != 0 {
@@ -122,7 +124,7 @@ func TestReadStructErrors(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := partial.ReadStruct("MAIN.st", structFields); err == nil {
+	if _, err := partial.ReadStruct("MAIN.st", structFields...); err == nil {
 		t.Error("ReadStruct with a truncated image should fail")
 	}
 
@@ -133,7 +135,7 @@ func TestReadStructErrors(t *testing.T) {
 		}
 		return &fakeResp{payload: readErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
 	})
-	if _, err := unknown.ReadStruct("MAIN.nope", structFields); err == nil {
+	if _, err := unknown.ReadStruct("MAIN.nope", structFields...); err == nil {
 		t.Error("ReadStruct on an unknown symbol should fail")
 	}
 }
@@ -165,7 +167,7 @@ func TestWriteStruct(t *testing.T) {
 		return nil
 	})
 
-	if err := c.WriteStruct("MAIN.st", structFields, []any{int32(7), true, "hi", float32(1.5)}); err != nil {
+	if err := c.WriteStruct("MAIN.st", structFields...); err != nil {
 		t.Fatalf("WriteStruct: %v", err)
 	}
 	if atomic.LoadInt32(&writeHits) != 1 {
@@ -174,7 +176,9 @@ func TestWriteStruct(t *testing.T) {
 
 	// A wrong field count fails client-side: the image would not match the
 	// declared symbol size, and nothing goes on the wire.
-	if err := c.WriteStruct("MAIN.st", structFields, []any{int32(7), true}); err == nil {
+	if err := c.WriteStruct("MAIN.st",
+		ads.Field("id", ads.DTDInt, int32(7)),
+		ads.Field("flag", ads.DTBool, true)); err == nil {
 		t.Error("WriteStruct with the wrong field count should fail")
 	}
 	if atomic.LoadInt32(&writeHits) != 1 {
@@ -196,7 +200,7 @@ func TestWriteStruct(t *testing.T) {
 		}
 		return nil
 	})
-	if err := scalar.WriteStruct("MAIN.n", structFields, []any{int32(1), true, "", float32(0)}); err == nil {
+	if err := scalar.WriteStruct("MAIN.n", structFields...); err == nil {
 		t.Error("WriteStruct on a DINT symbol should fail")
 	}
 }

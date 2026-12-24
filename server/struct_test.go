@@ -8,13 +8,15 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// structFields is the layout of the test struct: DINT id, BOOL flag,
-// STRING(5) name, REAL value — a packed 15-byte image.
+// structFields is the field declaration of the test struct: DINT id, BOOL
+// flag, STRING(5) name, REAL value — a packed 15-byte image. It carries the
+// main test case's values {7, true, "hi", 1.5}; the other cases declare their
+// own fields inline.
 var structFields = []ads.StructField{
-	{Name: "id", DataType: ads.DTDInt},
-	{Name: "flag", DataType: ads.DTBool},
-	{Name: "name", DataType: ads.DTString, Size: 6},
-	{Name: "value", DataType: ads.DTReal},
+	ads.Field("id", ads.DTDInt, int32(7)),
+	ads.Field("flag", ads.DTBool, true),
+	ads.StringField("name", 6, "hi"),
+	ads.Field("value", ads.DTReal, float32(1.5)),
 }
 
 // structImage is the wire image of {7, true, "hi", 1.5}: DINT 7 (4) |
@@ -29,7 +31,7 @@ var structImage = []byte{
 func TestAddStructSymbol(t *testing.T) {
 	s := testServer(t)
 	// testServer seeds five symbols, so the struct lands on handle 6.
-	if err := s.AddStructSymbol("MAIN.st", structFields, []any{int32(7), true, "hi", float32(1.5)}); err != nil {
+	if err := s.AddStructSymbol("MAIN.st", structFields...); err != nil {
 		t.Fatalf("AddStructSymbol: %v", err)
 	}
 	sym, err := s.Table().Get("MAIN.st")
@@ -84,7 +86,11 @@ func TestAddStructSymbol(t *testing.T) {
 
 func TestAddReadOnlyStructSymbol(t *testing.T) {
 	s := testServer(t)
-	if err := s.AddReadOnlyStructSymbol("MAIN.roSt", structFields, []any{int32(1), false, "", float32(0)}); err != nil {
+	if err := s.AddReadOnlyStructSymbol("MAIN.roSt",
+		ads.Field("id", ads.DTDInt, int32(1)),
+		ads.Field("flag", ads.DTBool, false),
+		ads.StringField("name", 6, ""),
+		ads.Field("value", ads.DTReal, float32(0))); err != nil {
 		t.Fatalf("AddReadOnlyStructSymbol: %v", err)
 	}
 	sym, err := s.Table().Get("MAIN.roSt")
@@ -106,8 +112,12 @@ func TestAddReadOnlyStructSymbol(t *testing.T) {
 
 func TestAddStructSymbolTableAPI(t *testing.T) {
 	s := testServer(t)
-	sym, err := s.Table().AddStructSymbol("MAIN.st2", structFields,
-		[]any{int32(1), true, "ab", float32(2)}, false)
+	sym, err := s.Table().AddStructSymbol("MAIN.st2", []ads.StructField{
+		ads.Field("id", ads.DTDInt, int32(1)),
+		ads.Field("flag", ads.DTBool, true),
+		ads.StringField("name", 6, "ab"),
+		ads.Field("value", ads.DTReal, float32(2)),
+	}, false)
 	if err != nil {
 		t.Fatalf("AddStructSymbol: %v", err)
 	}
@@ -130,33 +140,35 @@ func TestAddStructSymbolErrors(t *testing.T) {
 			"bigtype field",
 			func() error {
 				_, err := s.Table().AddStructSymbol("MAIN.a",
-					[]ads.StructField{{Name: "x", DataType: ads.DTBigType, Size: 4}},
-					[]any{[]byte{1, 2, 3, 4}}, true)
+					[]ads.StructField{ads.Field("x", ads.DTBigType, []byte{1, 2, 3, 4})}, true)
 				return err
-			},
-			ads.ErrDeviceInvalidParam.Code,
-		},
-		{
-			"field/value count mismatch",
-			func() error {
-				return s.AddStructSymbol("MAIN.b", structFields, []any{int32(1)})
 			},
 			ads.ErrDeviceInvalidParam.Code,
 		},
 		{
 			"empty name",
 			func() error {
-				return s.AddStructSymbol("", structFields, []any{int32(1), true, "", float32(0)})
+				return s.AddStructSymbol("",
+					ads.Field("id", ads.DTDInt, int32(1)),
+					ads.Field("flag", ads.DTBool, true),
+					ads.StringField("name", 6, ""),
+					ads.Field("value", ads.DTReal, float32(0)))
 			},
 			ads.ErrDeviceInvalidParam.Code,
 		},
 		{
 			"duplicate name",
 			func() error {
-				if err := s.AddStructSymbol("MAIN.dup", structFields, []any{int32(1), true, "", float32(0)}); err != nil {
+				fields := []ads.StructField{
+					ads.Field("id", ads.DTDInt, int32(1)),
+					ads.Field("flag", ads.DTBool, true),
+					ads.StringField("name", 6, ""),
+					ads.Field("value", ads.DTReal, float32(0)),
+				}
+				if err := s.AddStructSymbol("MAIN.dup", fields...); err != nil {
 					t.Fatalf("first add: %v", err)
 				}
-				return s.AddStructSymbol("MAIN.dup", structFields, []any{int32(2), true, "", float32(0)})
+				return s.AddStructSymbol("MAIN.dup", fields...)
 			},
 			ads.ErrDeviceExists.Code,
 		},

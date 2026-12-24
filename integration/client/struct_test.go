@@ -11,14 +11,15 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// stFields is the layout of the test struct: DINT id, BOOL flag, STRING(5)
-// name, REAL value — a packed 15-byte image (no alignment padding, the
-// server-defined convention documented in ads/struct.go).
+// stFields declares the test struct — DINT id, BOOL flag, STRING name,
+// REAL value — a packed 15-byte image (no alignment padding, the server-
+// defined convention documented in ads/struct.go) — and carries the values
+// {7, true, "hi", 1.5} used to register and read it back.
 var stFields = []ads.StructField{
-	{Name: "id", DataType: ads.DTDInt},
-	{Name: "flag", DataType: ads.DTBool},
-	{Name: "name", DataType: ads.DTString, Size: 6},
-	{Name: "value", DataType: ads.DTReal},
+	ads.Field("id", ads.DTDInt, int32(7)),
+	ads.Field("flag", ads.DTBool, true),
+	ads.StringField("name", 6, "hi"),
+	ads.Field("value", ads.DTReal, float32(1.5)),
 }
 
 // stImage is the 15-byte wire image of {7, true, "hi", 1.5}.
@@ -33,15 +34,14 @@ func TestClientStructRoundTrip(t *testing.T) {
 	netID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, netID)
 	s := startGoServer(t, r)
-	if err := s.AddStructSymbol("MAIN.st", stFields,
-		[]any{int32(7), true, "hi", float32(1.5)}); err != nil {
+	if err := s.AddStructSymbol("MAIN.st", stFields...); err != nil {
 		t.Fatalf("AddStructSymbol: %v", err)
 	}
 	c := newTestClient(t, r)
 
 	// Typed whole-struct read: the 15-byte packed image decodes into its
 	// four field values.
-	got, err := c.ReadStruct("MAIN.st", stFields)
+	got, err := c.ReadStruct("MAIN.st", stFields...)
 	if err != nil {
 		t.Fatalf("ReadStruct: %v", err)
 	}
@@ -60,11 +60,14 @@ func TestClientStructRoundTrip(t *testing.T) {
 	}
 
 	// Typed whole-struct write, then read it back.
-	if err := c.WriteStruct("MAIN.st", stFields,
-		[]any{int32(9), false, "yo", float32(-2.5)}); err != nil {
+	if err := c.WriteStruct("MAIN.st",
+		ads.Field("id", ads.DTDInt, int32(9)),
+		ads.Field("flag", ads.DTBool, false),
+		ads.StringField("name", 6, "yo"),
+		ads.Field("value", ads.DTReal, float32(-2.5))); err != nil {
 		t.Fatalf("WriteStruct: %v", err)
 	}
-	got, err = c.ReadStruct("MAIN.st", stFields)
+	got, err = c.ReadStruct("MAIN.st", stFields...)
 	if err != nil {
 		t.Fatalf("ReadStruct after write: %v", err)
 	}
@@ -74,14 +77,13 @@ func TestClientStructRoundTrip(t *testing.T) {
 
 	// A WSTRING field round-trips through the same path (UTF-16LE buffer).
 	wFields := []ads.StructField{
-		{Name: "tag", DataType: ads.DTWString, Size: 8},
-		{Name: "n", DataType: ads.DTWord},
+		ads.WStringField("tag", 8, "ok"),
+		ads.Field("n", ads.DTWord, uint16(7)),
 	}
-	if err := s.AddStructSymbol("MAIN.wst", wFields,
-		[]any{"ok", uint16(7)}); err != nil {
+	if err := s.AddStructSymbol("MAIN.wst", wFields...); err != nil {
 		t.Fatalf("AddStructSymbol wstring: %v", err)
 	}
-	got, err = c.ReadStruct("MAIN.wst", wFields)
+	got, err = c.ReadStruct("MAIN.wst", wFields...)
 	if err != nil {
 		t.Fatalf("ReadStruct wstring: %v", err)
 	}
@@ -135,30 +137,29 @@ func TestClientStructErrors(t *testing.T) {
 	netID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, netID)
 	s := startGoServer(t, r)
-	if err := s.AddStructSymbol("MAIN.st", stFields,
-		[]any{int32(7), true, "hi", float32(1.5)}); err != nil {
+	if err := s.AddStructSymbol("MAIN.st", stFields...); err != nil {
 		t.Fatalf("AddStructSymbol: %v", err)
 	}
 	c := newTestClient(t, r)
 
 	// A wrong field count fails client-side (the image would not match the
 	// declared symbol size).
-	if err := c.WriteStruct("MAIN.st", stFields, []any{int32(7), true}); err == nil {
+	if err := c.WriteStruct("MAIN.st",
+		ads.Field("id", ads.DTDInt, int32(7)),
+		ads.Field("flag", ads.DTBool, true)); err == nil {
 		t.Error("WriteStruct with the wrong field count should fail")
 	}
 	// A non-struct symbol is rejected by the typed API.
-	if _, err := c.ReadStruct("MAIN.nCounter", stFields); err == nil {
+	if _, err := c.ReadStruct("MAIN.nCounter", stFields...); err == nil {
 		t.Error("ReadStruct on a DINT symbol should fail")
 	}
 	// An unknown symbol fails at the handle lookup.
-	if _, err := c.ReadStruct("MAIN.nope", stFields); err == nil {
+	if _, err := c.ReadStruct("MAIN.nope", stFields...); err == nil {
 		t.Error("ReadStruct on an unknown symbol should fail")
 	}
 	// A nested-composite (BIGTYPE) field is rejected at registration.
-	bigFields := []ads.StructField{
-		{Name: "inner", DataType: ads.DTBigType},
-	}
-	if err := s.AddStructSymbol("MAIN.nested", bigFields, []any{[]byte{1}}); err == nil {
+	if err := s.AddStructSymbol("MAIN.nested",
+		ads.Field("inner", ads.DTBigType, []byte{1})); err == nil {
 		t.Error("AddStructSymbol with a BIGTYPE field should fail")
 	}
 }

@@ -44,11 +44,10 @@ func main() {
 	// The client mirrors the same declaration with ReadStruct /
 	// WriteStruct (client/struct.go); for member-level access register
 	// flattened MAIN.player.Health symbols alongside the struct.
-	s.AddStructSymbol("MAIN.player", []ads.StructField{
-		{Name: "Health", DataType: ads.DTDInt},
-		{Name: "Name", DataType: ads.DTString, Size: 32},
-		{Name: "Speed", DataType: ads.DTReal},
-	}, []any{int32(100), "hero", float32(3.5)})
+	s.AddStructSymbol("MAIN.player",
+		ads.Field("Health", ads.DTDInt, int32(100)),
+		ads.StringField("Name", 32, "hero"),
+		ads.Field("Speed", ads.DTReal, float32(3.5)))
 
 	// RPC method hosting (Beckhoff C# parity: in .NET you derive from
 	// TwinCAT.Ads.Server.AdsServer and override the indication handlers;
