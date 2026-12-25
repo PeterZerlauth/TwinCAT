@@ -20,15 +20,24 @@
 // management kept as clearly separated advanced operations (read.go,
 // write.go, symbol.go).
 //
-// Concurrency model (roadmap C1): one outstanding request per client. Every
-// public method serializes on reqMu, so a request is written, its response
-// awaited, and only then is the next one sent. Smaller mutexes keep the
-// bookkeeping safe: stateMu guards port/netId/target/connected/invokeId/
-// closed briefly, cacheMu the symbol caches, notifyMu the notification
-// registry (notify.go), and the readLoop goroutine owns the response
-// channel. Close never blocks behind an in-flight request — it marks the
-// client closed, closes the notification channels, and drops the
-// connection; a blocked request wakes on the closed channel.
+// Usage model: one client serves one server. Connect binds the single
+// target device and is meant to be called once, not concurrently — the
+// lazy router dial runs once and a later Connect only rebinds the target.
+// Read, Write and ReadWrite (and the other device operations) are safe for
+// concurrent use from several goroutines.
+//
+// Concurrency model (roadmap C1): one outstanding request per client —
+// concurrent callers are served one at a time, the serialized model of the
+// synchronous C++ AdsLib client; several outstanding requests are not
+// supported. Every public method serializes on reqMu, so a request is
+// written, its response awaited, and only then is the next one sent.
+// Smaller mutexes keep the bookkeeping safe: stateMu guards
+// port/netId/target/connected/invokeId/closed briefly, cacheMu the symbol
+// caches, notifyMu the notification registry (notify.go), and the readLoop
+// goroutine owns the response channel. Close never blocks behind an
+// in-flight request — it marks the client closed, closes the notification
+// channels, and drops the connection; a blocked request wakes on the
+// closed channel.
 //
 // Response matching follows the C++ reference (AmsConnection.cpp): a
 // response whose InvokeId does not match the waiter's is a stale frame —
