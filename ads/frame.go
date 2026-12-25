@@ -19,6 +19,15 @@ const MaxFrameSize = 10 << 20 // 10 MiB
 // MaxFrameSize.
 var ErrFrameTooLarge = errors.New("ads: frame length exceeds MaxFrameSize")
 
+// Frame is one decoded AoE frame: the AoE header plus its payload.
+// DecodeFrame returns the two halves separately; Frame bundles them for
+// callers that pass decoded frames around (the client's response waiters
+// receive them this way).
+type Frame struct {
+	Header  Header
+	Payload []byte
+}
+
 // EncodeFrame builds one complete wire frame:
 //
 //	[TcpHeader 6B][AoEHeader 32B][payload]

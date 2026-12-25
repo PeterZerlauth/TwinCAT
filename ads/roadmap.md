@@ -60,7 +60,7 @@ type Addr struct { NetId NetId; Port uint16 }
 const (
     PortBase    = 30000 // first local AMS port
     NumPortsMax = 128   // ports 30000..30127
-    RouterPort  = 48898 // 0xBF02, AMS/TCP router
+    DefaultRouterPort  = 48898 // 0xBF02, AMS/TCP router
     SecurePort  = 8016  // TLS router (phase 2)
 )
 // well-known server ports (subset used by the lib):

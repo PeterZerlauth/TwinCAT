@@ -10,7 +10,7 @@ import (
 )
 
 // DefaultTcpPort is the AMS/TCP router port (AdsDef.h: 0xBF02).
-const DefaultTcpPort = ads.RouterPort
+const DefaultTcpPort = ads.DefaultRouterPort
 
 // DefaultTlsPort is the AMS/TCP TLS router port for Secure ADS inbound
 // connections (SECURE_ADS_SPEC.md §12; TwinCAT uses 8016).

@@ -8,7 +8,7 @@
 //	v, err := c.Read("MAIN.byByte")
 //
 // Because NewClient+Connect discover the router on the fixed default address
-// (127.0.0.1:48898, ads.RouterPort — ensureRouter has no override), the
+// (127.0.0.1:48898, ads.DefaultRouterPort — connectRouter has no override), the
 // router here binds that port instead of an ephemeral one. The test skips
 // when the port is already taken (e.g. a real TwinCAT router on this box) so
 // the suite stays green on machines where the default port is busy.
@@ -41,11 +41,11 @@ const (
 // and a typed symbol read/write round-trip over real TCP.
 func TestDefaultRouterNewClientConnectRead(t *testing.T) {
 	netID := ads.NetIdLocalhost
-	routerAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(ads.RouterPort))
+	routerAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(ads.DefaultRouterPort))
 
 	// The router must live on the default address: that is where a
-	// NewClient client's Connect looks for it (ensureRouter dials
-	// 127.0.0.1:ads.RouterPort with no override). Skip rather than fail when
+	// NewClient client's Connect looks for it (connectRouter dials
+	// 127.0.0.1:ads.DefaultRouterPort with no override). Skip rather than fail when
 	// the port cannot be bound, so a busy default port doesn't break the suite.
 	r := router.NewRouterWithNetId(netID, routerAddr)
 	if err := r.Start(); err != nil {

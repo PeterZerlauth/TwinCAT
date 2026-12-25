@@ -3,6 +3,7 @@ package client
 import (
 	"encoding/binary"
 	"errors"
+	"net"
 	"testing"
 	"time"
 
@@ -323,8 +324,8 @@ func TestCloseDuringRequest(t *testing.T) {
 	}
 	select {
 	case err := <-errCh:
-		if !errors.Is(err, ErrClosed) {
-			t.Fatalf("in-flight read: err = %v, want ErrClosed", err)
+		if !errors.Is(err, ads.ErrClosed) {
+			t.Fatalf("in-flight read: err = %v, want ads.ErrClosed", err)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("in-flight read did not return after Close")
@@ -343,14 +344,14 @@ func TestOperationsAfterClose(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	if _, err := c.ReadByHandle(1, 4); !errors.Is(err, ErrClosed) {
-		t.Errorf("ReadByHandle after close: err = %v, want ErrClosed", err)
+	if _, err := c.ReadByHandle(1, 4); !errors.Is(err, ads.ErrClosed) {
+		t.Errorf("ReadByHandle after close: err = %v, want ads.ErrClosed", err)
 	}
-	if err := c.WriteByHandle(1, []byte{0}); !errors.Is(err, ErrClosed) {
-		t.Errorf("WriteByHandle after close: err = %v, want ErrClosed", err)
+	if err := c.WriteByHandle(1, []byte{0}); !errors.Is(err, ads.ErrClosed) {
+		t.Errorf("WriteByHandle after close: err = %v, want ads.ErrClosed", err)
 	}
-	if _, err := c.GetState(); !errors.Is(err, ErrClosed) {
-		t.Errorf("GetState after close: err = %v, want ErrClosed", err)
+	if _, err := c.GetState(); !errors.Is(err, ads.ErrClosed) {
+		t.Errorf("GetState after close: err = %v, want ads.ErrClosed", err)
 	}
 	// Close is idempotent.
 	if err := c.Close(); err != nil {
@@ -441,4 +442,16 @@ func TestStateFlagsMismatch(t *testing.T) {
 	if !errors.Is(err, ads.ErrSyncResInvalid) {
 		t.Fatalf("err = %v, want ErrSyncResInvalid", err)
 	}
+}
+
+// newClient wires conn into a fresh client and starts its readLoop — the
+// scripted-fake entry point the tests in this package build clients with
+// (production code reaches the same state via Dial/DialTimeout or the lazy
+// connectRouter).
+func newClient(conn net.Conn, timeout time.Duration) *Client {
+	c := NewClient()
+	c.timeout = timeout
+	c.conn = conn
+	go c.readLoop(conn)
+	return c
 }

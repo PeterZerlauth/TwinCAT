@@ -43,7 +43,6 @@
 package client
 
 import (
-	"errors"
 	"fmt"
 	"net"
 	"sync"
@@ -51,19 +50,6 @@ import (
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
-
-// DefaultTimeout is the per-request deadline used by Dial (mirrors the C++
-// tmms default).
-const DefaultTimeout = 5 * time.Second
-
-// ErrClosed is returned by every operation once Close has been called.
-var ErrClosed = errors.New("client: closed")
-
-// ErrNotConnected is returned by every device operation (read, write,
-// state, notifications, …) until Connect has bound a target device. The
-// router-local operations (OpenPort, ClosePort, LocalAddr) work without
-// Connect.
-var ErrNotConnected = errors.New("client: not connected")
 
 // Client is a synchronous ADS client connected to one router.
 //
@@ -77,13 +63,11 @@ type Client struct {
 	// It is held while a request is in flight; Close does not need it.
 	reqMu sync.Mutex
 
-	// dialMu serializes the lazy router dial that Connect performs for a
-	// NewClient client, so two concurrent Connects dial the router once.
-	// Held only across the network dial + OpenPort, never while stateMu is
-	// held (the two are always taken in the order dialMu → stateMu).
-	dialMu sync.Mutex
-
 	// stateMu guards the fields below; held only for brief reads/writes.
+	// request (via isClosed) and OpenPort take it, so no caller may hold
+	// it across a request; Notifications takes it under notifyMu, so no
+	// caller may hold it across closeNotifications (reset runs without
+	// stateMu for exactly that reason).
 	stateMu    sync.Mutex
 	port       uint16 // local AMS port (0 = no port open)
 	netId      ads.NetId
@@ -123,25 +107,19 @@ type Client struct {
 
 	// resp carries decoded response frames from the readLoop. Buffered so
 	// a frame that races a timeout never blocks the reader.
-	resp chan adsFrame
+	resp chan ads.Frame
 
 	// closedCh wakes blocked requests and the readLoop when Close is called.
 	closedCh  chan struct{}
 	closeOnce sync.Once
 }
 
-// adsFrame is one decoded frame as delivered to waiters.
-type adsFrame struct {
-	hdr     ads.Header
-	payload []byte
-}
-
 // Dial connects to the router at gateway ("host" or "host:port"; the port
-// defaults to ads.RouterPort), opens a client AMS port through the router
-// and starts the response reader. The returned client is ready for
+// defaults to ads.DefaultRouterPort), opens a client AMS port through the
+// router and starts the response reader. The returned client is ready for
 // requests; call Close when done.
 func Dial(gateway string) (*Client, error) {
-	return DialTimeout(gateway, DefaultTimeout)
+	return DialTimeout(gateway, ads.DefaultTimeout)
 }
 
 // NewClient returns an unconnected client: the struct is ready, but no
@@ -151,16 +129,9 @@ func Dial(gateway string) (*Client, error) {
 // connect to a specific router up front or with a custom timeout. Call Close
 // when done.
 func NewClient() *Client {
-	return newClientStruct(DefaultTimeout)
-}
-
-// newClientStruct returns a Client with all bookkeeping initialized but no
-// router connection; the response reader is not started. NewClient uses it,
-// and newClient/Dial fill in the connection.
-func newClientStruct(timeout time.Duration) *Client {
 	return &Client{
-		timeout:    timeout,
-		resp:       make(chan adsFrame, 16),
+		timeout:    ads.DefaultTimeout,
+		resp:       make(chan ads.Frame, 16),
 		closedCh:   make(chan struct{}),
 		handles:    make(map[string]uint32),
 		handleName: make(map[uint32]string),
@@ -170,22 +141,29 @@ func newClientStruct(timeout time.Duration) *Client {
 	}
 }
 
-// DialTimeout is Dial with an explicit per-request timeout.
+// DialTimeout is Dial with an explicit per-request timeout; the router dial
+// itself uses ads.DefaultTimeout.
 func DialTimeout(gateway string, timeout time.Duration) (*Client, error) {
 	if gateway == "" {
 		gateway = "127.0.0.1"
 	}
 	addr := gateway
 	if _, _, err := net.SplitHostPort(gateway); err != nil {
-		addr = net.JoinHostPort(gateway, fmt.Sprint(ads.RouterPort))
+		addr = net.JoinHostPort(gateway, fmt.Sprint(ads.DefaultRouterPort))
 	}
 
-	conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	conn, err := net.DialTimeout("tcp", addr, ads.DefaultTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("client: dial %s: %w", addr, err)
 	}
 
-	c := newClient(conn, timeout)
+	c := NewClient()
+	c.stateMu.Lock()
+	c.timeout = timeout
+	c.conn = conn
+	c.stateMu.Unlock()
+	go c.readLoop(conn)
+
 	if err := c.OpenPort(); err != nil {
 		_ = conn.Close()
 		return nil, err
@@ -193,51 +171,32 @@ func DialTimeout(gateway string, timeout time.Duration) (*Client, error) {
 	return c, nil
 }
 
-// newClient wires a connected transport into a Client and starts the
-// response reader. Dial uses it after connecting; tests drive it with a
-// scripted fake router.
-func newClient(conn net.Conn, timeout time.Duration) *Client {
-	c := newClientStruct(timeout)
-	c.conn = conn
-	go c.readLoop(conn)
-	return c
-}
-
-// ensureRouter dials the local AMS router (127.0.0.1:ads.RouterPort) and
-// opens the client port if the client is not connected to a router yet. It
-// is a no-op once a connection exists, so it is safe to call on a client
+// connectRouter dials the local AMS router (127.0.0.1:ads.DefaultRouterPort)
+// and opens the client port if the client is not connected to a router yet.
+// It is a no-op once a connection exists, so it is safe to call on a client
 // that came from Dial or a scripted fake. Connect calls it, which is what
 // lets a NewClient client work without an explicit Dial.
-func (c *Client) ensureRouter() error {
+//
+// Locking: stateMu is only taken briefly — never across the dial or
+// OpenPort, because request (via isClosed) takes stateMu and holding it
+// here would deadlock.
+func (c *Client) connectRouter() error {
 	c.stateMu.Lock()
 	closed, dialed := c.closed, c.conn != nil
 	c.stateMu.Unlock()
 	if closed {
-		return ErrClosed
+		return ads.ErrClosed
 	}
 	if dialed {
 		return nil
 	}
 
-	c.dialMu.Lock()
-	defer c.dialMu.Unlock()
-
-	// Re-check under dialMu: a concurrent Connect may have dialed already.
-	c.stateMu.Lock()
-	closed, dialed = c.closed, c.conn != nil
-	c.stateMu.Unlock()
-	if closed {
-		return ErrClosed
-	}
-	if dialed {
-		return nil
-	}
-
-	addr := net.JoinHostPort("127.0.0.1", fmt.Sprint(ads.RouterPort))
-	conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	addr := net.JoinHostPort("127.0.0.1", fmt.Sprint(ads.DefaultRouterPort))
+	conn, err := net.DialTimeout("tcp", addr, ads.DefaultTimeout)
 	if err != nil {
 		return fmt.Errorf("client: dial %s: %w", addr, err)
 	}
+
 	c.stateMu.Lock()
 	c.conn = conn
 	c.stateMu.Unlock()
@@ -266,7 +225,7 @@ func (c *Client) Timeout() time.Duration {
 // (the counterpart of AdsSyncSetTimeoutEx — also purely client-side: no
 // wire traffic is involved). Requests already in flight keep the deadline
 // they started with. d must be positive; after Close, SetTimeout returns
-// ErrClosed.
+// ads.ErrClosed.
 func (c *Client) SetTimeout(d time.Duration) error {
 	if d <= 0 {
 		return fmt.Errorf("client: SetTimeout: timeout must be positive, got %s", d)
@@ -274,7 +233,7 @@ func (c *Client) SetTimeout(d time.Duration) error {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
 	if c.closed {
-		return ErrClosed
+		return ads.ErrClosed
 	}
 	c.timeout = d
 	return nil
@@ -305,6 +264,7 @@ func (c *Client) SetTimeout(d time.Duration) error {
 //	defer c.Close()
 //	if err := c.Connect("127.0.0.1.1.1", 25000); err != nil { ... }
 //	v, err := c.Read("MAIN.byByte")
+
 func (c *Client) Connect(netId string, port uint16) error {
 	var nid ads.NetId
 	if netId != "" {
@@ -314,42 +274,45 @@ func (c *Client) Connect(netId string, port uint16) error {
 			return fmt.Errorf("client: Connect: %w", err)
 		}
 	}
+
 	// A NewClient client has no router connection yet; dial the local
 	// router and open the port before binding the target.
-	if err := c.ensureRouter(); err != nil {
+	if err := c.connectRouter(); err != nil {
 		return err
 	}
-	if netId == "" {
-		// No NetId given: address a server on the router's own machine.
-		c.stateMu.Lock()
-		nid = c.netId
-		c.stateMu.Unlock()
-	}
+
 	c.stateMu.Lock()
 	if c.closed {
 		c.stateMu.Unlock()
-		return ErrClosed
+		return ads.ErrClosed
+	}
+	if netId == "" {
+		// No NetId given: address a server on the router's own machine.
+		nid = c.netId
 	}
 	c.targetAddr = ads.Addr{NetId: nid, Port: port}
 	c.connected = true
 	c.stateMu.Unlock()
-	// Everything cached or registered belongs to the old target.
-	c.clearCaches()
-	c.closeNotifications()
+
+	// Everything cached or registered belongs to the old target. reset
+	// runs without stateMu: Notifications registers under notifyMu and
+	// checks closed via isClosed (the notifyMu → stateMu order), so
+	// holding stateMu here would invert it and could deadlock.
+	c.reset()
 	return nil
 }
 
-// target returns the device bound via Connect. It fails with ErrClosed
-// once Close has been called and with ErrNotConnected until Connect has
+// target returns the device bound via Connect. It fails with ads.ErrClosed
+// once Close has been called and with ads.ErrNotConnected until Connect has
 // bound a target.
 func (c *Client) target() (ads.Addr, error) {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
 	if c.closed {
-		return ads.Addr{}, ErrClosed
+		return ads.Addr{}, ads.ErrClosed
 	}
 	if !c.connected {
-		return ads.Addr{}, ErrNotConnected
+		return ads.Addr{}, ads.ErrNotConnected
 	}
 	return c.targetAddr, nil
 }
@@ -361,6 +324,16 @@ func (c *Client) LocalAddr() ads.Addr {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
 	return ads.Addr{NetId: c.netId, Port: c.port}
+}
+
+// reset drops everything that belongs to a previous target or connection:
+// the symbol caches (handles are port-scoped and go stale with the target)
+// and every live notification channel. Connect calls it when binding a new
+// target, Close before dropping the connection. It runs without stateMu
+// (see the locking note in Connect).
+func (c *Client) reset() {
+	c.clearCaches()
+	c.closeNotifications()
 }
 
 // Close closes the connection and fails any in-flight or future request.
@@ -375,8 +348,7 @@ func (c *Client) Close() error {
 		conn := c.conn
 		c.stateMu.Unlock()
 		close(c.closedCh)
-		c.clearCaches()
-		c.closeNotifications()
+		c.reset()
 		if conn != nil { // a NewClient client may never have dialled
 			_ = conn.Close()
 		}
@@ -410,7 +382,7 @@ func (c *Client) readLoop(conn net.Conn) {
 			continue
 		}
 		select {
-		case c.resp <- adsFrame{hdr: hdr, payload: payload}:
+		case c.resp <- ads.Frame{Header: hdr, Payload: payload}:
 		case <-c.closedCh:
 			return
 		}
@@ -453,7 +425,7 @@ func (c *Client) request(dst ads.Addr, cmd uint16, payload []byte) (ads.Header, 
 	defer c.reqMu.Unlock()
 
 	if c.isClosed() {
-		return ads.Header{}, nil, ErrClosed
+		return ads.Header{}, nil, ads.ErrClosed
 	}
 
 	c.stateMu.Lock()
@@ -464,7 +436,7 @@ func (c *Client) request(dst ads.Addr, cmd uint16, payload []byte) (ads.Header, 
 
 	if conn == nil {
 		// A NewClient client that never dialled: Connect (or Dial) first.
-		return ads.Header{}, nil, ErrNotConnected
+		return ads.Header{}, nil, ads.ErrNotConnected
 	}
 	if port == 0 && !isControlCmd(cmd) {
 		return ads.Header{}, nil, ads.Check(ads.ErrPortNotOpen.Code, "client.request")
@@ -490,22 +462,22 @@ func (c *Client) request(dst ads.Addr, cmd uint16, payload []byte) (ads.Header, 
 	for {
 		select {
 		case f := <-c.resp:
-			if f.hdr.InvokeId != hdr.InvokeId {
+			if f.Header.InvokeId != hdr.InvokeId {
 				// Stale frame from an earlier, timed-out request:
 				// discard and keep waiting (C++ AmsConnection).
 				continue
 			}
-			if f.hdr.StateFlags != ads.StateFlagResponse {
+			if f.Header.StateFlags != ads.StateFlagResponse {
 				return ads.Header{}, nil, ads.Check(ads.ErrSyncResInvalid.Code, "client.request")
 			}
-			if f.hdr.ErrorCode != 0 {
-				return ads.Header{}, nil, ads.Check(f.hdr.ErrorCode, "client.request")
+			if f.Header.ErrorCode != 0 {
+				return ads.Header{}, nil, ads.Check(f.Header.ErrorCode, "client.request")
 			}
-			return f.hdr, f.payload, nil
+			return f.Header, f.Payload, nil
 		case <-deadline:
 			return ads.Header{}, nil, ads.Check(ads.ErrSyncTimeout.Code, "client.request")
 		case <-c.closedCh:
-			return ads.Header{}, nil, ErrClosed
+			return ads.Header{}, nil, ads.ErrClosed
 		}
 	}
 }

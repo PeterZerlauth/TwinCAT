@@ -210,11 +210,11 @@ func TestClientFullAPIMatrix(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if _, err := c.GetState(); !errors.Is(err, client.ErrClosed) {
-		t.Errorf("GetState after Close = %v, want client.ErrClosed", err)
+	if _, err := c.GetState(); !errors.Is(err, ads.ErrClosed) {
+		t.Errorf("GetState after Close = %v, want ads.ErrClosed", err)
 	}
-	if _, err := c.Read("MAIN.nCounter"); !errors.Is(err, client.ErrClosed) {
-		t.Errorf("Read after Close = %v, want client.ErrClosed", err)
+	if _, err := c.Read("MAIN.nCounter"); !errors.Is(err, ads.ErrClosed) {
+		t.Errorf("Read after Close = %v, want ads.ErrClosed", err)
 	}
 }
 

@@ -23,9 +23,9 @@ const (
 
 // defaultRouterAddr is the TCP address of the AMS router on this machine;
 // the server never connects anywhere else (decision 2026-12-22:
-// multi-host routing is the router's job; ads.RouterPort is 48898).
+// multi-host routing is the router's job; ads.DefaultRouterPort is 48898).
 func defaultRouterAddr() string {
-	return net.JoinHostPort("127.0.0.1", strconv.Itoa(ads.RouterPort))
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(ads.DefaultRouterPort))
 }
 
 // Start dials the default localhost router (127.0.0.1:48898), registers

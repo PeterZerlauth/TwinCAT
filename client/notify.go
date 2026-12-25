@@ -113,7 +113,7 @@ func (c *Client) Notifications(name string, transMode uint32, cycleTime time.Dur
 	c.notifyMu.Lock()
 	if c.isClosed() {
 		c.notifyMu.Unlock()
-		return 0, nil, ErrClosed
+		return 0, nil, ads.ErrClosed
 	}
 	c.notifies[h] = ch
 	c.notifyMu.Unlock()
@@ -208,9 +208,10 @@ func (c *Client) unregNotification(handle uint32) {
 }
 
 // closeNotifications closes every live sample channel and clears the
-// registry. Close calls it after setting the closed flag, so a concurrent
-// Notifications either registered before the sweep (its channel is closed
-// here) or sees closed under notifyMu and returns ErrClosed.
+// registry. Close (and Connect's reset) call it after setting the closed
+// flag, so a concurrent Notifications either registered before the sweep
+// (its channel is closed here) or sees closed under notifyMu and returns
+// ads.ErrClosed.
 func (c *Client) closeNotifications() {
 	c.notifyMu.Lock()
 	for h, ch := range c.notifies {

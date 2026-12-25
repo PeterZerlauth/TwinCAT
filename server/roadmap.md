@@ -353,7 +353,7 @@ So the C++ `example.cpp` flow (read `MAIN.byByte[4]`, notification on index
 `cmd/adsserver` runtime behaviour (implemented 2026-12-22):
 - No config file (amendment 2026-12-22): flags only — `-port` (default
   26000, validated 1–65535) and `-name` (default "GoAdsServer"). The
-  router is always 127.0.0.1:48898 (`ads.RouterPort`); the internal
+  router is always 127.0.0.1:48898 (`ads.DefaultRouterPort`); the internal
   `serve(routerAddr, port, name, sigCh)` takes the router address as a
   parameter so tests can point it at an in-process router on a random port.
 - Port guidance: user AMS ports belong in 25000–25999 (CUSTOMER) or

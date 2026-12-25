@@ -499,3 +499,17 @@ func codeName(code uint32) string {
 		return fmt.Sprintf("unknown error 0x%04X", code)
 	}
 }
+
+// Connection-state sentinels. These are plain errors.Is targets, not AMS
+// return codes: a component reports them when its connection is gone or no
+// target device is bound yet.
+var (
+	// ErrClosed is returned by every operation once Close has been called.
+	ErrClosed = errors.New("ads: closed")
+
+	// ErrNotConnected is returned by every device operation (read, write,
+	// state, notifications, …) until a target device has been bound.
+	// Router-local operations (open/close port, local address) work
+	// without a bound target.
+	ErrNotConnected = errors.New("ads: not connected")
+)

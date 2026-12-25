@@ -515,12 +515,12 @@ func TestDelNotification(t *testing.T) {
 		t.Fatal("channel not closed after unknown-handle DEL")
 	}
 
-	// After Close, DEL fails with ErrClosed.
+	// After Close, DEL fails with ads.ErrClosed.
 	if err := c.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if err := c.DelNotification(77); !errors.Is(err, ErrClosed) {
-		t.Fatalf("DelNotification after Close: err = %v, want ErrClosed", err)
+	if err := c.DelNotification(77); !errors.Is(err, ads.ErrClosed) {
+		t.Fatalf("DelNotification after Close: err = %v, want ads.ErrClosed", err)
 	}
 }
 

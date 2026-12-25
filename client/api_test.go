@@ -292,13 +292,13 @@ func TestConnectBadNetId(t *testing.T) {
 		t.Fatal("Connect with a bad NetId: err = nil, want error")
 	}
 	// A failed Connect leaves the client unbound.
-	if _, err := c.GetState(); !errors.Is(err, ErrNotConnected) {
-		t.Errorf("GetState after failed Connect: err = %v, want ErrNotConnected", err)
+	if _, err := c.GetState(); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("GetState after failed Connect: err = %v, want ads.ErrNotConnected", err)
 	}
 }
 
 func TestOperationsRequireConnect(t *testing.T) {
-	// Without Connect every device operation fails with ErrNotConnected,
+	// Without Connect every device operation fails with ads.ErrNotConnected,
 	// while the router-local operations keep working.
 	c := newFakeClient(t, time.Second, func(hdr ads.Header, _ []byte) *fakeResp {
 		switch hdr.CmdId {
@@ -312,38 +312,38 @@ func TestOperationsRequireConnect(t *testing.T) {
 	if err := c.OpenPort(); err != nil {
 		t.Fatalf("OpenPort: %v", err)
 	}
-	if _, err := c.ReadByHandle(1, 4); !errors.Is(err, ErrNotConnected) {
-		t.Errorf("ReadByHandle unconnected: err = %v, want ErrNotConnected", err)
+	if _, err := c.ReadByHandle(1, 4); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("ReadByHandle unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
-	if _, err := c.ReadRaw(ads.IGrpSymValByHnd, 1, 4); !errors.Is(err, ErrNotConnected) {
-		t.Errorf("ReadRaw unconnected: err = %v, want ErrNotConnected", err)
+	if _, err := c.ReadRaw(ads.IGrpSymValByHnd, 1, 4); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("ReadRaw unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
-	if err := c.WriteRaw(ads.IGrpSymValByHnd, 1, nil); !errors.Is(err, ErrNotConnected) {
-		t.Errorf("WriteRaw unconnected: err = %v, want ErrNotConnected", err)
+	if err := c.WriteRaw(ads.IGrpSymValByHnd, 1, nil); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("WriteRaw unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
-	if _, err := c.ReadWrite(ads.IGrpSymValByHnd, 1, 4, nil); !errors.Is(err, ErrNotConnected) {
-		t.Errorf("ReadWrite unconnected: err = %v, want ErrNotConnected", err)
+	if _, err := c.ReadWrite(ads.IGrpSymValByHnd, 1, 4, nil); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("ReadWrite unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
-	if _, err := c.ReadWriteByHandle(1, 4, nil); !errors.Is(err, ErrNotConnected) {
-		t.Errorf("ReadWriteByHandle unconnected: err = %v, want ErrNotConnected", err)
+	if _, err := c.ReadWriteByHandle(1, 4, nil); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("ReadWriteByHandle unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
-	if _, err := c.GetState(); !errors.Is(err, ErrNotConnected) {
-		t.Errorf("GetState unconnected: err = %v, want ErrNotConnected", err)
+	if _, err := c.GetState(); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("GetState unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
-	if err := c.SetState(State{AdsState: ads.StateRun}); !errors.Is(err, ErrNotConnected) {
-		t.Errorf("SetState unconnected: err = %v, want ErrNotConnected", err)
+	if err := c.SetState(State{AdsState: ads.StateRun}); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("SetState unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
-	if err := c.DownloadSymbols(nil); !errors.Is(err, ErrNotConnected) {
-		t.Errorf("DownloadSymbols unconnected: err = %v, want ErrNotConnected", err)
+	if err := c.DownloadSymbols(nil); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("DownloadSymbols unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
-	if _, err := c.ReadDeviceInfo(); !errors.Is(err, ErrNotConnected) {
-		t.Errorf("ReadDeviceInfo unconnected: err = %v, want ErrNotConnected", err)
+	if _, err := c.ReadDeviceInfo(); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("ReadDeviceInfo unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
-	if _, err := c.GetHandle("MAIN.a"); !errors.Is(err, ErrNotConnected) {
-		t.Errorf("GetHandle unconnected: err = %v, want ErrNotConnected", err)
+	if _, err := c.GetHandle("MAIN.a"); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("GetHandle unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
-	if _, _, err := c.Notifications("MAIN.a", ads.TransServerOnCha, 0); !errors.Is(err, ErrNotConnected) {
-		t.Errorf("Notifications unconnected: err = %v, want ErrNotConnected", err)
+	if _, _, err := c.Notifications("MAIN.a", ads.TransServerOnCha, 0); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("Notifications unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
 	// Router-local operations need no target.
 	if c.LocalAddr().Port != testPort {
@@ -425,8 +425,8 @@ func TestConnectAfterClose(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if err := c.Connect(mustTestNetId(t).String(), 851); !errors.Is(err, ErrClosed) {
-		t.Errorf("Connect after Close: err = %v, want ErrClosed", err)
+	if err := c.Connect(mustTestNetId(t).String(), 851); !errors.Is(err, ads.ErrClosed) {
+		t.Errorf("Connect after Close: err = %v, want ads.ErrClosed", err)
 	}
 }
 
@@ -630,12 +630,12 @@ func TestTimeoutAPI(t *testing.T) {
 		t.Errorf("GetState past the deadline = %v, want ErrSyncTimeout", err)
 	}
 
-	// After Close the timeout is frozen: SetTimeout reports ErrClosed.
+	// After Close the timeout is frozen: SetTimeout reports ads.ErrClosed.
 	if err := c.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if err := c.SetTimeout(time.Second); !errors.Is(err, ErrClosed) {
-		t.Errorf("SetTimeout after Close = %v, want ErrClosed", err)
+	if err := c.SetTimeout(time.Second); !errors.Is(err, ads.ErrClosed) {
+		t.Errorf("SetTimeout after Close = %v, want ads.ErrClosed", err)
 	}
 }
 

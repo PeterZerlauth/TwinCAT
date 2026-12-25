@@ -23,7 +23,7 @@ func TestConstantsMatchCHeader(t *testing.T) {
 		{"PortPLCRTS3", PortPLCRTS3, 821},
 		{"PortPLCRTS4", PortPLCRTS4, 831},
 		{"PortPLCTC3", PortPLCTC3, 851},
-		{"RouterPort", RouterPort, 0xBF02},
+		{"DefaultRouterPort", DefaultRouterPort, 0xBF02},
 
 		{"CmdReadDeviceInfo", CmdReadDeviceInfo, 0x01},
 		{"CmdRead", CmdRead, 0x02},

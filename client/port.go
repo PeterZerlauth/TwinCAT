@@ -71,8 +71,9 @@ func (c *Client) ClosePort() error {
 	return nil
 }
 
-// clearCaches drops all symbol caches (called when the port closes; the
-// handles and info they hold are port-scoped and go stale).
+// clearCaches drops all symbol caches (called when the port closes and by
+// reset when the target changes; the handles and info they hold are
+// port-scoped and go stale).
 func (c *Client) clearCaches() {
 	c.cacheMu.Lock()
 	c.handles = make(map[string]uint32)
