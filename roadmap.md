@@ -413,7 +413,12 @@ StartProcess, DeviceInfo, AddDevNote/DelDevNote, FileFindData). Remaining gaps
   + `ads.SplitNulPair`, and `ads/adsfile_test.go`. `server/adsfile.go`
   (fileFindDataImage, splitNulPair), `client/adsfile.go` (RenameFile) and its
   test now use the shared codecs.
-- **Phase 4 — TODO:** split `server/adsfile.go` (507 lines) by operation.
+- **Phase 4 — DONE (c42452d):** split `server/adsfile.go` (503 lines)
+  into `adsfile.go` (service handlers: fileService dispatch + F* ops +
+  splitNulPair + fileErr) and `adsfile_store.go` (FileStore backing store:
+  jail resolve, symlink checks, handle/cursor tables, findStat/findChildren,
+  fileAttrs, fileFindDataImage). Pure structural move; all gates + cxx
+  file-service integration tests green.
 
 Constraints: comments ≤2 lines / ~50 chars (binding); serial only (no
 subagents); gates each phase — `gofmt -l .`, `go vet ./...`,
