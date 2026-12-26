@@ -426,12 +426,17 @@ subagents); gates each phase — `gofmt -l .`, `go vet ./...`,
 ./integration/...` when server changes); commit EXPLICIT paths; do NOT overwrite
 `ads/rpc.go`. Do NOT modify any .cpp/.h (user rule).
 
-## File-split plan (oversized files) — PLANNED, not started (2026-12-26)
+## File-split plan (oversized files) — IN PROGRESS (2026-12-26)
 
 Thresholds recorded in AGENTS.md (local, gitignored): ~400 lines production,
 ~600 tests; max 3 nested functions (closures) per function. Nested-function
 audit: no violations (ads/rpcinfo.go <=2, benchmark/sweep.go <=1 per func).
-User chose to record the plan only; execute on explicit go-ahead.
+User said "all" — executing every split serially, one per phase.
+
+### Progress
+- **ads/symbol.go — DONE (80a49da):** EncodeValue/DecodeValue -> `symbol_value.go`.
+- **ads/errors.go — DONE (4e03212):** code tables + codeName -> `errors_tables.go`.
+- benchmark/sweep.go, server/handler.go, and the test splits — TODO.
 
 ### Production (>400) — proposed splits
 - **ads/symbol.go (415)** -> `symbol.go` (SymbolEntry type, ParseSymbolEntries/
