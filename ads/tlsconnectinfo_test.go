@@ -188,7 +188,7 @@ func TestTlsConnectInfoDecodeExtraBytesDiscarded(t *testing.T) {
 	}
 	encoded := info.Encode()
 
-	// Append extra bytes (simulating long hostname remainder or extra credentials)
+	// Append extra bytes after the encoded info.
 	encoded = append(encoded, []byte("extra garbage")...)
 
 	decoded, err := DecodeTlsConnectInfo(encoded)
@@ -236,7 +236,7 @@ func TestParseHex(t *testing.T) {
 }
 
 func TestFingerprintMatches(t *testing.T) {
-	// SHA-256 of empty string is e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+	// SHA-256 of the empty string.
 	emptyHash := []byte{
 		0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14,
 		0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f, 0xb9, 0x24,
@@ -261,8 +261,7 @@ func TestFingerprintMatches(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := FingerprintMatches(emptyHash, tt.hexFingerprint)
-			// For invalid hex or wrong length, we expect an error.
-			// For valid hex but mismatched fingerprint, we expect no error but got=false.
+			// Bad hex or length errors; mismatch returns false.
 			if tt.name == "invalid hex" || tt.name == "too short" || tt.name == "too long" {
 				if err == nil {
 					t.Errorf("FingerprintMatches(%q) expected error, got nil", tt.hexFingerprint)
@@ -281,7 +280,7 @@ func TestFingerprintMatches(t *testing.T) {
 }
 
 func TestTlsConnectInfoHostnameTruncation(t *testing.T) {
-	// Hostname >32 bytes should be truncated to HostnameMax-1 in encoding
+	// Long hostnames truncate to HostnameMax-1.
 	longHost := string(make([]byte, 2000))
 	for i := range longHost {
 		longHost = longHost[:i] + string(rune('a'+i%26)) + longHost[i+1:]

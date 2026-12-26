@@ -1,7 +1,5 @@
-// End-to-end struct tests: the Go client reads and writes struct symbols
-// the Go server registered as packed BIGTYPE images — whole-struct typed IO
-// and flattened member access — through the Go router over real TCP
-// (client_test.go fixtures).
+// End-to-end struct tests: typed whole-struct IO
+// and flattened member access over real TCP.
 package integration
 
 import (
@@ -11,10 +9,8 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// stFields declares the test struct — DINT id, BOOL flag, STRING name,
-// REAL value — a packed 15-byte image (no alignment padding, the server-
-// defined convention documented in ads/struct.go) — and carries the values
-// {7, true, "hi", 1.5} used to register and read it back.
+// stFields declares the test struct's four fields.
+// DINT id, BOOL flag, STRING name, REAL value.
 var stFields = []ads.StructField{
 	ads.Field("id", ads.DTDInt, int32(7)),
 	ads.Field("flag", ads.DTBool, true),
@@ -22,7 +18,7 @@ var stFields = []ads.StructField{
 	ads.Field("value", ads.DTReal, float32(1.5)),
 }
 
-// stImage is the 15-byte wire image of {7, true, "hi", 1.5}.
+// stImage is the 15-byte wire image of stFields.
 var stImage = []byte{
 	7, 0, 0, 0,
 	1,
@@ -39,8 +35,7 @@ func TestClientStructRoundTrip(t *testing.T) {
 	}
 	c := newTestClient(t, r)
 
-	// Typed whole-struct read: the 15-byte packed image decodes into its
-	// four field values.
+	// Whole-struct typed read decodes four fields.
 	got, err := c.ReadStruct("MAIN.st", stFields...)
 	if err != nil {
 		t.Fatalf("ReadStruct: %v", err)
@@ -49,7 +44,7 @@ func TestClientStructRoundTrip(t *testing.T) {
 		t.Errorf("ReadStruct = %v, want [7 true hi 1.5]", got)
 	}
 
-	// The raw read sees the same packed little-endian image.
+	// Raw read sees the same packed LE image.
 	raw, err := c.Read("MAIN.st")
 	if err != nil {
 		t.Fatalf("Read: %v", err)
@@ -75,7 +70,7 @@ func TestClientStructRoundTrip(t *testing.T) {
 		t.Errorf("ReadStruct after write = %v, want [9 false yo -2.5]", got)
 	}
 
-	// A WSTRING field round-trips through the same path (UTF-16LE buffer).
+	// A WSTRING field round-trips the same path.
 	wFields := []ads.StructField{
 		ads.WStringField("tag", 8, "ok"),
 		ads.Field("n", ads.DTWord, uint16(7)),
@@ -93,9 +88,7 @@ func TestClientStructRoundTrip(t *testing.T) {
 }
 
 func TestClientStructFieldAccess(t *testing.T) {
-	// The AdsLib member-access model (third_party/ADS/example/example.cpp):
-	// single members through flattened name.field symbols, ordinary typed
-	// symbols on the wire.
+	// Member access via flattened name.field symbols.
 	netID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, netID)
 	s := startGoServer(t, r)
@@ -142,8 +135,7 @@ func TestClientStructErrors(t *testing.T) {
 	}
 	c := newTestClient(t, r)
 
-	// A wrong field count fails client-side (the image would not match the
-	// declared symbol size).
+	// A wrong field count fails client-side.
 	if err := c.WriteStruct("MAIN.st",
 		ads.Field("id", ads.DTDInt, int32(7)),
 		ads.Field("flag", ads.DTBool, true)); err == nil {
@@ -157,7 +149,7 @@ func TestClientStructErrors(t *testing.T) {
 	if _, err := c.ReadStruct("MAIN.nope", stFields...); err == nil {
 		t.Error("ReadStruct on an unknown symbol should fail")
 	}
-	// A nested-composite (BIGTYPE) field is rejected at registration.
+	// A BIGTYPE field is rejected at registration.
 	if err := s.AddStructSymbol("MAIN.nested",
 		ads.Field("inner", ads.DTBigType, []byte{1})); err == nil {
 		t.Error("AddStructSymbol with a BIGTYPE field should fail")

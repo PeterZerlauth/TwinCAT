@@ -13,15 +13,12 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
-// The sweep's load dimensions and command set. Both clients walk exactly
-// this sequence (fixed commands first, then the size-swept ones, each at
-// every concurrency) so the merged table compares like with like.
+// Sweep load dimensions and command set.
 var (
-	// sweepSizes are the payload sizes the size-swept commands run at.
+	// sweepSizes are the swept payload sizes.
 	sweepSizes = []int{1, 64, 1024, 65536, 1048576}
 
-	// sweepConcurrencies are the worker counts per cell; every worker gets
-	// its own client connection (Go) or AMS port (C++).
+	// sweepConcurrencies are worker counts per cell.
 	sweepConcurrencies = []int{1, 4, 16, 64}
 
 	// commandOrder fixes the row order of the results table.
@@ -40,11 +37,10 @@ var (
 	// sizeCommands run once per sweep size.
 	sizeCommands = []string{"read_hnd", "write_hnd", "rw_hnd", "read_name", "write_name"}
 
-	// notifyCycle is the SERVERCYCLE push interval of the notify command's
-	// ADD (the server floors it at 1ms; 10ms keeps the ADD/DEL churn light).
+	// notifyCycle is the notify ADD's push interval.
 	notifyCycle = 10 * time.Millisecond
 
-	// pushCycle is the 1ms floor the server enforces (minCycleTime).
+	// pushCycle is the server's 1ms push floor.
 	pushCycle = time.Millisecond
 )
 
@@ -73,9 +69,7 @@ func (r result) csvFields() []string {
 	}
 }
 
-// sweepSetup carries everything both clients share: the router address,
-// the resolved symbol handles, the per-size write payloads and the symbol
-// table blob the download command writes.
+// sweepSetup carries state shared by both clients.
 type sweepSetup struct {
 	gateway  string
 	handles  map[string]uint32 // symbol name → server handle
@@ -88,8 +82,7 @@ type sweepOptions struct {
 	quick   bool
 }
 
-// windows returns the (warmup, measured) durations of one cell. The warmup
-// is discarded; only the measured window feeds ops/s and the percentiles.
+// windows returns the warmup and measured windows.
 func (o sweepOptions) windows() (warmup, measured time.Duration) {
 	if o.quick {
 		return 50 * time.Millisecond, 200 * time.Millisecond
@@ -107,8 +100,7 @@ func benchNamesForSizes() []string {
 	return names
 }
 
-// makePayload is the deterministic byte pattern every write command writes
-// (and that both clients use identically).
+// makePayload is the deterministic write payload.
 func makePayload(size int) []byte {
 	p := make([]byte, size)
 	for i := range p {
@@ -117,8 +109,7 @@ func makePayload(size int) []byte {
 	return p
 }
 
-// runGoSweep walks the full command sequence with the Go client package:
-// one fresh client.Dial connection per worker per cell.
+// runGoSweep runs the full sweep with the Go client.
 func runGoSweep(opts sweepOptions, setup *sweepSetup) []result {
 	warmup, measured := opts.windows()
 	var out []result
@@ -141,8 +132,7 @@ func runGoSweep(opts sweepOptions, setup *sweepSetup) []result {
 	return out
 }
 
-// goWorker is one sweep worker: a dedicated client connection plus the op
-// closure the command built for it.
+// goWorker is one sweep worker connection and op.
 type goWorker struct {
 	c  *client.Client
 	op func() error
@@ -150,15 +140,11 @@ type goWorker struct {
 
 func (w goWorker) close() { _ = w.c.Close() }
 
-// opFactory builds the per-op closure for one worker connection. It may do
-// one-time per-worker setup (it runs before any measured op).
+// opFactory builds the per-worker op closure.
 type opFactory func(c *client.Client) (func() error, error)
 
-// dialBenchClient dials the router and binds the benchmark server as the
-// target device. client.Dial alone only opens the client port; every device
-// operation needs a bound target, which Connect sets (the same netId:port the
-// integration tests use — the server registers its port under the router's
-// NetId, so requests addressed there dispatch locally).
+// dialBenchClient dials the router and binds the
+// benchmark server as target.
 func dialBenchClient(gateway string) (*client.Client, error) {
 	c, err := client.Dial(gateway)
 	if err != nil {
@@ -171,8 +157,7 @@ func dialBenchClient(gateway string) (*client.Client, error) {
 	return c, nil
 }
 
-// newGoWorker dials a fresh client connection (with retries — a transient
-// loopback hiccup should not kill a cell) and builds its op.
+// newGoWorker dials a connection and builds its op.
 func newGoWorker(gateway string, factory opFactory) (goWorker, error) {
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -194,9 +179,8 @@ func newGoWorker(gateway string, factory opFactory) (goWorker, error) {
 	return goWorker{}, lastErr
 }
 
-// measureGoOps runs one request/response cell: warmup window (discarded),
-// then the measured window. Per-op latencies are recorded only in the
-// measured window; every worker's samples merge into one percentile set.
+// measureGoOps runs one request/response cell:
+// warmup is discarded, then the measured window.
 func measureGoOps(command string, size, conc int, warmup, measured time.Duration, setup *sweepSetup) result {
 	res := result{client: "go", command: command, size: size, concurrency: conc}
 
@@ -272,18 +256,16 @@ func measureGoOps(command string, size, conc int, warmup, measured time.Duration
 	return res
 }
 
-// goPushWorker drains one registered notification's sample channel during
-// the measured window, counting pushes and the gaps between them.
+// goPushWorker drains one notification channel
+// during the measured window.
 type goPushWorker struct {
 	c  *client.Client
 	h  uint32
 	ch <-chan ads.Sample
 }
 
-// measureGoPush runs one notify_push cell: every worker registers its own
-// SERVERCYCLE notification (1ms floor cycle) on its own connection up
-// front, then the window simply counts what arrives. ops/s is the aggregate
-// push rate; p50/p99 are inter-push intervals per worker.
+// measureGoPush runs one notify_push cell:
+// workers register SERVERCYCLE notifications.
 func measureGoPush(command string, conc int, warmup, measured time.Duration, setup *sweepSetup) result {
 	res := result{client: "go", command: command, concurrency: conc}
 
@@ -362,8 +344,8 @@ func measureGoPush(command string, conc int, warmup, measured time.Duration, set
 	return res
 }
 
-// collect drains the sample channel until the deadline, returning the
-// sample count and (when record) the inter-sample gaps in µs.
+// collect drains the channel until the deadline,
+// returning count and sample gaps in µs.
 func (w goPushWorker) collect(deadline time.Time, record bool) (int, []float64) {
 	count := 0
 	var lat []float64
@@ -390,18 +372,8 @@ func (w goPushWorker) collect(deadline time.Time, record bool) (int, []float64) 
 	}
 }
 
-// goOpFactory maps a command to the op closure its workers run. The wire
-// sequence mirrors the C++ client exactly (see benchmark/README.md):
-//
-//   - hnd_by_name: READ_WRITE 0xF003 (name → handle)
-//   - syminfo:     READ 0xF009 with the name tail (SymbolInfoRaw: no
-//     handle lookup, no cache — every op hits the wire)
-//   - list/dtypes: READ 0xF00C {count, blobSize} + READ 0xF00B blob
-//   - download:    WRITE 0xF00A with the shared blob (idempotent)
-//   - notify:      READ 0xF009 preflight + ADD 0x06 + DEL 0x07 (the Go
-//     client's name-based registration does the preflight natively)
-//   - read_name:   READ 0xF004 with the name tail (no NUL, like AdsLib)
-//   - write_name:  WRITE 0xF004 with name+NUL+value
+// goOpFactory maps a command to its op closure.
+// The wire sequence mirrors the C++ client exactly.
 func goOpFactory(command string, size int, setup *sweepSetup) opFactory {
 	name := ""
 	if size > 0 {
@@ -535,8 +507,7 @@ func goOpFactory(command string, size int, setup *sweepSetup) opFactory {
 	panic("benchmark: unknown command " + command)
 }
 
-// percentile returns the q-quantile of a sorted slice (nearest-rank,
-// clamped to the last element).
+// percentile returns the q-quantile of sorted data.
 func percentile(sorted []float64, q float64) float64 {
 	if len(sorted) == 0 {
 		return 0

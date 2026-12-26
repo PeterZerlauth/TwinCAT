@@ -4,15 +4,13 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// isControlCmd reports whether cmdId is a router control-plane command
-// handled by the router itself (not forwarded, not dispatched).
+// isControlCmd reports a router control command.
 func isControlCmd(cmdId uint16) bool {
 	return cmdId == ads.CmdRegisterPort
 }
 
-// handleControlFrame answers router control-plane frames on the conn
-// that sent them. Only CmdRegisterPort remains: PortConnect (a raw
-// pre-frame handshake in serveConn) replaced CmdOpenPort/CmdClosePort.
+// handleControlFrame answers router control frames.
+// Only CmdRegisterPort remains.
 func (r *Router) handleControlFrame(conn *amsConn, hdr ads.Header, payload []byte) {
 	var result uint32
 	var respPayload []byte
@@ -29,17 +27,8 @@ func (r *Router) handleControlFrame(conn *amsConn, hdr ads.Header, payload []byt
 		result, respPayload)
 }
 
-// registerPort handles CmdRegisterPort: a server declares its port
-// (e.g. 851). The port must be free and outside the client pool; the
-// request's NetId is informational — local ports always carry the router's
-// NetId.
-//
-// Port 0 registers the conn as a *client* instead (decision 2026-12-22:
-// "Port 0 in a register request means register a client"): the conn keeps
-// the router-allocated pool port serveConn bound for it — and one is
-// allocated if missing (ensureClientPort). The response stays
-// ResultResponse; the assigned port is reported by the PortConnect
-// handshake.
+// registerPort handles CmdRegisterPort.
+// A server declares its port; port 0 registers a client.
 func (r *Router) registerPort(conn *amsConn, hdr ads.Header, payload []byte) (uint32, []byte) {
 	req, err := ads.ParseRegisterPortRequest(payload)
 	if err != nil {
@@ -64,9 +53,8 @@ func (r *Router) registerPort(conn *amsConn, hdr ads.Header, payload []byte) (ui
 	return 0, ads.ResultResponse{Result: 0}.Encode()
 }
 
-// writeResponse sends a response frame back on conn: Target/Source swapped
-// relative to the request, same InvokeId and CmdId, StateFlags=Response.
-// A non-zero errorCode is carried in the header (standard ADS behaviour).
+// writeResponse sends a response frame on conn,
+// swapping Target/Source, echoing InvokeId.
 func (r *Router) writeResponse(conn *amsConn, req ads.Header, src ads.Addr, errorCode uint32, payload []byte) {
 	resp := ads.Header{
 		TargetNetId: req.SourceNetId,

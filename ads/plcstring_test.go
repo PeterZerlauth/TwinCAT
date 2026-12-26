@@ -173,11 +173,10 @@ func TestPlcStringRoundTrips(t *testing.T) {
 			}
 		})
 	}
-	// WSTRING carries full Unicode, including astral code points.
+	// WSTRING carries full Unicode, astral included.
 	for _, s := range []string{"", "a", "hello world", "café", "Ünïcödé", "\U0001F600 grins"} {
 		t.Run("wstring/"+s, func(t *testing.T) {
-			// The buffer must hold the UTF-16 code units of s plus the
-			// NUL word: 2*(units+1) bytes.
+			// Buffer holds UTF-16 units of s plus a NUL word.
 			enc, err := EncodePlcWString(s, 2*(len(utf16.Encode([]rune(s)))+1))
 			if err != nil {
 				t.Fatalf("EncodePlcWString(%q): %v", s, err)

@@ -10,26 +10,20 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// notifTestNetId is the router NetId the test server stamps onto pushes —
-// s.netId, the identity learned from the router at registration.
+// notifTestNetId is the router NetId stamped onto pushes.
 var notifTestNetId = ads.NetId{0xC0, 0xA8, 64, 1}
 
-// notifSrc is the source address of ADD requests in these tests: the push
-// destination the server stamps onto every push frame (the router
-// restores the client's claimed port when it delivers the push).
+// notifSrc is the ADD push destination in these tests.
 var notifSrc = ads.Addr{NetId: ads.NetId{9, 9, 9, 9}, Port: 30005}
 
-// pushFrame is one frame read from the server's push channel.
+// pushFrame is one frame from the push channel.
 type pushFrame struct {
 	hdr     ads.Header
 	payload []byte
 	err     error
 }
 
-// notifConn wires s.connW to a pipe and returns a channel delivering every
-// frame the server writes to it. The reader goroutine keeps draining the
-// pipe, so server writes never block on a slow test. It also stamps the
-// server identity (netId/port) the pushes are verified against.
+// notifConn wires s.connW to a pipe and delivers frames.
 func notifConn(t *testing.T, s *Server) chan pushFrame {
 	t.Helper()
 	s.mu.Lock()
@@ -56,8 +50,7 @@ func notifConn(t *testing.T, s *Server) chan pushFrame {
 	return frames
 }
 
-// addReq builds a CmdAddDevNote request payload from the grounded
-// AdsAddDeviceNotificationRequest fields (AmsHeader.h:92-116).
+// addReq builds a CmdAddDevNote request payload.
 func addReq(igrp, iofs, cbSample, transMode, cycleTime uint32) []byte {
 	return ads.AddDevNoteRequest{
 		IGroup:    igrp,
@@ -68,8 +61,7 @@ func addReq(igrp, iofs, cbSample, transMode, cycleTime uint32) []byte {
 	}.Encode()
 }
 
-// callSrc dispatches one request with an explicit source address — the ADD
-// push target.
+// callSrc sends one request from an explicit source.
 func callSrc(t *testing.T, s *Server, src ads.Addr, cmdId uint16, payload []byte) (ads.Header, []byte) {
 	t.Helper()
 	hdr, resp, err := s.HandleFrame(src, reqHeader(cmdId), payload)
@@ -79,8 +71,7 @@ func callSrc(t *testing.T, s *Server, src ads.Addr, cmdId uint16, payload []byte
 	return hdr, resp
 }
 
-// readPush waits up to d for one frame on the push channel and fails the
-// test on timeout or read error.
+// readPush waits for one frame or fails on timeout.
 func readPush(t *testing.T, frames chan pushFrame, d time.Duration) pushFrame {
 	t.Helper()
 	select {
@@ -95,7 +86,7 @@ func readPush(t *testing.T, frames chan pushFrame, d time.Duration) pushFrame {
 	}
 }
 
-// expectNoPush waits d and fails the test if any frame arrives.
+// expectNoPush fails if any frame arrives in time.
 func expectNoPush(t *testing.T, frames chan pushFrame, d time.Duration) {
 	t.Helper()
 	select {
@@ -105,8 +96,7 @@ func expectNoPush(t *testing.T, frames chan pushFrame, d time.Duration) {
 	}
 }
 
-// drainPush drops every frame that has already arrived (used after a DEL,
-// where one in-flight push may still land).
+// drainPush drops frames that already arrived.
 func drainPush(frames chan pushFrame) {
 	for {
 		select {
@@ -117,9 +107,7 @@ func drainPush(frames chan pushFrame) {
 	}
 }
 
-// assertPushSample checks one push frame: cmdId 0x08, the server identity
-// and the ADD source port in the header, a parseable stamp stream, and
-// exactly one sample carrying the expected handle and value.
+// assertPushSample checks a push frame's sample.
 func assertPushSample(t *testing.T, pf pushFrame, wantHandle uint32, wantValue []byte) {
 	t.Helper()
 	if pf.hdr.CmdId != ads.CmdDevNote {
@@ -163,9 +151,7 @@ func assertPushSample(t *testing.T, pf pushFrame, wantHandle uint32, wantValue [
 	}
 }
 
-// TestAddDevNoteNoConn verifies the in-process router path: without a
-// Serve-registered conn there is nowhere to push, so ADD fails with
-// ErrNotifyClientUnknown instead of registering a dead notification.
+// TestAddDevNoteNoConn checks ADD without a conn.
 func TestAddDevNoteNoConn(t *testing.T) {
 	s := testServer(t)
 	_, payload := call(t, s, ads.CmdAddDevNote,
@@ -176,10 +162,7 @@ func TestAddDevNoteNoConn(t *testing.T) {
 	}
 }
 
-// TestAddDevNoteValidation checks every rejected ADD shape answers the
-// 4-byte {Result} payload, and that a valid ADD answers the 8-byte
-// {Result=0, hNotify≠0} shape the client's ReceiveFrame bound requires
-// (AmsConnection.cpp:317-332, AdsLib.cpp:262-268).
+// TestAddDevNoteValidation checks ADD response shapes.
 func TestAddDevNoteValidation(t *testing.T) {
 	s := testServer(t)
 	frames := notifConn(t, s)
@@ -225,8 +208,7 @@ func TestAddDevNoteValidation(t *testing.T) {
 		t.Fatal("hNotify = 0, want non-zero")
 	}
 
-	// A second ADD gets a distinct non-zero handle; an oversized cbSample
-	// (client may declare more than the symbol needs) is accepted.
+	// Second ADD: distinct handle; oversized cbSample OK.
 	_, payload = callSrc(t, s, notifSrc, ads.CmdAddDevNote,
 		addReq(ads.IGrpSymValByHnd, 2, 8, ads.TransServerOnCha, 0))
 	h2 := u32At(payload, 4)
@@ -235,8 +217,7 @@ func TestAddDevNoteValidation(t *testing.T) {
 	}
 }
 
-// TestDelDevNote checks the DEL shapes: 4-byte {Result}, unknown handles
-// are ErrNotifyHandleInvalid, and a handle works exactly once.
+// TestDelDevNote checks the DEL shapes.
 func TestDelDevNote(t *testing.T) {
 	s := testServer(t)
 	frames := notifConn(t, s)
@@ -268,28 +249,22 @@ func TestDelDevNote(t *testing.T) {
 	expectNoPush(t, frames, 50*time.Millisecond)
 }
 
-// TestDevNoteOnChaPush verifies the ONCHA contract: a write to a watched
-// symbol pushes the new value with CmdDevNote; a write that does not
-// change the value, or a write to another symbol, pushes nothing. The
-// READ_WRITE (0x09) path triggers the notification as well.
+// TestDevNoteOnChaPush verifies the ONCHA contract.
 func TestDevNoteOnChaPush(t *testing.T) {
 	s := testServer(t)
 	frames := notifConn(t, s)
 
-	// ADD an ONCHA watch on MAIN.nCounter (handle 1, DINT, 4 bytes).
+	// ADD an ONCHA watch on MAIN.nCounter.
 	_, payload := callSrc(t, s, notifSrc, ads.CmdAddDevNote,
 		addReq(ads.IGrpSymValByHnd, 1, 4, ads.TransServerOnCha, 0))
 	h := u32At(payload, 4)
 
-	// Write 43 → one push carrying 43. (readPayload doubles as the WRITE
-	// request builder: 12-byte AoERequestHeader plus data, as in
-	// TestHandleFrameWrite.)
+	// Write 43: one push carrying 43.
 	newVal := []byte{43, 0, 0, 0}
 	call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 1, 4, newVal...))
 	assertPushSample(t, readPush(t, frames, time.Second), h, newVal)
 
-	// Same value again → no push (the ONCHA baseline is the last pushed
-	// value).
+	// Same value again: no push.
 	call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 1, 4, newVal...))
 	expectNoPush(t, frames, 100*time.Millisecond)
 
@@ -303,8 +278,7 @@ func TestDevNoteOnChaPush(t *testing.T) {
 	assertPushSample(t, readPush(t, frames, time.Second), h, rwVal)
 }
 
-// TestDevNoteCyclePush verifies the SERVERCYCLE contract: the symbol's
-// current value is pushed on every tick, and DEL halts the ticker.
+// TestDevNoteCyclePush verifies SERVERCYCLE.
 func TestDevNoteCyclePush(t *testing.T) {
 	s := testServer(t)
 	frames := notifConn(t, s)
@@ -321,13 +295,11 @@ func TestDevNoteCyclePush(t *testing.T) {
 		assertPushSample(t, readPush(t, frames, 2*time.Second), h, []byte{42, 0, 0, 0})
 	}
 
-	// The value changed between ticks: the next push carries the new one.
+	// Value changed: next push carries the new one.
 	call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 1, 4, 99, 0, 0, 0))
 	assertPushSample(t, readPush(t, frames, 2*time.Second), h, []byte{99, 0, 0, 0})
 
-	// DEL halts the ticker: after draining any in-flight push (one tick's
-	// work may still be in flight when the DEL lands), nothing more
-	// arrives.
+	// DEL halts the ticker.
 	_, payload = call(t, s, ads.CmdDelDevNote, ads.DelDevNoteRequest{Handle: h}.Encode())
 	if len(payload) != 4 || u32At(payload, 0) != 0 {
 		t.Fatalf("DEL: payload = %x, want 4 zero bytes", payload)
@@ -337,10 +309,7 @@ func TestDevNoteCyclePush(t *testing.T) {
 	expectNoPush(t, frames, 3*cycle)
 }
 
-// TestServeTeardownStopsNotifications verifies Serve registers the push
-// channel, serves an ADD over the conn, and tears the whole notification
-// registry down when the conn dies: connW detaches, the registry empties,
-// and Serve returns the read error.
+// TestServeTeardownStopsNotifications checks teardown.
 func TestServeTeardownStopsNotifications(t *testing.T) {
 	s := testServer(t)
 	srvConn, cliConn := net.Pipe()
@@ -348,8 +317,8 @@ func TestServeTeardownStopsNotifications(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(srvConn) }()
 
-	// ADD via the conn: Serve answers it on the same conn. EncodeFrame
-	// does not rewrite Length, so the hand-built header carries it.
+	// ADD via the conn: Serve answers on the same conn.
+	// EncodeFrame does not rewrite Length.
 	addPay := addReq(ads.IGrpSymValByHnd, 1, 4, ads.TransServerOnCha, 0)
 	req := ads.Header{
 		TargetNetId: ads.NetId{1, 1},
@@ -386,7 +355,7 @@ func TestServeTeardownStopsNotifications(t *testing.T) {
 		t.Errorf("registry = %d notifications, want 1", n)
 	}
 
-	// The conn dies: Serve returns io.EOF and tears everything down.
+	// The conn dies: Serve returns io.EOF.
 	cliConn.Close()
 	if err := <-done; err != io.EOF {
 		t.Errorf("Serve err = %v, want io.EOF", err)

@@ -7,15 +7,11 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
-// TestLocalhostAliasDispatch verifies the router's localhost NetId alias:
-// a client connected to this router may address a server on the same host
-// as ads.NetIdLocalhost (127.0.0.1.1.1) whatever the router's configured
-// NetId is — no route needed. This reproduces the observable Beckhoff
-// behaviour (Beckhoff tooling, e.g. tcadstool, addresses the local system
-// as 127.0.0.1.1.1) and the documented intent of ads.NetIdLocalhost.
+// TestLocalhostAliasDispatch: alias dispatch.
+// Works with no route, whatever the NetId.
 func TestLocalhostAliasDispatch(t *testing.T) {
-	// A router with a real (non-localhost) NetId: the alias must still
-	// dispatch locally for the client's localhost-addressed request.
+	// Router has a non-localhost NetId; the alias
+	// still dispatches locally.
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
 	startGoServer(t, r)
 
@@ -25,9 +21,7 @@ func TestLocalhostAliasDispatch(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = c.Close() })
 
-	// Address the server through the localhost alias, not the router's
-	// NetId — the router must resolve the alias to its own identity for
-	// this local (non-route) connection.
+	// Connect via the localhost alias, not the NetId.
 	if err := c.Connect(ads.NetIdLocalhost.String(), serverPort); err != nil {
 		t.Fatalf("Connect(localhost alias): %v", err)
 	}

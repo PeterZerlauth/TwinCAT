@@ -1,7 +1,5 @@
-// Package ads implements the AMS/ADS wire protocol shared by the client,
-// router and server: NetIds, addresses, command ids, error codes, frame
-// encode/decode and symbol blob parsing. All integers are little-endian on
-// the wire.
+// Package ads implements the AMS/ADS wire protocol.
+// Shared by client, router and server.
 package ads
 
 import (
@@ -11,29 +9,18 @@ import (
 	"strings"
 )
 
-// NetId is an AMS NetId: 6 bytes, formatted as "b0.b1.b2.b3.b4.b5".
+// NetId is an AMS NetId: 6 bytes, dot-separated.
 type NetId [6]byte
 
-// NetIdLocalhost is the AMS NetId of the local machine, 127.0.0.1.1.1 — the
-// Go counterpart of the C++ AdsLib AMSNETID_LOCALHOST. It is the id a local
-// router/server registers under and the one a client addresses for a server on
-// the same host; it is also exactly what NetIdFromIPv4 produces for the IPv4
-// loopback address 127.0.0.1. The router treats it as a local alias: a
-// request from a local (non-route) conn addressed to it dispatches locally
-// whatever the router's own NetId is, and the alias never applies to frames
-// arriving from remote routers (router.resolveTarget). Treat it as a
-// constant: do not modify it.
+// NetIdLocalhost is the local machine's AMS NetId.
+// A router local-dispatch alias; do not modify it.
 var NetIdLocalhost = NetId{127, 0, 0, 1, 1, 1}
 
-// ErrInvalidNetId is returned by ParseNetId for malformed input.
+// ErrInvalidNetId: ParseNetId rejects malformed ids.
 var ErrInvalidNetId = errors.New("ads: invalid net id")
 
-// ParseNetId parses a dotted NetId such as "192.168.0.2.1.1".
-//
-// It is strict: exactly 6 non-empty decimal segments, each in 0..255, no
-// sign, no whitespace. Any deviation returns ErrInvalidNetId. (The C++
-// reference silently resets malformed ids to all-zero; we control both ends,
-// so we surface the mistake instead.)
+// ParseNetId parses a dotted NetId like "1.2.3.4.5.6".
+// Strict: 6 segments, each 0..255; else error.
 func ParseNetId(s string) (NetId, error) {
 	var n NetId
 	parts := strings.Split(s, ".")
@@ -58,8 +45,7 @@ func (n NetId) String() string {
 		n[0], n[1], n[2], n[3], n[4], n[5])
 }
 
-// NetIdFromIPv4 builds a NetId from an IPv4 address in network order,
-// following the TwinCAT convention b4=1, b5=1.
+// NetIdFromIPv4 builds a NetId from an IPv4 address.
 func NetIdFromIPv4(u32 uint32) NetId {
 	var n NetId
 	n[0] = byte(u32 >> 24)
@@ -71,14 +57,13 @@ func NetIdFromIPv4(u32 uint32) NetId {
 	return n
 }
 
-// IsZero reports whether the NetId is the all-zero (unset) id.
+// IsZero reports whether the NetId is all zero.
 func (n NetId) IsZero() bool {
 	return n == NetId{}
 }
 
-// MakeAbsolute returns a copy of n with the system NetId's first 4 bytes
-// substituted in, but only when n looks relative: b0..b3 all zero while
-// b4 and b5 are both non-zero (mirrors the C++ makeAbsolute).
+// MakeAbsolute returns n with system bytes 0..3 when
+// n is relative: b0..b3 zero and b4,b5 non-zero.
 func (n NetId) MakeAbsolute(system NetId) NetId {
 	if n[0] != 0 || n[1] != 0 || n[2] != 0 || n[3] != 0 {
 		return n

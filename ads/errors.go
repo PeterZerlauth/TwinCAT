@@ -5,9 +5,8 @@ import (
 	"fmt"
 )
 
-// Error is an ADS protocol error: it wraps the ADS return code carried in
-// AoEHeader.errorCode (or returned by the C API) plus the operation that
-// failed, for context.
+// Error is an ADS protocol error with a return code.
+// Op names the failed operation for context.
 type Error struct {
 	Code uint32 // ADS return code
 	Op   string // which operation failed, e.g. "read"
@@ -22,8 +21,7 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("ads: %s (0x%04X)", name, e.Code)
 }
 
-// Is matches by ADS code, so errors.Is(err, ErrSymbolNotFound) works for any
-// *Error carrying that code regardless of its Op.
+// Is matches by ADS code, so errors.Is works by code.
 func (e *Error) Is(target error) bool {
 	var t *Error
 	if !errors.As(target, &t) {
@@ -32,8 +30,8 @@ func (e *Error) Is(target error) bool {
 	return e.Code == t.Code
 }
 
-// Check converts an ADS return code into an error: nil for 0 (no error),
-// otherwise an *Error describing the code.
+// Check converts an ADS return code into an error.
+// Nil for 0, otherwise an *Error for the code.
 func Check(code uint32, op string) error {
 	if code == 0 {
 		return nil
@@ -41,15 +39,8 @@ func Check(code uint32, op string) error {
 	return &Error{Code: code, Op: op}
 }
 
-// Global codes (AdsDef.h: GLOBALERR_*). The full table mirrors the
-// Beckhoff "ADS Return Codes" page (infosys.beckhoff.com, TF6250
-// documentation); Go names follow the package's Err* convention, except
-// NoError — the success code 0x0000, which hooks may return in place of
-// nil (Check still maps 0 to nil; there is no Err-prefixed alias).
-//
-// Errors in this group are ADS global error codes that apply across all
-// index groups and operations. Hook code can return any of these in place
-// of nil to signal a generic failure.
+// Global codes (AdsDef.h: GLOBALERR_*): apply across
+// all index groups and operations.
 var (
 	NoError                 = &Error{Code: 0x0000} // success (ERR_NOERROR)
 	ErrInternal             = &Error{Code: 0x0001} // internal/undefined error
@@ -84,9 +75,8 @@ var (
 	ErrAccessDeniedGlobal   = &Error{Code: 0x001E} // secure ADS access denied
 )
 
-// Router codes (AdsDef.h: ROUTERERR_*).
-// These errors pertain to the ADS router's internal operation — mailboxes,
-// memory management, debug channels, and port lifecycle.
+// Router codes (AdsDef.h: ROUTERERR_*): the router's
+// internal operation: mailboxes, memory, ports.
 var (
 	ErrNoLockedMemory       = &Error{Code: 0x0500} // locked memory cannot be allocated
 	ErrResizeMemory         = &Error{Code: 0x0501} // router memory size change failed
@@ -104,9 +94,8 @@ var (
 	ErrPortToRemove         = &Error{Code: 0x050D} // port removed
 )
 
-// Device codes (AdsDef.h: ADSERR_DEVICE_*).
-// These errors originate from the TwinCAT device/server layer and cover
-// device state, symbol access, licensing, and transaction modes.
+// Device codes (AdsDef.h: ADSERR_DEVICE_*): device
+// state, symbols, licensing and transaction modes.
 var (
 	ErrDeviceError           = &Error{Code: 0x0700} // generic device error
 	ErrServiceNotSupported   = &Error{Code: 0x0701} // requested service not implemented
@@ -169,8 +158,7 @@ var (
 )
 
 // Client codes (AdsDef.h: ADSERR_CLIENT_*).
-// These errors are specific to client-side operations — parameter validation,
-// hash table management, synchronization, and invoke identity.
+// Client-side: parameters, hashing, sync, ids.
 var (
 	ErrClientError        = &Error{Code: 0x0740} // general client error
 	ErrClientInvalidParam = &Error{Code: 0x0741} // invalid parameter passed to client API
@@ -191,9 +179,8 @@ var (
 	ErrRequestCancelled   = &Error{Code: 0x0756} // request was explicitly cancelled
 )
 
-// Real-time codes (AdsDef.h: RTERR_*). TwinCAT-internal: a Go server
-// never produces these, but the catalog stays complete so hook code can
-// report any documented ADS return code and Error() can name them.
+// Real-time codes (AdsDef.h: RTERR_*).
+// TwinCAT-internal; kept so hooks can report them.
 var (
 	ErrRtInternal           = &Error{Code: 0x1000} // internal error in the real-time system
 	ErrRtBadTimerPeriods    = &Error{Code: 0x1001} // timer value not valid
@@ -213,9 +200,8 @@ var (
 	ErrRtVmxEnableFails     = &Error{Code: 0x101A} // Intel VT-x activation failed
 )
 
-// codeName returns the short name of an ADS return code, used for error
-// messages. Values mirror AdsDef.h and the Beckhoff "ADS Return Codes"
-// table; unknown codes format as "unknown error 0x...".
+// codeName returns the short name of an ADS code.
+// Unknown codes format as "unknown error 0x...".
 func codeName(code uint32) string {
 	switch code {
 	case 0x0000:
@@ -500,16 +486,13 @@ func codeName(code uint32) string {
 	}
 }
 
-// Connection-state sentinels. These are plain errors.Is targets, not AMS
-// return codes: a component reports them when its connection is gone or no
-// target device is bound yet.
+// Connection-state sentinels: plain errors.Is targets,
+// not AMS return codes.
 var (
-	// ErrClosed is returned by every operation once Close has been called.
+	// ErrClosed: every operation errors once Close ran.
 	ErrClosed = errors.New("ads: closed")
 
-	// ErrNotConnected is returned by every device operation (read, write,
-	// state, notifications, …) until a target device has been bound.
-	// Router-local operations (open/close port, local address) work
-	// without a bound target.
+	// ErrNotConnected: device operations fail until a
+	// target is bound; router-local ops still work.
 	ErrNotConnected = errors.New("ads: not connected")
 )

@@ -266,7 +266,7 @@ func TestWriteRaw(t *testing.T) {
 	}
 }
 
-// TestWriteTyped: Write(name, value); size-1 symbols only.
+// TestWriteTyped: Write; size-1 symbols only.
 func TestWriteTyped(t *testing.T) {
 	writeGuard(t)
 	c := connect(t)

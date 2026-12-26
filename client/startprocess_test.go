@@ -8,8 +8,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// parseWriteReq splits a CmdWrite request payload into its header fields
-// and write data (the 12-byte AoERequestHeader plus the tail).
+// parseWriteReq splits a CmdWrite request payload.
 func parseWriteReq(t *testing.T, payload []byte) (group, offset, size uint32, data []byte) {
 	t.Helper()
 	if len(payload) < 12 {
@@ -24,10 +23,8 @@ func parseWriteReq(t *testing.T, payload []byte) (group, offset, size uint32, da
 	return group, offset, size, payload[12:]
 }
 
-// TestStartProcessWire pins the STARTPROCESS request shape: CmdWrite on
-// group 500, the ads.StartProcessRequest image as write data, and the
-// hidden option in IOffset bit 16 (adstool's --hidden packing). Server
-// errors surface as *ads.Error.
+// TestStartProcessWire pins the STARTPROCESS shape.
+// Hidden flag rides in IOffset bit 16.
 func TestStartProcessWire(t *testing.T) {
 	var reqs int
 	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
@@ -73,9 +70,7 @@ func TestStartProcessWire(t *testing.T) {
 	}
 }
 
-// TestSetNumProcWire pins the SETNUMPROC request shape: CmdWrite on group
-// 1200, offset 0, the count as 4-byte little-endian write data — the exact
-// request RTimeAccess::SetSharedCores sends (RTimeAccess.cpp:87).
+// TestSetNumProcWire pins the SETNUMPROC shape.
 func TestSetNumProcWire(t *testing.T) {
 	var reqs int
 	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {

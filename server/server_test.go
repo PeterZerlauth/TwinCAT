@@ -31,15 +31,13 @@ func TestServerSetState(t *testing.T) {
 		t.Errorf("state = %+v", st)
 	}
 
-	// Any state < 20 is accepted (roadmap S1 decision: no transition
-	// validation).
+	// Any state < 20 is accepted.
 	for _, v := range []uint16{0, 1, 5, 6, 15, 16, 19} {
 		if err := s.SetState(v, v); err != nil {
 			t.Errorf("SetState(%d): %v", v, err)
 		}
 	}
-	// Values >= 20 would make the C++ client throw std::out_of_range, so
-	// they are rejected before they can be stored.
+	// Values >= 20 are rejected.
 	for _, v := range []uint16{20, 255, 65535} {
 		if err := s.SetState(v, 0); !errors.Is(err, ads.ErrDeviceInvalidParam) {
 			t.Errorf("SetState(adsState=%d): %v, want invalid param", v, err)
@@ -60,8 +58,7 @@ func TestServerMarkRegistered(t *testing.T) {
 	if st := s.State(); st.AdsState != ads.StateRun {
 		t.Errorf("state after registration = %+v, want RUN", st)
 	}
-	// A non-CONFIG state is left alone (e.g. a client that already moved
-	// the server somewhere else is not yanked back to RUN).
+	// A non-CONFIG state is left alone.
 	s2 := NewServer("TESTSERVER", 851)
 	if err := s2.SetState(ads.StateStop, 0); err != nil {
 		t.Fatal(err)
@@ -89,14 +86,14 @@ func TestServerAddSymbolAndSymbols(t *testing.T) {
 	if err := s.AddSymbol("MAIN.byWord", ads.DTWord, []byte{0x02, 0x01}); err != nil {
 		t.Fatal(err)
 	}
-	// AddSymbol's errors pass through unchanged (duplicate name here).
+	// AddSymbol's errors pass through unchanged.
 	if err := s.AddSymbol("MAIN.byByte", ads.DTByte, []byte{1}); err == nil {
 		t.Fatal("duplicate AddSymbol should fail")
 	}
 	if err := s.AddReadOnlySymbol("MAIN.roWord", ads.DTWord, []byte{0x02, 0x01}); err != nil {
 		t.Fatal(err)
 	}
-	// AddReadOnlySymbol's errors pass through too (duplicate name here).
+	// AddReadOnlySymbol's errors pass through too.
 	if err := s.AddReadOnlySymbol("MAIN.roWord", ads.DTWord, []byte{0}); err == nil {
 		t.Fatal("duplicate AddReadOnlySymbol should fail")
 	}
@@ -120,8 +117,7 @@ func TestServerAddSymbolAndSymbols(t *testing.T) {
 		t.Fatalf("MAIN.roWord = %+v, want read-only WORD", ro)
 	}
 
-	// Snapshot semantics: deleting from the returned map must not touch
-	// the table.
+	// Deleting from the map must not touch the table.
 	delete(syms, "MAIN.byByte")
 	if _, err := s.Table().Get("MAIN.byByte"); err != nil {
 		t.Fatalf("table lost symbol after map mutation: %v", err)

@@ -15,12 +15,11 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// dialTimeout bounds a single attempt to connect to a remote router.
+// dialTimeout bounds a single remote dial attempt.
 const dialTimeout = 10 * time.Second
 
-// route is one entry of the route table: the path to a remote router.
-// The connection is dialed lazily (first use) and re-dialed if it drops;
-// refs mirrors the C++ mapping refcount semantics.
+// route is one route-table entry: the path to a
+// remote router. The conn is dialed lazily.
 type route struct {
 	netId   ads.NetId  // remote NetId
 	gateway string     // host or host:port of the remote router
@@ -36,19 +35,14 @@ type route struct {
 	owner *Router
 }
 
-// AddRoute registers (or reuses) a route to the remote NetId via gateway
-// ("host" or "host:port"; default port 48898). An existing route's refcount
-// is incremented. The dial is attempted but a failure is not fatal: the
-// route stays registered and the dispatcher re-dials on first use.
+// AddRoute registers a route to the remote NetId via
+// a gateway; dial failures are not fatal.
 func (r *Router) AddRoute(netId ads.NetId, gateway string) error {
 	return r.AddRouteWithTLS(netId, gateway, nil)
 }
 
-// AddRouteWithTLS registers (or reuses) a route to the remote NetId via gateway
-// with optional TLS configuration. If tlsConfig is nil, the route uses plain TCP.
-// If tlsConfig is non-nil, the route uses TLS (Secure ADS). The dial is attempted
-// but a failure is not fatal: the route stays registered and the dispatcher
-// re-dials on first use.
+// AddRouteWithTLS registers a route with optional
+// TLS; dial failures are not fatal.
 func (r *Router) AddRouteWithTLS(netId ads.NetId, gateway string, tlsConfig *TlsConfig) error {
 	gw := normalizeGateway(gateway)
 	r.mu.Lock()
@@ -63,9 +57,8 @@ func (r *Router) AddRouteWithTLS(netId ads.NetId, gateway string, tlsConfig *Tls
 		r.routes[netId] = rt
 		rt.refs = 1
 	} else {
-		// Match C++ AmsRouter::AddRoute (AmsRouter.cpp): re-adding a route
-		// that already points at a different gateway is an error — the old
-		// route has to be deleted first — not a silent re-point.
+		// Re-pointing an existing route is an error; the
+		// old route must be deleted first.
 		if rt.gateway != gw {
 			r.mu.Unlock()
 			return fmt.Errorf("route to %v already exists via %s (delete the old route first)", netId, rt.gateway)
@@ -83,8 +76,8 @@ func (r *Router) AddRouteWithTLS(netId ads.NetId, gateway string, tlsConfig *Tls
 	return err
 }
 
-// DelRoute decrements the route's refcount; the last user closes the
-// connection and removes the route.
+// DelRoute decrements the route's refcount; the
+// last user closes and removes the route.
 func (r *Router) DelRoute(netId ads.NetId) error {
 	r.mu.Lock()
 	rt, ok := r.routes[netId]
@@ -115,9 +108,8 @@ func (r *Router) routeFor(netId ads.NetId) (*route, error) {
 	return rt, nil
 }
 
-// ensureConn returns the route's live connection, dialing if necessary.
-// Concurrent callers wait for an in-flight dial (C++ m_ConnectionAttempt
-// guard) instead of dialing twice.
+// ensureConn returns the route's live conn,
+// dialing if needed; concurrent callers wait.
 func (rt *route) ensureConn() (*amsConn, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		rt.mu.Lock()
@@ -149,9 +141,8 @@ func (rt *route) ensureConn() (*amsConn, error) {
 		close(rt.dialCh)
 		if err == nil {
 			if rt.closed {
-				// DelRoute ran while this dial was in flight: drop the
-				// orphaned conn instead of storing it, so its readLoop
-				// can never outlive the route (conn leak fix).
+				// DelRoute ran during the dial: drop the
+				// orphaned conn so it can't outlive the route.
 				rt.mu.Unlock()
 				conn.Close()
 				return nil, ads.ErrMissingRoute
@@ -168,7 +159,8 @@ func (rt *route) ensureConn() (*amsConn, error) {
 	return nil, ads.ErrMissingRoute
 }
 
-// dial opens the TCP connection to the remote router (plain or TLS).
+// dial opens the connection to the remote router
+// (plain or TLS).
 func (rt *route) dial() (*amsConn, error) {
 	if rt.tls != nil {
 		return rt.dialTLS()
@@ -181,8 +173,8 @@ func (rt *route) dial() (*amsConn, error) {
 	return &amsConn{Conn: c, isRoute: true}, nil
 }
 
-// dialTLS opens a TLS connection to the remote router and performs the
-// TlsConnectInfo exchange (Secure ADS S1).
+// dialTLS dials the remote router over TLS and runs
+// the TlsConnectInfo exchange.
 func (rt *route) dialTLS() (*amsConn, error) {
 	tlsCfg, err := rt.tls.TLSPolicy()
 	if err != nil {
@@ -195,7 +187,8 @@ func (rt *route) dialTLS() (*amsConn, error) {
 		return nil, fmt.Errorf("tls dial: %w", err)
 	}
 
-	// For SelfSigned mode, verify fingerprint post-handshake.
+	// For SelfSigned, verify the fingerprint
+	// after the handshake.
 	if rt.tls.Mode == "SelfSigned" {
 		if len(tlsConn.ConnectionState().PeerCertificates) == 0 {
 			tlsConn.Close()
@@ -219,7 +212,8 @@ func (rt *route) dialTLS() (*amsConn, error) {
 		}
 	}
 
-	// Perform the TlsConnectInfo handshake (client half, SECURE_ADS_SPEC.md §3).
+	// Perform the TlsConnectInfo handshake
+	// (client half).
 	if err := exchangeTlsConnectInfo(tlsConn, rt.owner.netId, rt.tls); err != nil {
 		tlsConn.Close()
 		return nil, err
@@ -228,16 +222,8 @@ func (rt *route) dialTLS() (*amsConn, error) {
 	return &amsConn{Conn: tlsConn, isRoute: true, isTLS: true}, nil
 }
 
-// exchangeTlsConnectInfo sends the client TlsConnectInfo request over the
-// TLS connection and reads/validates the server response (SECURE_ADS_SPEC.md §3).
-//
-// Request construction: version=1 (set by Encode), netId=local router NetId,
-// hostname=configured or the OS hostname. SELF_SIGNED mode sets FLAG_SELF_SIGNED;
-// credentials additionally set FLAG_ADD_REMOTE|FLAG_IP_ADDR|FLAG_IGNORE_CN|
-// FLAG_FORCE_PWD_CHECK and append username/password.
-//
-// Response validation: FLAG_RESPONSE and FLAG_AMS_ALLOWED must be set and the
-// error code must be 0; trailing bytes are discarded by the decoder.
+// exchangeTlsConnectInfo sends the client request and
+// validates the server response.
 func exchangeTlsConnectInfo(conn net.Conn, localNetId ads.NetId, cfg *TlsConfig) error {
 	req := ads.TlsConnectInfo{
 		NetId:    localNetId,
@@ -293,8 +279,8 @@ func exchangeTlsConnectInfo(conn net.Conn, localNetId ads.NetId, cfg *TlsConfig)
 	return nil
 }
 
-// close terminates the route's connection, if any, and marks the route
-// closed so a concurrent or later ensureConn can never store a new one.
+// close closes the route's connection and marks
+// it closed so no new conn is stored.
 func (rt *route) close() {
 	rt.mu.Lock()
 	rt.closed = true
@@ -306,16 +292,8 @@ func (rt *route) close() {
 	}
 }
 
-// readLoop is the server-side twin of AmsConnection's receiver: it reads
-// frames from the remote router and feeds them through the same unified
-// handling as inbound conns (responses go back to the local client conns
-// via the pending table; requests addressed to local ports are dispatched).
-// When the connection drops the route is marked disconnected so the next
-// dispatch re-dials.
-//
-// A TLS route conn (Secure ADS) carries headerless AoE frames — the peer's
-// writeFrame already picks EncodeFrameSecure for isTLS conns — so the loop
-// must decode with readFramesSecure, not the plain-framing readFrames.
+// readLoop reads frames from the remote router and
+// feeds them into the unified frame handling.
 func (rt *route) readLoop() {
 	rt.mu.Lock()
 	c := rt.conn
@@ -337,11 +315,8 @@ func (rt *route) readLoop() {
 	c.Close()
 }
 
-// normalizeGateway appends the default AMS router port when the address
-// carries none ("host" → "host:48898"). Bare IPv6 literals are handled
-// correctly ("fe80::1" → "[fe80::1]:48898", bracketed forms stripped first
-// to avoid double brackets); a naive strings.Contains(":") check would
-// misclassify them as already carrying a port.
+// normalizeGateway appends the default router port
+// when the address carries none.
 func normalizeGateway(addr string) string {
 	if _, _, err := net.SplitHostPort(addr); err == nil {
 		return addr // already host:port or [v6]:port

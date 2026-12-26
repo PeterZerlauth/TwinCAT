@@ -8,8 +8,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// fileServer returns a server with the file service rooted at a fresh
-// temp directory.
+// fileServer returns a server with a temp file root.
 func fileServer(t *testing.T) (*Server, string) {
 	t.Helper()
 	s := testServer(t)
@@ -17,12 +16,8 @@ func fileServer(t *testing.T) (*Server, string) {
 	if err := s.SetFileRoot(root); err != nil {
 		t.Fatalf("SetFileRoot: %v", err)
 	}
-	// Close any file handles still open when the test ends, BEFORE
-	// t.TempDir removes the root. Windows locks open files, so a handle a
-	// test leaves open (e.g. a second FOPEN it never FCLOSEs) would make
-	// the temp-dir cleanup fail with "being used by another process". This
-	// cleanup is registered after t.TempDir's, and cleanups run LIFO, so it
-	// runs first and releases the handles in time.
+	// Close file handles before t.TempDir cleanup; Windows
+	// locks open files.
 	t.Cleanup(func() {
 		if s.files == nil {
 			return
@@ -37,7 +32,7 @@ func fileServer(t *testing.T) (*Server, string) {
 	return s, root
 }
 
-// fileResp splits a READ_WRITE response into result and data.
+// fileResp splits a READ_WRITE response in two.
 func fileResp(t *testing.T, payload []byte) (uint32, []byte) {
 	t.Helper()
 	if len(payload) < 8 {
@@ -46,7 +41,7 @@ func fileResp(t *testing.T, payload []byte) (uint32, []byte) {
 	return u32At(payload, 0), payload[8:]
 }
 
-// openTestFile runs FOPEN and returns the handle, failing on error.
+// openTestFile runs FOPEN and returns the handle.
 func openTestFile(t *testing.T, s *Server, path string, flags ads.FOpenFlags) uint32 {
 	t.Helper()
 	_, payload := call(t, s, ads.CmdReadWrite,
@@ -61,7 +56,7 @@ func openTestFile(t *testing.T, s *Server, path string, flags ads.FOpenFlags) ui
 	return u32At(data, 0)
 }
 
-// writeFileF opens path for write (truncate), writes data and closes.
+// writeFileF opens, writes, and closes a file.
 func writeFileF(t *testing.T, s *Server, path, data string) {
 	t.Helper()
 	h := openTestFile(t, s, path, ads.FOpenWrite|ads.FOpenPlus|ads.FOpenEnsureDir)
@@ -96,10 +91,7 @@ func TestFileServiceDisabled(t *testing.T) {
 	}
 }
 
-// TestFileOpenReadClose drives the AdsFile read path: FOPEN read mode
-// yields a handle, FREAD returns the content, a second FREAD hits EOF as
-// success with zero bytes (the AdsFile::Read loop's stop condition), and
-// FCLOSE retires the handle.
+// TestFileOpenReadClose drives the file read path.
 func TestFileOpenReadClose(t *testing.T) {
 	s, root := fileServer(t)
 	if err := os.WriteFile(filepath.Join(root, "greeting.txt"), []byte("hello world"), 0o644); err != nil {
@@ -119,7 +111,7 @@ func TestFileOpenReadClose(t *testing.T) {
 		t.Errorf("FREAD at EOF = (0x%X, %d bytes), want (0, 0)", result, len(data))
 	}
 
-	// A read clamped by ReadSize returns at most that many bytes.
+	// Reads clamp to the requested size.
 	h2 := openTestFile(t, s, "/greeting.txt", ads.FOpenRead)
 	_, payload = call(t, s, ads.CmdReadWrite, rwPayload(ads.IGrpSysServFRead, h2, 5))
 	if result, data := fileResp(t, payload); result != 0 || string(data) != "hello" {
@@ -132,7 +124,7 @@ func TestFileOpenReadClose(t *testing.T) {
 	}() {
 		t.Fatal("FCLOSE failed")
 	}
-	// The handle is gone: close and read both report ErrDeviceNotFound.
+	// The handle is gone: close and read fail.
 	_, payload = call(t, s, ads.CmdReadWrite, rwPayload(ads.IGrpSysServFClose, h, 0))
 	if got := u32At(payload, 0); got != ads.ErrDeviceNotFound.Code {
 		t.Errorf("FCLOSE after close = 0x%X, want ErrDeviceNotFound", got)
@@ -144,9 +136,7 @@ func TestFileOpenReadClose(t *testing.T) {
 	_ = h2
 }
 
-// TestFileWriteTruncateAppend checks write-mode FOPEN semantics: WRITE
-// truncates, APPEND appends, and ENSURE_DIR creates missing parent
-// directories — the flag combinations adstool file write sends.
+// TestFileWriteTruncateAppend checks write flags.
 func TestFileWriteTruncateAppend(t *testing.T) {
 	s, root := fileServer(t)
 
@@ -188,10 +178,7 @@ func TestFileWriteTruncateAppend(t *testing.T) {
 	}
 }
 
-// TestFileOpenErrors covers the FOPEN failure paths: a missing file in
-// read mode is ErrDeviceNotFound (the 1804 adstool shows after a delete),
-// a directory needs ENABLE_DIR, an empty path is rejected, and paths that
-// escape the root never leave the jail.
+// TestFileOpenErrors covers the FOPEN failure paths.
 func TestFileOpenErrors(t *testing.T) {
 	s, root := fileServer(t)
 	if err := os.Mkdir(filepath.Join(root, "adir"), 0o755); err != nil {
@@ -205,7 +192,7 @@ func TestFileOpenErrors(t *testing.T) {
 		t.Errorf("FOPEN missing = 0x%X, want ErrDeviceNotFound", got)
 	}
 
-	// Directory without ENABLE_DIR: rejected; with it: a handle.
+	// A dir needs ENABLE_DIR; without it: rejected.
 	_, payload = call(t, s, ads.CmdReadWrite,
 		rwPayload(ads.IGrpSysServFOpen, uint32(ads.FOpenRead), 4, []byte("/adir")...))
 	if got := u32At(payload, 0); got != ads.ErrDeviceInvalidParam.Code {
@@ -220,7 +207,7 @@ func TestFileOpenErrors(t *testing.T) {
 		t.Errorf("FOPEN empty path = 0x%X, want ErrDeviceInvalidParam", got)
 	}
 
-	// Escape attempts are rejected and create nothing outside the root.
+	// Escape attempts are rejected, creating nothing.
 	for _, bad := range []string{"/../escape.txt", "/../../escape.txt", "a/../../../escape.txt"} {
 		_, payload = call(t, s, ads.CmdReadWrite,
 			rwPayload(ads.IGrpSysServFOpen, uint32(ads.FOpenWrite|ads.FOpenEnsureDir), 4, []byte(bad)...))
@@ -232,8 +219,7 @@ func TestFileOpenErrors(t *testing.T) {
 		t.Error("escape created a file outside the root")
 	}
 
-	// Backslashes are Windows separators: "\greet.txt" opens the same
-	// file as "/greet.txt".
+	// Backslashes are Windows path separators.
 	writeFileF(t, s, "/greet.txt", "win")
 	h := openTestFile(t, s, `\greet.txt`, ads.FOpenRead)
 	_, payload = call(t, s, ads.CmdReadWrite, rwPayload(ads.IGrpSysServFRead, h, 16))
@@ -242,8 +228,7 @@ func TestFileOpenErrors(t *testing.T) {
 	}
 }
 
-// TestFileDelete checks FDELETE: an existing file (and an empty directory)
-// goes away, a missing path is ErrDeviceNotFound.
+// TestFileDelete checks FDELETE.
 func TestFileDelete(t *testing.T) {
 	s, root := fileServer(t)
 	writeFileF(t, s, "/gone.txt", "x")
@@ -274,9 +259,7 @@ func TestFileDelete(t *testing.T) {
 	}
 }
 
-// TestFileRename checks FRENAME: the NUL-paired write data, the
-// OVERWRITE gate on an existing destination (ErrDeviceExists without it),
-// and malformed payloads.
+// TestFileRename checks FRENAME.
 func TestFileRename(t *testing.T) {
 	s, root := fileServer(t)
 	writeFileF(t, s, "/a.txt", "A")
@@ -321,7 +304,7 @@ func TestFileRename(t *testing.T) {
 	}
 }
 
-// findEntry parses one FFILEFIND response, failing on an error result.
+// findEntry parses one FFILEFIND response.
 func findEntry(t *testing.T, payload []byte) ads.FileFindData {
 	t.Helper()
 	result, data := fileResp(t, payload)
@@ -335,8 +318,7 @@ func findEntry(t *testing.T, payload []byte) ads.FileFindData {
 	return item
 }
 
-// TestFileFindStat checks the GENERIC (offset 1) stat path: a file, a
-// directory (attribute bit), the root ("/"), and the failure codes.
+// TestFileFindStat checks the GENERIC stat path.
 func TestFileFindStat(t *testing.T) {
 	s, root := fileServer(t)
 	if err := os.Mkdir(filepath.Join(root, "sub"), 0o755); err != nil {
@@ -360,8 +342,7 @@ func TestFileFindStat(t *testing.T) {
 		t.Errorf("stat sub = %+v, want name sub, directory", item)
 	}
 
-	// Stat the root: "/" works (the wire cannot distinguish an empty
-	// path from a missing argument — both are an empty write data).
+	// Stat the root "/".
 	for _, p := range []string{"/"} {
 		_, payload = call(t, s, ads.CmdReadWrite,
 			rwPayload(ads.IGrpSysServFFind, 1, ads.FileFindDataSize, []byte(p)...))
@@ -371,8 +352,7 @@ func TestFileFindStat(t *testing.T) {
 		}
 	}
 
-	// Missing path: ErrDeviceNotFound — the 1804 adstool file find
-	// surfaces for a non-existent base path.
+	// A missing path is ErrDeviceNotFound.
 	_, payload = call(t, s, ads.CmdReadWrite,
 		rwPayload(ads.IGrpSysServFFind, 1, ads.FileFindDataSize, []byte("/missing")...))
 	if got := u32At(payload, 0); got != ads.ErrDeviceNotFound.Code {
@@ -392,10 +372,7 @@ func TestFileFindStat(t *testing.T) {
 	}
 }
 
-// TestFileFindChildren walks a directory listing exactly the way
-// AdsFile::Find does: a GENERIC "/*" call returns the first child plus a
-// cursor handle, cursor calls return the rest, and ErrDeviceNotFound ends
-// the listing.
+// TestFileFindChildren walks a directory listing.
 func TestFileFindChildren(t *testing.T) {
 	s, root := fileServer(t)
 	if err := os.Mkdir(filepath.Join(root, "sub"), 0o755); err != nil {
@@ -404,7 +381,7 @@ func TestFileFindChildren(t *testing.T) {
 	writeFileF(t, s, "/top.txt", "t")
 	writeFileF(t, s, "/sub/a.txt", "a")
 
-	// First child: GENERIC with "/*" (os.ReadDir is sorted: sub < top.txt).
+	// First child: GENERIC with "/*".
 	_, payload := call(t, s, ads.CmdReadWrite,
 		rwPayload(ads.IGrpSysServFFind, 1, ads.FileFindDataSize, []byte("/*")...))
 	first := findEntry(t, payload)
@@ -415,9 +392,7 @@ func TestFileFindChildren(t *testing.T) {
 		t.Errorf("first child = %+v, want directory sub", first)
 	}
 
-	// Follow the cursor to the end: every remaining child exactly once,
-	// then ErrDeviceNotFound (a cursor starting at the first child would
-	// repeat it — the adstool find round trip caught that).
+	// Follow the cursor to the end.
 	seen := []string{first.Name}
 	for {
 		_, payload = call(t, s, ads.CmdReadWrite,
@@ -436,7 +411,7 @@ func TestFileFindChildren(t *testing.T) {
 		t.Errorf("children = %v, want [sub top.txt] in order, no repeats", seen)
 	}
 
-	// The exhausted cursor is gone: a further call is ErrDeviceNotFound.
+	// The exhausted cursor is gone.
 	_, payload = call(t, s, ads.CmdReadWrite,
 		rwPayload(ads.IGrpSysServFFind, first.HFile, ads.FileFindDataSize))
 	if got := u32At(payload, 0); got != ads.ErrDeviceNotFound.Code {
@@ -444,8 +419,7 @@ func TestFileFindChildren(t *testing.T) {
 	}
 }
 
-// TestFileFindEmptyDir checks an empty directory's "/*" listing answers
-// ErrDeviceNotFound — the code AdsFile::Find treats as "no entries".
+// TestFileFindEmptyDir checks an empty dir listing.
 func TestFileFindEmptyDir(t *testing.T) {
 	s, root := fileServer(t)
 	if err := os.Mkdir(filepath.Join(root, "empty"), 0o755); err != nil {
@@ -464,9 +438,7 @@ func TestFileFindEmptyDir(t *testing.T) {
 	}
 }
 
-// TestFileSymlinkJail checks that symlinks inside the jail cannot reach
-// outside it: every file group must reject paths that leave the root once
-// symlinks are resolved, while links that stay inside the jail keep working.
+// TestFileSymlinkJail checks the symlink jail.
 func TestFileSymlinkJail(t *testing.T) {
 	s, root := fileServer(t)
 
@@ -477,8 +449,7 @@ func TestFileSymlinkJail(t *testing.T) {
 		t.Fatalf("write secret: %v", err)
 	}
 
-	// Symlink fixtures. Skip the whole test on platforms where symlinks
-	// cannot be created (e.g. Windows without developer mode).
+	// Symlink fixtures; skip if unsupported.
 	symlink := func(target, link string) {
 		t.Helper()
 		if err := os.Symlink(target, link); err != nil {
@@ -510,8 +481,7 @@ func TestFileSymlinkJail(t *testing.T) {
 	reject("FOPEN read", "/dirlink/secret.txt",
 		rwPayload(ads.IGrpSysServFOpen, uint32(ads.FOpenRead), 4, []byte("/dirlink/secret.txt")...))
 
-	// Writes through escaping links are rejected and touch nothing
-	// outside (ENSURE_DIR must not create anything either).
+	// Writes through escaping links are rejected.
 	reject("FOPEN write", "/dirlink/pwned",
 		rwPayload(ads.IGrpSysServFOpen,
 			uint32(ads.FOpenWrite|ads.FOpenBinary|ads.FOpenEnsureDir), 4,
@@ -520,14 +490,13 @@ func TestFileSymlinkJail(t *testing.T) {
 		t.Errorf("outside/pwned exists after rejected write: %v", err)
 	}
 
-	// The find groups reject escaping paths too (stat and listing).
+	// The find groups reject escaping paths too.
 	reject("FFILEFIND stat", "/dirlink",
 		rwPayload(ads.IGrpSysServFFind, 1, ads.FileFindDataSize, []byte("/dirlink")...))
 	reject("FFILEFIND list", "/dirlink/*",
 		rwPayload(ads.IGrpSysServFFind, 1, ads.FileFindDataSize, []byte("/dirlink/*")...))
 
-	// Delete through an escaping link is rejected and the target
-	// survives.
+	// Delete through an escaping link is rejected.
 	reject("FDELETE", "/filelink",
 		rwPayload(ads.IGrpSysServFDelete, uint32(ads.FOpenRead|ads.FOpenEnableDir), 0,
 			[]byte("/filelink")...))
@@ -535,7 +504,7 @@ func TestFileSymlinkJail(t *testing.T) {
 		t.Errorf("secret.txt gone after rejected delete: %v", err)
 	}
 
-	// Dangling symlinks are rejected, not followed into errors.
+	// Dangling symlinks are rejected.
 	reject("FOPEN dangling", "/dangling",
 		rwPayload(ads.IGrpSysServFOpen, uint32(ads.FOpenRead), 4, []byte("/dangling")...))
 
@@ -569,15 +538,12 @@ func TestFileSymlinkJail(t *testing.T) {
 	}
 }
 
-// TestFileHandleAllocationSkipsInUse checks the wraparound-safe handle
-// allocation: after a counter wrap, FOPEN and the find cursor must skip
-// handles that are still in use instead of rebinding them.
+// TestFileHandleAllocationSkipsInUse skips busy handles.
 func TestFileHandleAllocationSkipsInUse(t *testing.T) {
 	s, _ := fileServer(t)
 	fs := s.files
 
-	// Force the file-handle counter into a wrap position with handles
-	// 1..3 occupied.
+	// Wrap the counter with handles 1..3 busy.
 	fs.mu.Lock()
 	fs.handles[1] = &os.File{}
 	fs.handles[2] = &os.File{}
@@ -598,7 +564,7 @@ func TestFileHandleAllocationSkipsInUse(t *testing.T) {
 		t.Error("FCLOSE wrapped handle failed")
 	}
 
-	// Same for find cursors: 2 and 3 busy, counter wrapped to 2.
+	// Same for find cursors.
 	fs.mu.Lock()
 	fs.finds[2] = &findCursor{}
 	fs.finds[3] = &findCursor{}

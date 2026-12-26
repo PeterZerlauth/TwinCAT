@@ -1,54 +1,5 @@
-// Package client implements a synchronous ADS client (roadmap C1–C7): it
-// dials a router, opens a local AMS port through the router's PortConnect
-// handshake, and issues blocking requests against one target device
-// bound with Connect. It also carries device notifications (roadmap phase
-// 2, notify.go): Notifications registers a symbol watch, the server pushes
-// samples that the readLoop routes to per-notification channels, and
-// DelNotification cancels.
-//
-// The client is target-bound (2026-12-22 redesign): Connect names the
-// device every operation addresses, so no method takes an address
-// parameter. The primary surface is typed and name-based —
-//
-//	c := client.NewClient()           // unconnected client (no dial yet)
-//	defer c.Close()
-//	err := c.Connect("127.0.0.1.1.1", 25000) // dial the router, bind the target
-//	v, err := c.Read("MAIN.byByte")   // typed read  (native Go value)
-//	err = c.Write("MAIN.byByte", 0xA5) // typed write (encoded by the symbol type)
-//
-// — with the raw group/offset, by-name and by-handle variants plus handle
-// management kept as clearly separated advanced operations (read.go,
-// write.go, symbol.go).
-//
-// Usage model: one client serves one server. Connect binds the single
-// target device and is meant to be called once, not concurrently — the
-// lazy router dial runs once and a later Connect only rebinds the target.
-// Read, Write and ReadWrite (and the other device operations) are safe for
-// concurrent use from several goroutines.
-//
-// Concurrency model (roadmap C1): one outstanding request per client —
-// concurrent callers are served one at a time, the serialized model of the
-// synchronous C++ AdsLib client; several outstanding requests are not
-// supported. Every public method serializes on reqMu, so a request is
-// written, its response awaited, and only then is the next one sent.
-// Smaller mutexes keep the bookkeeping safe: stateMu guards
-// port/netId/target/connected/invokeId/closed briefly, cacheMu the symbol
-// caches, notifyMu the notification registry (notify.go), and the readLoop
-// goroutine owns the response channel. Close never blocks behind an
-// in-flight request — it marks the client closed, closes the notification
-// channels, and drops the connection; a blocked request wakes on the
-// closed channel.
-//
-// Response matching follows the C++ reference (AmsConnection.cpp): a
-// response whose InvokeId does not match the waiter's is a stale frame —
-// the waiter discards it and keeps waiting until its deadline
-// (ads.ErrSyncTimeout). A stale response is never an immediate error.
-//
-// Error precedence: the AoE header's ErrorCode is checked first (router
-// errors — unregistered port, missing route, tcp send — arrive there with
-// an empty payload); only when it is zero is the payload's Result parsed
-// and checked by the operation helpers (server data errors arrive in the
-// payload; the server leaves the header ErrorCode at 0).
+// Package client implements a synchronous ADS client.
+// One target device per client; one request at a time.
 package client
 
 import (
@@ -61,23 +12,16 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// Client is a synchronous ADS client connected to one router.
-//
-// Create one with NewClient (no dial; Connect dials the local router
-// lazily) or Dial/DialTimeout (connects to a specific router right away).
-// The zero value is not usable.
+// Client is a synchronous ADS client bound to one router.
+// Create with NewClient or Dial; unusable zero value.
 type Client struct {
 	conn net.Conn
 
-	// reqMu serializes whole requests: one outstanding request per client.
-	// It is held while a request is in flight; Close does not need it.
+	// reqMu allows one outstanding request per client.
 	reqMu sync.Mutex
 
-	// stateMu guards the fields below; held only for brief reads/writes.
-	// request (via isClosed) and portConnect take it, so no caller may hold
-	// it across a request; Notifications takes it under notifyMu, so no
-	// caller may hold it across closeNotifications (reset runs without
-	// stateMu for exactly that reason).
+	// stateMu guards the fields below; held briefly,
+	// never across a request.
 	stateMu    sync.Mutex
 	port       uint16 // local AMS port (0 = no port open)
 	netId      ads.NetId
@@ -85,58 +29,41 @@ type Client struct {
 	connected  bool     // Connect has been called successfully
 	closed     bool
 
-	// invokeId is monotonic and skips 0 (like the C++ GetInvokeId).
+	// invokeId is monotonic and skips 0.
 	invokeId uint32
 
-	// Symbol caches (roadmap C3), guarded by cacheMu:
-	//   handles    — symbol name -> handle
-	//   handleName — handle -> name (reverse map, for invalidation when a
-	//                handle-keyed op reports ErrSymbolNotFound)
-	//   symInfo    — handle -> symbol info (dataType/size/flags, for typed
-	//                reads/writes; populated by SymbolInfo/ListSymbols)
-	//   rpcInfo    — (symbol path, method name) -> RPC method parameter
-	//                declarations (rpc.go; populated by the first
-	//                InvokeRpcMethod for a method)
-	// All are cleared when the port closes (handles are port-scoped).
+	// Symbol caches under cacheMu; cleared when the
+	// port closes (handles are port-scoped).
 	cacheMu    sync.Mutex
 	handles    map[string]uint32
 	handleName map[uint32]string
 	symInfo    map[uint32]*ads.SymbolEntry
 	rpcInfo    map[rpcKey]*rpcMethodInfo
 
-	// Device-notification registry (roadmap phase 2, notify.go):
-	// hNotify → sample channel. notifyMu is a leaf mutex (see the
-	// concurrency notes in notify.go); Close clears and closes the
-	// registry, DelNotification removes single entries.
+	// notifyMu guards the hNotify→channel registry.
 	notifyMu sync.Mutex
 	notifies map[uint32]chan ads.Sample
 
-	// timeout is the per-request deadline, guarded by stateMu and
-	// changeable via SetTimeout (request reads it once per request).
+	// timeout: per-request deadline, guarded by stateMu.
 	timeout time.Duration
 
-	// resp carries decoded response frames from the readLoop. Buffered so
-	// a frame that races a timeout never blocks the reader.
+	// resp carries response frames from the readLoop;
+	// buffered so frames racing timeouts never block.
 	resp chan ads.Frame
 
-	// closedCh wakes blocked requests and the readLoop when Close is called.
+	// closedCh wakes blocked requests on Close.
 	closedCh  chan struct{}
 	closeOnce sync.Once
 }
 
-// Dial connects to the router at gateway ("host" or "host:port"; the port
-// defaults to ads.DefaultRouterPort), opens a client AMS port through the
-// router and starts the response reader. The returned client is ready for
-// requests; call Close when done.
+// Dial connects to the router at gateway and opens
+// a client AMS port. Call Close when done.
 func Dial(gateway string) (*Client, error) {
 	return DialTimeout(gateway, ads.DefaultTimeout)
 }
 
-// NewClient returns an unconnected client: the struct is ready, but no
-// router connection exists yet. The first Connect dials the local AMS router,
-// opens the client port and binds the target device. Use Dial/DialTimeout instead to
-// connect to a specific router up front or with a custom timeout. Call Close
-// when done.
+// NewClient returns an unconnected client. Connect
+// dials the router lazily; Dial connects up front.
 func NewClient() *Client {
 	return &Client{
 		timeout:    ads.DefaultTimeout,
@@ -150,9 +77,8 @@ func NewClient() *Client {
 	}
 }
 
-// DialTimeout is Dial with an explicit per-request timeout; the router dial
-// itself uses ads.DefaultTimeout.
-
+// DialTimeout is Dial with an explicit per-request
+// timeout; the router dial uses ads.DefaultTimeout.
 func DialTimeout(gateway string, timeout time.Duration) (*Client, error) {
 	if gateway == "" {
 		gateway = "127.0.0.1"
@@ -181,15 +107,8 @@ func DialTimeout(gateway string, timeout time.Duration) (*Client, error) {
 	return c, nil
 }
 
-// connectRouter dials the local AMS router (127.0.0.1:ads.DefaultRouterPort)
-// and opens the client port if the client is not connected to a router yet.
-// It is a no-op once a connection exists, so it is safe to call on a client
-// that came from Dial or a scripted fake. Connect calls it, which is what
-// lets a NewClient client work without an explicit Dial.
-//
-// Locking: stateMu is only taken briefly — never across the dial or
-// portConnect, because request (via isClosed) takes stateMu and holding it
-// here would deadlock.
+// connectRouter dials the local router and opens the
+// port; a no-op once connected.
 func (c *Client) connectRouter() error {
 	c.stateMu.Lock()
 	closed, dialed := c.closed, c.conn != nil
@@ -222,20 +141,15 @@ func (c *Client) connectRouter() error {
 	return nil
 }
 
-// Timeout returns the per-request deadline currently in effect (the
-// counterpart of the C++ AdsSyncGetTimeoutEx, which reads the timeout the
-// AdsLib router keeps for the local port).
+// Timeout returns the current per-request deadline.
 func (c *Client) Timeout() time.Duration {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
 	return c.timeout
 }
 
-// SetTimeout changes the per-request deadline used by subsequent requests
-// (the counterpart of AdsSyncSetTimeoutEx — also purely client-side: no
-// wire traffic is involved). Requests already in flight keep the deadline
-// they started with. d must be positive; after Close, SetTimeout returns
-// ads.ErrClosed.
+// SetTimeout changes the per-request deadline for later
+// requests; d must be positive.
 func (c *Client) SetTimeout(d time.Duration) error {
 	if d <= 0 {
 		return fmt.Errorf("client: SetTimeout: timeout must be positive, got %s", d)
@@ -249,8 +163,8 @@ func (c *Client) SetTimeout(d time.Duration) error {
 	return nil
 }
 
-// Connect binds the target device, dialing the
-// router lazily on the first call.
+// Connect binds the target device, dialing the router
+// lazily on the first call.
 func (c *Client) Connect(netId string, port uint16) error {
 	var nid ads.NetId
 	if netId != "" {
@@ -315,9 +229,8 @@ func (c *Client) portConnect() error {
 	return nil
 }
 
-// target returns the device bound via Connect. It fails with ads.ErrClosed
-// once Close has been called and with ads.ErrNotConnected until Connect has
-// bound a target.
+// target returns the device bound via Connect, or an
+// error when closed or unbound.
 func (c *Client) target() (ads.Addr, error) {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
@@ -330,30 +243,23 @@ func (c *Client) target() (ads.Addr, error) {
 	return c.targetAddr, nil
 }
 
-// LocalAddr returns the client's AMS address as seen by remote servers:
-// the router's NetId (learned from the PortConnect response) and the
-// router-allocated port. It is meaningful while the port is open.
+// LocalAddr returns the client's AMS address as the
+// router sees it: NetId plus allocated port.
 func (c *Client) LocalAddr() ads.Addr {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
 	return ads.Addr{NetId: c.netId, Port: c.port}
 }
 
-// reset drops everything that belongs to a previous target or connection:
-// the symbol caches (handles are port-scoped and go stale with the target)
-// and every live notification channel. Connect calls it when binding a new
-// target, Close before dropping the connection. It runs without stateMu
-// (see the locking note in Connect).
+// reset drops the symbol caches and closes every live
+// notification channel. Connect and Close call it.
 func (c *Client) reset() {
 	c.clearCaches()
 	c.closeNotifications()
 }
 
-// Close closes the connection and fails any in-flight or future request.
-// It is safe to call multiple times and never blocks behind a request.
-// Every live notification channel is closed (a ranging consumer ends). The
-// router frees the client port when the connection dies, so no port-close
-// round-trip is needed here.
+// Close closes the connection and fails in-flight
+// and future requests. Safe to call repeatedly.
 func (c *Client) Close() error {
 	c.closeOnce.Do(func() {
 		c.stateMu.Lock()
@@ -376,14 +282,8 @@ func (c *Client) isClosed() bool {
 	return c.closed
 }
 
-// readLoop decodes frames until the connection dies or Close is called.
-// Device notification pushes (CmdDevNote 0x08) are server-initiated and are
-// classified by cmdId before any response handling — the C++ client does the
-// same (AmsConnection.cpp:426-429) — so they never reach the request
-// waiters and go to dispatchPush instead. Every other frame is pushed to
-// resp; waiters discard frames whose InvokeId does not match theirs (stale
-// frames from timed-out requests), so the matching logic lives in request,
-// not here.
+// readLoop decodes frames until the connection dies
+// or Close is called; pushes go to dispatchPush.
 func (c *Client) readLoop(conn net.Conn) {
 	for {
 		hdr, payload, err := ads.DecodeFrame(conn)
@@ -402,7 +302,7 @@ func (c *Client) readLoop(conn net.Conn) {
 	}
 }
 
-// nextInvokeId returns the next request invokeId, skipping 0.
+// nextInvokeId returns the next invokeId, skipping 0.
 func (c *Client) nextInvokeId() uint32 {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()

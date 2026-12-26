@@ -2,9 +2,8 @@ package serverzalloc
 
 import "sync/atomic"
 
-// Buffer is a reference-counted allocation that several goroutines can read
-// without copying. Do not write to it once it is shared.
-// If goroutines release it, its allocator must be safe for concurrent use.
+// Buffer is a refcounted allocation readable by several
+// goroutines without copying. Do not write once shared.
 type Buffer struct {
 	data  []byte
 	alloc Allocator
@@ -24,14 +23,14 @@ func NewBuffer(a Allocator, n int) (*Buffer, error) {
 
 func (b *Buffer) Bytes() []byte { return b.data }
 
-// Retain adds a reference. The caller must already hold one.
+// Retain adds a reference; the caller must hold one.
 func (b *Buffer) Retain() {
 	if b.refs.Add(1) <= 1 {
 		panic("zalloc: retain after release")
 	}
 }
 
-// Release drops a reference and frees the memory on the last one.
+// Release drops a reference; the last one frees.
 func (b *Buffer) Release() {
 	switch n := b.refs.Add(-1); {
 	case n == 0:
@@ -49,7 +48,7 @@ type View struct {
 	owner *Buffer
 }
 
-// Slice retains b and returns a view of [lo:hi]. It does not allocate.
+// Slice retains b and returns a view of [lo:hi].
 func (b *Buffer) Slice(lo, hi int) View {
 	d := b.data[:len(b.data):len(b.data)][lo:hi:hi]
 	b.Retain()

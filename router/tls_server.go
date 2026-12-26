@@ -13,15 +13,11 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// Server-side TLS support (Secure ADS S3). The inbound half mirrors the
-// client exchangeTlsConnectInfo in route.go: after the TLS handshake the
-// peer sends a length-prefixed TlsConnectInfo request, this side validates
-// it and answers with FLAG_RESPONSE|FLAG_AMS_ALLOWED. Secure frames carry
-// no 6-byte AMS/TCP header (headerless framing).
+// Server-side TLS (Secure ADS S3). Secure frames are
+// headerless (no AMS/TCP header).
 
-// readTlsConnectInfo reads one length-prefixed TlsConnectInfo message from
-// conn: a 2-byte little-endian total length followed by (totalLen-2) body
-// bytes. It is the server twin of the client's response read.
+// readTlsConnectInfo reads one TlsConnectInfo
+// request; the message is length-prefixed.
 func readTlsConnectInfo(r io.Reader) (ads.TlsConnectInfo, error) {
 	var lenBuf [2]byte
 	if _, err := io.ReadFull(r, lenBuf[:]); err != nil {
@@ -43,42 +39,33 @@ func readTlsConnectInfo(r io.Reader) (ads.TlsConnectInfo, error) {
 	return info, nil
 }
 
-// authorizeTlsConnectInfo validates a received request and decides whether
-// to allow the AMS connection. It returns the error code to report (0 =
-// allow). Mirrors the C++ TlsSocket authorization: credentials are checked
-// when the client requests a forced password check; the mode determines
-// whether a peer certificate is required.
+// authorizeTlsConnectInfo validates a request and returns
+// the error code to report (0 = allow).
 func authorizeTlsConnectInfo(req ads.TlsConnectInfo, cfg *TlsConfig) uint8 {
 	if cfg == nil {
 		return ads.TlsErrUnknownCert
 	}
 	switch cfg.Mode {
 	case "SelfSigned":
-		// Fingerprint pinning is the client's job (it pins the server's
-		// cert). The server just allows, optionally checking credentials.
+		// Fingerprint pinning is the client's job; the
+		// server just allows.
 	case "SharedCA":
-		// Peer certificate verification happens in the TLS handshake
-		// (ClientAuth + RootCAs); reaching here means the peer presented
-		// a cert the CA pool accepted.
+		// Peer cert verification happened in the TLS
+		// handshake (ClientAuth + RootCAs).
 	default:
 		return ads.TlsErrUnsupportedVer
 	}
 
-	// Credential check when the client forces it (SECURE_ADS_SPEC.md
-	// §13 S4): a configured AllowedUsers list is authoritative, otherwise
-	// the single Username/Password pair is the fallback. Comparisons are
-	// constant-time.
+	// Check credentials when the client forces it
+	// (FLAG_FORCE_PWD_CHECK); comparisons constant-time.
 	if req.Flags&ads.FlagForcePwdChk != 0 && !credentialsOk(req, cfg) {
 		return ads.TlsErrBadUserOrPwd
 	}
 	return ads.TlsErrNone
 }
 
-// credentialsOk reports whether the request's credentials are accepted by
-// the listener config. An AllowedUsers list, when present, is
-// authoritative; the single Username/Password pair is the fallback. Every
-// candidate is compared without early exit so the timing does not leak
-// which entry matched.
+// credentialsOk checks the request's credentials.
+// AllowedUsers is authoritative, else the pair.
 func credentialsOk(req ads.TlsConnectInfo, cfg *TlsConfig) bool {
 	if len(cfg.AllowedUsers) > 0 {
 		ok := 0
@@ -90,19 +77,16 @@ func credentialsOk(req ads.TlsConnectInfo, cfg *TlsConfig) bool {
 	return credentialMatch(req.Username, req.Password, cfg.Username, cfg.Password) == 1
 }
 
-// credentialMatch returns 1 when both the username and the password equal
-// the expected pair, using constant-time comparison (crypto/subtle).
+// credentialMatch returns 1 when user and password
+// match, using constant-time comparison.
 func credentialMatch(gotUser, gotPwd, wantUser, wantPwd string) int {
 	u := subtle.ConstantTimeCompare([]byte(gotUser), []byte(wantUser))
 	p := subtle.ConstantTimeCompare([]byte(gotPwd), []byte(wantPwd))
 	return u & p
 }
 
-// handleTlsConnectInfoServer runs the server half of the TlsConnectInfo
-// exchange on an already-handshaked TLS conn: read the request, authorize,
-// and write the length-prefixed response. cfg supplies the server identity
-// and (for SharedCA) the client-verification settings already applied during
-// the handshake.
+// handleTlsConnectInfoServer runs the server half
+// of the TlsConnectInfo exchange on a TLS conn.
 func handleTlsConnectInfoServer(conn net.Conn, localNetId ads.NetId, cfg *TlsConfig) error {
 	req, err := readTlsConnectInfo(conn)
 	if err != nil {
@@ -117,7 +101,7 @@ func handleTlsConnectInfoServer(conn net.Conn, localNetId ads.NetId, cfg *TlsCon
 		NetId:    localNetId,
 		Hostname: hostnameOrDefault(cfg),
 	}
-	// Echo self-signed flag so the client can confirm the mode.
+	// Echo the self-signed flag for the client.
 	if cfg != nil && cfg.Mode == "SelfSigned" {
 		resp.Flags |= ads.FlagSelfSigned
 	}
@@ -135,7 +119,8 @@ func handleTlsConnectInfoServer(conn net.Conn, localNetId ads.NetId, cfg *TlsCon
 	return nil
 }
 
-// hostnameOrDefault returns the configured hostname or the local host name.
+// hostnameOrDefault returns the local host name
+// if no hostname is configured.
 func hostnameOrDefault(cfg *TlsConfig) string {
 	if cfg != nil && cfg.Hostname != "" {
 		return cfg.Hostname
@@ -147,10 +132,8 @@ func hostnameOrDefault(cfg *TlsConfig) string {
 	return h
 }
 
-// serverTLSPolicy builds the crypto/tls.Config for the inbound TLS listener
-// from a server-side TlsConfig. It presents the configured certificate and,
-// for SharedCA, requests and verifies client certificates against the CA
-// pool.
+// serverTLSPolicy builds the tls.Config for the
+// inbound listener, with client cert verification.
 func serverTLSPolicy(cfg *TlsConfig) (*tls.Config, error) {
 	if cfg == nil {
 		return nil, errors.New("router: server tls config is nil")

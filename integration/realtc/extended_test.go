@@ -154,7 +154,7 @@ func zeroValue(dt uint32, size int) any {
 	return nil
 }
 
-// parseFields parses "name:dt:size,..." into struct fields.
+// parseFields parses "name:dt:size,..." specs.
 func parseFields(spec string) ([]ads.StructField, error) {
 	if spec == "" {
 		return nil, fmt.Errorf("empty spec")
@@ -180,7 +180,7 @@ func parseFields(spec string) ([]ads.StructField, error) {
 	return out, nil
 }
 
-// TestStructIO: ReadStruct + WriteStruct; opt-in, overwrites.
+// TestStructIO: Read + WriteStruct; opt-in.
 func TestStructIO(t *testing.T) {
 	if !envSet("REALTC_STRUCT") {
 		t.Skip("set REALTC_STRUCT + REALTC_STRUCT_FIELDS to run")
@@ -207,7 +207,7 @@ func TestStructIO(t *testing.T) {
 	}
 }
 
-// TestArrayIO: WriteArray + ReadArray; opt-in, overwrites.
+// TestArrayIO: Write + ReadArray; opt-in.
 func TestArrayIO(t *testing.T) {
 	if !envSet("REALTC_ARRAY") {
 		t.Skip("set REALTC_ARRAY to run")

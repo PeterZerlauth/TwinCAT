@@ -7,27 +7,18 @@ import (
 
 // Wire header sizes.
 const (
-	// TcpHeaderSize is the size of the AMS/TCP framing header: u16 reserved
-	// + u32 little-endian length (= 32 + payload length).
+	// TcpHeaderSize is the AMS/TCP framing header size.
+	// 6 bytes: u16 reserved + u32 LE length.
 	TcpHeaderSize = 6
 	// HeaderSize is the size of the AoE header (32 bytes).
 	HeaderSize = 32
 )
 
-// ErrShortHeader is returned when a buffer is too small for a header.
+// ErrShortHeader: buffer too small for a header.
 var ErrShortHeader = errors.New("ads: buffer too short for header")
 
-// Header is the AoE header (32 bytes, all integers little-endian):
-//
-//	6B  target NetId
-//	2B  target port
-//	6B  source NetId
-//	2B  source port
-//	2B  cmdId
-//	2B  state flags (0x0004 request / 0x0005 response)
-//	4B  payload length ONLY
-//	4B  error code (0 in requests)
-//	4B  invoke id (correlation id, never 0)
+// Header is the 32-byte AoE header (little-endian).
+// Field order and sizes are pinned by tests.
 type Header struct {
 	TargetNetId NetId
 	TargetPort  uint16
@@ -55,8 +46,8 @@ func (h Header) Encode() []byte {
 	return b
 }
 
-// DecodeHeader parses a 32-byte AoE header. The buffer must be at least
-// HeaderSize bytes.
+// DecodeHeader parses a 32-byte AoE header.
+// The buffer must be at least HeaderSize bytes.
 func DecodeHeader(b []byte) (Header, error) {
 	var h Header
 	if len(b) < HeaderSize {
@@ -74,15 +65,14 @@ func DecodeHeader(b []byte) (Header, error) {
 	return h, nil
 }
 
-// TcpHeader is the 6-byte AMS/TCP framing header: u16 reserved (=0, ignored
-// on decode) + u32 little-endian length (= 32 + payload length).
+// TcpHeader is the 6-byte AMS/TCP framing header:
+// u16 reserved (ignored) + u32 little-endian length.
 type TcpHeader struct {
 	Reserved uint16
 	Length   uint32
 }
 
-// EncodeTcpHeader builds the 6-byte framing header for a frame whose AoE
-// header (32 bytes) plus payload together span payloadLen+32 bytes.
+// EncodeTcpHeader builds the 6-byte framing header.
 func EncodeTcpHeader(payloadLen int) []byte {
 	b := make([]byte, TcpHeaderSize)
 	binary.LittleEndian.PutUint32(b[2:6], uint32(HeaderSize+payloadLen))

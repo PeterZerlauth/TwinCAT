@@ -6,12 +6,8 @@ import (
 	"fmt"
 )
 
-// FOpenFlags are the SYSTEMSERVICE_FOPEN flag bits (AdsFile.h:14-27),
-// carried in the IOffset of the FOPEN / FDELETE / FRENAME / FFILEFIND
-// READ_WRITE requests. BINARY and TEXT only matter on Windows targets;
-// SHIFT_OPENPATH is a shift amount, not a flag (it collides with BINARY:
-// FRENAME carries SYSTEMSERVICE_OPENGENERIC shifted into the high half of
-// the flags word, AdsTool/main.cpp:502).
+// FOpenFlags are the SYSTEMSERVICE_FOPEN flag bits.
+// They ride in the IOffset of file-service requests.
 type FOpenFlags uint32
 
 const (
@@ -28,18 +24,15 @@ const (
 	FOpenShiftOpenPath              = 16
 )
 
-// File attribute bits of TcFileFindData.dwFileAttributes (the subset the
-// AdsFile client interprets: AdsFile.cpp:29 checks the directory bit).
+// FileAttributeDirectory is the directory bit of
+// TcFileFindData.dwFileAttributes.
 const FileAttributeDirectory uint32 = 0x10
 
-// FileFindDataSize is the wire size of TcFileFindData (AdsFile.cpp:20-37):
-// hFile u32, dwFileAttributes u32, 5 x u64 reserved, cFileName[260],
-// 14 unused bytes — 322 bytes, packed little endian.
+// FileFindDataSize is the wire size of TcFileFindData.
+// 322 bytes, packed little-endian.
 const FileFindDataSize = 322
 
-// FileFindData is one parsed TcFileFindData entry. Name is the NUL-padded
-// cFileName with its padding stripped; the reserved and unused fields are
-// not exposed (the client never reads them).
+// FileFindData is one parsed TcFileFindData entry.
 type FileFindData struct {
 	HFile          uint32 // find cursor for the next entry (0 for a plain stat)
 	FileAttributes uint32
@@ -51,15 +44,14 @@ func (d FileFindData) IsDirectory() bool {
 	return d.FileAttributes&FileAttributeDirectory != 0
 }
 
-// ParseFileFindData parses one 322-byte TcFileFindData image (little
-// endian, packed). Shorter input is a protocol violation.
+// ParseFileFindData parses one 322-byte TcFileFindData
+// image; short input is a protocol violation.
 func ParseFileFindData(b []byte) (FileFindData, error) {
 	if len(b) < FileFindDataSize {
 		return FileFindData{}, fmt.Errorf("ads: file find data too short: %d < %d",
 			len(b), FileFindDataSize)
 	}
-	// The device fills cFileName up to its last byte and hands it out
-	// NUL-terminated (AdsFile.cpp:63-65), so strip the NUL padding.
+	// cFileName arrives NUL-padded; strip the padding.
 	name := string(bytes.TrimRight(b[48:48+260], "\x00"))
 	return FileFindData{
 		HFile:          binary.LittleEndian.Uint32(b[0:4]),

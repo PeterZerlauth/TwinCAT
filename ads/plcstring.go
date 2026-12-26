@@ -8,24 +8,11 @@ import (
 	"unicode/utf8"
 )
 
-// PLC string wire format: STRING(n) and WSTRING(n) are fixed-size,
-// NUL-terminated buffers with NO length header (Beckhoff TC3 ADS .NET
-// manual §5.2; Apache PLC4X and pyads agree):
-//
-//	STRING(n)  occupies n+1 bytes    — n bytes of Latin-1 text + NUL
-//	WSTRING(n) occupies 2*(n+1) bytes — n UTF-16LE code units + NUL word
-//
-// Unused buffer space is zero-padded; readers stop at the first NUL.
-// EncodePlcString and EncodePlcWString take the total buffer size (the
-// symbol's wire size, 81 for STRING(80)) and return exactly that many
-// bytes; DecodePlcString and DecodePlcWString stop at the first NUL and
-// return the text as a Go string.
+// PLC strings are fixed-size NUL-terminated buffers
+// with no length header; readers stop at the first NUL.
 
-// EncodePlcString encodes s as a PLC STRING buffer of size bytes (the
-// buffer for STRING(size-1)). The text maps byte-for-byte onto Latin-1:
-// every rune must fit in a byte (≤ U+00FF); wider runes have no STRING
-// representation and are rejected — use WSTRING for those. The result is
-// exactly size bytes: the text, a NUL terminator, and zero padding.
+// EncodePlcString encodes s as a PLC STRING buffer.
+// Latin-1 only; result is exactly size bytes.
 func EncodePlcString(s string, size int) ([]byte, error) {
 	if size < 1 {
 		return nil, fmt.Errorf("ads: encode STRING: buffer size %d too small (need ≥ 1 byte for the NUL)", size)
@@ -50,11 +37,8 @@ func EncodePlcString(s string, size int) ([]byte, error) {
 	return out, nil
 }
 
-// DecodePlcString decodes a PLC STRING buffer (see EncodePlcString): the
-// text runs to the first NUL byte, or to the end of the buffer when it
-// holds no NUL (an unterminated buffer is read whole, like the C++ and
-// .NET reference readers). The bytes are Latin-1; they map onto Go's
-// UTF-8 string model one byte per rune. An empty buffer is an error.
+// DecodePlcString decodes a PLC STRING buffer.
+// Latin-1 bytes to UTF-8; stops at first NUL.
 func DecodePlcString(b []byte) (string, error) {
 	if len(b) == 0 {
 		return "", fmt.Errorf("ads: decode STRING: empty buffer")
@@ -62,8 +46,7 @@ func DecodePlcString(b []byte) (string, error) {
 	if i := bytes.IndexByte(b, 0); i >= 0 {
 		b = b[:i]
 	}
-	// Latin-1 → UTF-8: bytes < 0x80 pass through, the rest encode as the
-	// two-byte UTF-8 sequence of the rune with that code point.
+	// Map Latin-1 bytes onto UTF-8 (two bytes if ≥0x80).
 	out := make([]byte, 0, 2*len(b))
 	for _, v := range b {
 		if v < utf8.RuneSelf {
@@ -75,10 +58,8 @@ func DecodePlcString(b []byte) (string, error) {
 	return string(out), nil
 }
 
-// EncodePlcWString encodes s as a PLC WSTRING buffer of size bytes (the
-// buffer for WSTRING(size/2-1)). size must be even and ≥ 2 (UTF-16LE code
-// units plus the NUL word). The result is exactly size bytes: the UTF-16LE
-// text, a NUL word, and zero padding.
+// EncodePlcWString encodes s as a PLC WSTRING buffer.
+// UTF-16LE; size must be even and ≥ 2.
 func EncodePlcWString(s string, size int) ([]byte, error) {
 	if size < 2 || size%2 != 0 {
 		return nil, fmt.Errorf("ads: encode WSTRING: buffer size %d invalid (need an even size ≥ 2: UTF-16 code units + NUL word)", size)
@@ -94,10 +75,8 @@ func EncodePlcWString(s string, size int) ([]byte, error) {
 	return out, nil
 }
 
-// DecodePlcWString decodes a PLC WSTRING buffer (see EncodePlcWString):
-// UTF-16LE code units up to the first NUL word, or to the end of the
-// buffer when it holds no NUL. The buffer length must be even; an empty
-// buffer is an error. Unpaired surrogates decode to U+FFFD.
+// DecodePlcWString decodes a PLC WSTRING buffer.
+// UTF-16LE to first NUL word; odd length is an error.
 func DecodePlcWString(b []byte) (string, error) {
 	if len(b) == 0 {
 		return "", fmt.Errorf("ads: decode WSTRING: empty buffer")

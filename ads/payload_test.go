@@ -113,7 +113,7 @@ func TestParseReadResponse(t *testing.T) {
 		t.Errorf("ParseReadResponse = %+v", r)
 	}
 
-	// Error code in result still parses; caller decides via Check.
+	// Error codes still parse; Check decides.
 	payload[0] = 0x10
 	r, err = ParseReadResponse(payload)
 	if err != nil {
@@ -199,9 +199,7 @@ func TestParseDeviceInfoResponse(t *testing.T) {
 	}
 }
 
-// TestParseDeviceInfoResponseNameTerminatesAtNUL checks that the fixed-size
-// name field is cut at its first NUL: padding and anything after it is
-// dropped (nulTrimmed).
+// ParseDeviceInfoResponse cuts name at first NUL.
 func TestParseDeviceInfoResponseNameTerminatesAtNUL(t *testing.T) {
 	name := []byte("AB\x00garbage\x00\x00\x00\x00\x00\x00") // 10 + 6 = 16 bytes
 	payload := []byte{
@@ -218,11 +216,7 @@ func TestParseDeviceInfoResponseNameTerminatesAtNUL(t *testing.T) {
 	}
 }
 
-// TestEncodeDecodeDevNotePushRoundTrip verifies a push payload built by
-// EncodeDevNotePush survives ParseDevNotePush: multiple stamps, multiple
-// samples per stamp (including an empty sample) and the L invariant —
-// L == len(payload)-4 — the C++ dispatcher requires (the first payload
-// u32 counts everything after itself, NotificationDispatcher.cpp:56-105).
+// EncodeDevNotePush/ParseDevNotePush round-trip.
 func TestEncodeDecodeDevNotePushRoundTrip(t *testing.T) {
 	stamps := []DevNoteStamp{
 		{
@@ -268,14 +262,9 @@ func TestEncodeDecodeDevNotePushRoundTrip(t *testing.T) {
 	}
 }
 
-// TestParseDevNotePushGolden checks the parser against a hand-built
-// payload in exactly the ring format the C++ reference builds:
-// [L][numStamps][stamp...], L counting everything after itself
-// (AdsLibUnitTest/main.cpp TestNotificationDispatcher::Payload,
-// standalone/NotificationDispatcher.cpp:56-105).
+// ParseDevNotePush matches the C++ ring layout.
 func TestParseDevNotePushGolden(t *testing.T) {
-	// One stamp, one sample: hNotify 0xdeadbeef, size 2, data AB CD.
-	// L = 4 (numStamps) + 12 (stamp header) + 8 (sample header) + 2.
+	// One stamp, one sample; L = 4 + 12 + 8 + 2 bytes.
 	payload := []byte{
 		26, 0, 0, 0, // L = len(payload) - 4
 		1, 0, 0, 0, // numStamps
@@ -302,10 +291,7 @@ func TestParseDevNotePushGolden(t *testing.T) {
 	}
 }
 
-// TestParseDevNotePushErrors checks the strict bounds: a length-field
-// mismatch, a truncated stamp or sample, and an undersized payload are
-// all errors — the same bounds the C++ dispatcher enforces before it
-// skips a malformed notification.
+// ParseDevNotePush rejects malformed payloads.
 func TestParseDevNotePushErrors(t *testing.T) {
 	good := EncodeDevNotePush([]DevNoteStamp{{
 		Timestamp: 1,
@@ -320,8 +306,7 @@ func TestParseDevNotePushErrors(t *testing.T) {
 	if _, err := ParseDevNotePush(good[:8]); err == nil {
 		t.Errorf("truncated stamp header: want error")
 	}
-	// Truncated sample data with the L invariant kept intact, so the
-	// parser reaches the sample-data bound rather than the L check.
+	// Truncated data, L kept valid: sample bound err.
 	trunc := append([]byte{}, good[:len(good)-1]...)
 	binary.LittleEndian.PutUint32(trunc[0:4], uint32(len(trunc)-4))
 	if _, err := ParseDevNotePush(trunc); err == nil {
@@ -330,9 +315,7 @@ func TestParseDevNotePushErrors(t *testing.T) {
 	if _, err := ParseDevNotePush(good[:7]); err == nil {
 		t.Errorf("undersized payload: want error")
 	}
-	// Trailing bytes after the declared stamps, with L kept consistent so
-	// the parser reaches the trailing-byte check: a numStamps that is too
-	// small must not silently swallow the extra bytes (S-H3).
+	// Trailing bytes, L valid: must not be swallowed.
 	trailing := append([]byte{}, good...)
 	trailing = append(trailing, 0x00, 0x00, 0x00)
 	binary.LittleEndian.PutUint32(trailing[0:4], uint32(len(trailing)-4))
@@ -341,8 +324,7 @@ func TestParseDevNotePushErrors(t *testing.T) {
 	}
 }
 
-// TestRequestRoundTripThroughFrame verifies a request built with the
-// payload builders survives a full frame encode/decode cycle.
+// Request builders survive EncodeFrame/DecodeFrame.
 func TestRequestRoundTripThroughFrame(t *testing.T) {
 	req := WriteRequest{IGroup: 0xF002, IOffset: 8, Size: 2, Data: []byte{7, 8}}
 	h := goldenHeaderStruct()
@@ -357,7 +339,6 @@ func TestRequestRoundTripThroughFrame(t *testing.T) {
 	if gotHeader.CmdId != CmdWrite {
 		t.Errorf("cmdId = %#04X", gotHeader.CmdId)
 	}
-	// Re-derive the request fields from the payload.
 	if binary.LittleEndian.Uint32(payload[0:4]) != 0xF002 ||
 		binary.LittleEndian.Uint32(payload[4:8]) != 8 ||
 		binary.LittleEndian.Uint32(payload[8:12]) != 2 ||
@@ -366,10 +347,7 @@ func TestRequestRoundTripThroughFrame(t *testing.T) {
 	}
 }
 
-// TestFrameRoundTripAllRequestTypes runs every request type through
-// EncodeFrame→DecodeFrame and verifies the payload survives byte-for-byte
-// (roadmap A6: "encode→decode round-trip for every request type"),
-// including the empty-payload types.
+// Every request type round-trips through a frame.
 func TestFrameRoundTripAllRequestTypes(t *testing.T) {
 	tests := []struct {
 		name    string

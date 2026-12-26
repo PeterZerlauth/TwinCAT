@@ -10,21 +10,17 @@ func main() {
 	c := client.NewClient()
 	defer c.Close()
 
-	// Connect to the example server (cmd/adsserver) on this machine: the
-	// localhost AMS NetId plus the server's default AMS port (26000), so the
-	// reads and writes below address real variables.
+	// Connect to the example adsserver on localhost.
 	if err := c.Connect("127.0.0.1.1.1", 26000); err != nil {
 		panic(err)
 	}
 
-	// Read symbol
 	value, err := c.Read("MAIN.byByte")
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println("Read:", value)
 
-	// Write symbol
 	if err := c.Write("MAIN.byByte", uint8(42)); err != nil {
 		panic(err)
 	}

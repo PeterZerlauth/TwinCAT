@@ -2,8 +2,7 @@ package ads
 
 import "testing"
 
-// TestControlPayloadRoundTrips checks every control-plane payload
-// encode→parse round-trip.
+// TestControlPayloadRoundTrips round-trips payloads.
 func TestControlPayloadRoundTrips(t *testing.T) {
 	netId := NetId{192, 168, 1, 20, 1, 1}
 
@@ -43,7 +42,7 @@ func TestControlPayloadRoundTrips(t *testing.T) {
 	})
 }
 
-// TestControlPayloadShortInput checks the parsers reject truncated input.
+// TestControlPayloadShortInput rejects short input.
 func TestControlPayloadShortInput(t *testing.T) {
 	if _, err := ParseOpenPortRequest([]byte{1, 2}); err == nil {
 		t.Fatal("ParseOpenPortRequest: want error on short input")

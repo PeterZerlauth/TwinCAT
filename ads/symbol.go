@@ -6,15 +6,8 @@ import (
 	"math"
 )
 
-// Symbol data type codes, per the official ADSDATATYPEID table (TwinCAT 2
-// ADS manual §4.7.1, TwinCAT 3 Tc2_Utilities, TwinCAT.Ads AdsDatatypeId —
-// all identical). Note: BOOL is ADST_BIT = 0x21; there is no type code 0x01.
-// STRING/WSTRING buffers are NUL-terminated and fixed-size (see
-// plcstring.go): DecodeValue handles them, EncodeValue cannot (the buffer
-// size is not derivable from the value — use EncodePlcString/EncodePlcWString
-// with the symbol's wire size). BIGTYPE (struct/array/user-defined) carries
-// its value as the raw little-endian memory image — EncodeValue/DecodeValue
-// pass []byte through. VOID has no encoding.
+// Symbol data type codes (ADSDATATYPEID table).
+// BOOL is 0x21 (ADST_BIT); there is no code 0x01.
 const (
 	DTVoid    uint32 = 0x00
 	DTInt     uint32 = 0x02 // INT16
@@ -33,9 +26,8 @@ const (
 	DTBigType uint32 = 0x41 // struct / array / user-defined type
 )
 
-// DataTypeName renders a data type code as its TwinCAT type name (the PLC
-// type column of the ADSDATATYPEID table). Unknown codes render as
-// "0x%02X" with the hex value.
+// DataTypeName renders a type code as its PLC name.
+// Unknown codes render as "0x%02X".
 func DataTypeName(dt uint32) string {
 	switch dt {
 	case DTVoid:
@@ -73,11 +65,11 @@ func DataTypeName(dt uint32) string {
 	}
 }
 
-// symHeaderSize is the size of the AdsSymbolEntry header: 6 x u32 + 3 x u16.
+// symHeaderSize is the AdsSymbolEntry header size:
+// 6 x u32 + 3 x u16 = 30 bytes.
 const symHeaderSize = 30
 
-// SymbolEntry describes one ADS symbol, as returned in the symbol upload
-// blob (IGrpSymUpload) or via IGrpSymInfoByNameEx.
+// SymbolEntry is one ADS symbol from an upload blob.
 type SymbolEntry struct {
 	EntryLength uint32
 	IGroup      uint32
@@ -90,11 +82,8 @@ type SymbolEntry struct {
 	Comment     string
 }
 
-// ParseSymbolEntries walks a symbol upload blob and returns every entry.
-//
-// Each entry is a 30-byte header followed by three NUL-terminated strings
-// (name, type, comment); the declared lengths do NOT count the NUL, the
-// wire bytes do. entryLength chains entries together.
+// ParseSymbolEntries walks a symbol upload blob.
+// entryLength chains them; strings are NUL-terminated.
 func ParseSymbolEntries(blob []byte) ([]SymbolEntry, error) {
 	var entries []SymbolEntry
 	rest := blob
@@ -109,8 +98,7 @@ func ParseSymbolEntries(blob []byte) ([]SymbolEntry, error) {
 	return entries, nil
 }
 
-// parseSymbolEntry parses one entry from b and returns the number of bytes
-// consumed.
+// parseSymbolEntry parses one entry from b.
 func parseSymbolEntry(b []byte) (SymbolEntry, int, error) {
 	var e SymbolEntry
 	if len(b) < symHeaderSize {
@@ -130,8 +118,6 @@ func parseSymbolEntry(b []byte) (SymbolEntry, int, error) {
 		return e, 0, fmt.Errorf("ads: corrupt symbol entry length %d", e.EntryLength)
 	}
 
-	// Strings live inside the entry, each as length bytes plus a NUL
-	// (parseNulString in nulstring.go).
 	body := b[symHeaderSize:e.EntryLength]
 	var err error
 	e.Name, body, err = parseNulString(body, int(nameLen))
@@ -149,10 +135,8 @@ func parseSymbolEntry(b []byte) (SymbolEntry, int, error) {
 	return e, int(e.EntryLength), nil
 }
 
-// EncodeSymbolEntry serializes one symbol entry: the 30-byte header
-// followed by the three NUL-terminated strings (name, type, comment). The
-// declared string lengths do not count the NUL; EntryLength is computed
-// here and chains the entry — the exact inverse of parseSymbolEntry.
+// EncodeSymbolEntry serializes one symbol entry.
+// Inverse of parseSymbolEntry.
 func EncodeSymbolEntry(e SymbolEntry) []byte {
 	name, typ, comment := []byte(e.Name), []byte(e.Type), []byte(e.Comment)
 	body := len(name) + 1 + len(typ) + 1 + len(comment) + 1
@@ -175,9 +159,8 @@ func EncodeSymbolEntry(e SymbolEntry) []byte {
 	return b
 }
 
-// EncodeSymbolEntries serializes entries into a blob — the concatenation of
-// the encoded entries, the form the symbol upload (0xF00B) and download
-// (0xF00A) index groups carry. ParseSymbolEntries is its inverse.
+// EncodeSymbolEntries concatenates encoded entries.
+// This is the symbol upload/download blob format.
 func EncodeSymbolEntries(entries []SymbolEntry) []byte {
 	var blob []byte
 	for _, e := range entries {
@@ -186,12 +169,8 @@ func EncodeSymbolEntries(entries []SymbolEntry) []byte {
 	return blob
 }
 
-// EncodeValue encodes v according to the ADS data type code.
-//
-// Each integer ADS type accepts its native Go type (int16, uint32, …) and a
-// plain Go int, range-checked against the wire width, so callers holding
-// ordinary int values need no manual casts. DecodeValue always returns the
-// native wire type, so encode→decode round trips stay type-stable.
+// EncodeValue encodes v per the ADS data type code.
+// Integers also accept plain Go int, range-checked.
 func EncodeValue(dataType uint32, v any) ([]byte, error) {
 	switch dataType {
 	case DTBool:
@@ -318,9 +297,8 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) {
 		case int64:
 			l = n
 		case int:
-			// int is at most 64 bits wide on every platform Go
-			// supports, so it always fits into int64 — no range
-			// check needed (staticcheck SA4003).
+			// Go int is ≤64 bits, so it always fits int64;
+			// no range check needed (staticcheck SA4003).
 			l = int64(n)
 		default:
 			return nil, fmt.Errorf("ads: encode lint: got %T", v)
@@ -345,24 +323,20 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) {
 		binary.LittleEndian.PutUint64(out, l)
 		return out, nil
 	case DTBigType:
-		// A struct/array/user-defined value IS its raw little-endian
-		// memory image: the bytes are the value (unlike the PLC strings
-		// below, whose buffer size the value cannot carry).
+		// BIGTYPE: the raw memory image is the value itself.
 		b, ok := v.([]byte)
 		if !ok {
 			return nil, fmt.Errorf("ads: encode bigtype: got %T, want []byte", v)
 		}
 		return append(make([]byte, 0, len(b)), b...), nil
 	case DTString, DTWString:
-		// A PLC string buffer's size is the symbol's declared wire size,
-		// not derivable from the value alone — the caller must supply it.
 		return nil, fmt.Errorf("ads: encode %s: buffer size unknown; use ads.EncodePlcString/EncodePlcWString with the symbol's wire size", DataTypeName(dataType))
 	default:
 		return nil, fmt.Errorf("ads: unsupported data type 0x%X", dataType)
 	}
 }
 
-// DecodeValue decodes b according to the ADS data type code.
+// DecodeValue decodes b per the ADS data type code.
 func DecodeValue(dataType uint32, b []byte) (any, error) {
 	switch dataType {
 	case DTBool:
@@ -421,8 +395,7 @@ func DecodeValue(dataType uint32, b []byte) (any, error) {
 		}
 		return binary.LittleEndian.Uint64(b), nil
 	case DTBigType:
-		// The raw memory image is the value; copy it so the caller never
-		// aliases the buffer it was decoded from.
+		// Copy the image so the caller never aliases b.
 		return append(make([]byte, 0, len(b)), b...), nil
 	case DTString:
 		s, err := DecodePlcString(b)

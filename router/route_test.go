@@ -10,11 +10,8 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// TestAddRouteGatewayMismatch pins the C++ behaviour (AmsRouter.cpp):
-// re-adding an existing route with a different gateway is an error asking
-// the caller to delete the old route first — not a silent re-point. The
-// rejected add does not touch the refcount, and the same gateway can still
-// be re-added (refs++ path).
+// TestAddRouteGatewayMismatch: re-add must fail.
+// Gateway mismatch errors; refcount stays untouched.
 func TestAddRouteGatewayMismatch(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -51,8 +48,7 @@ func TestAddRouteGatewayMismatch(t *testing.T) {
 		t.Fatalf("RouteCount = %d after rejected re-add, want 1", r.RouteCount())
 	}
 
-	// The rejected add did not increment the refcount: one DelRoute still
-	// removes the route.
+	// Rejected add did not bump the refcount.
 	if err := r.DelRoute(remoteNetId); err != nil {
 		t.Fatalf("DelRoute: %v", err)
 	}
@@ -60,7 +56,7 @@ func TestAddRouteGatewayMismatch(t *testing.T) {
 		t.Fatalf("RouteCount = %d after DelRoute, want 0", r.RouteCount())
 	}
 
-	// The same gateway can be re-added; two adds then two deletes drain it.
+	// Same gateway can be re-added (refs++ path).
 	if err := r.AddRoute(remoteNetId, ln.Addr().String()); err != nil {
 		t.Fatalf("AddRoute after mismatch: %v", err)
 	}
@@ -78,10 +74,8 @@ func TestAddRouteGatewayMismatch(t *testing.T) {
 	}
 }
 
-// TestEnsureConnAfterRouteClose pins the closed-flag check: once a route is
-// closed, ensureConn must report ErrMissingRoute instead of dialing. The
-// gateway here is deliberately unreachable, so a missing check would surface
-// a dial error rather than the route-gone error.
+// TestEnsureConnAfterRouteClose: no dial after close.
+// Closed route → ErrMissingRoute, not a dial error.
 func TestEnsureConnAfterRouteClose(t *testing.T) {
 	rt := &route{netId: remoteNetId, gateway: "127.0.0.1:1", owner: newTestRouter()}
 	rt.close()
@@ -90,11 +84,8 @@ func TestEnsureConnAfterRouteClose(t *testing.T) {
 	}
 }
 
-// TestDelRouteDuringDialDropsOrphanConn is the conn-leak regression test:
-// DelRoute racing an in-flight dial must not orphan the eventually-dialed
-// conn. Whichever side wins the race, once AddRoute returns the route is
-// gone from the table and the TCP connection that reached the listener is
-// closed.
+// TestDelRouteDuringDialDropsOrphanConn: no orphans.
+// Whichever side wins, the dialed conn is closed.
 func TestDelRouteDuringDialDropsOrphanConn(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -112,8 +103,7 @@ func TestDelRouteDuringDialDropsOrphanConn(t *testing.T) {
 	r := newTestRouter()
 	t.Cleanup(func() { r.Stop() })
 
-	// AddRoute dials synchronously; run it in the background so DelRoute
-	// can land while the dial is in flight.
+	// AddRoute dials synchronously: run it in background.
 	done := make(chan error, 1)
 	go func() { done <- r.AddRoute(remoteNetId, ln.Addr().String()) }()
 
@@ -138,19 +128,15 @@ func TestDelRouteDuringDialDropsOrphanConn(t *testing.T) {
 		t.Fatal("route still registered after DelRoute")
 	}
 
-	// The accepted conn must be closed: a read on it hits EOF (the router
-	// side is gone) instead of blocking.
+	// The accepted conn must be closed: reads hit EOF.
 	_ = remote.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if _, err := remote.Read(make([]byte, 1)); err == nil {
 		t.Fatal("orphan route conn still open: read succeeded after DelRoute")
 	}
 }
 
-// TestAddDelRouteConcurrent hammers the route table from many goroutines
-// (run under -race): shared-NetId refcount churn — add phase, then del
-// phase, so the table must drain each round — and independent add/del pairs
-// on distinct NetIds. The listener closes every accepted conn immediately,
-// which also exercises the conn-died-right-after-store path.
+// TestAddDelRouteConcurrent: concurrent churn.
+// Add/del phases drain the table each round.
 func TestAddDelRouteConcurrent(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -195,8 +181,7 @@ func TestAddDelRouteConcurrent(t *testing.T) {
 		}
 	}
 
-	// Independent add/del pairs on distinct NetIds: each goroutine's own
-	// DelRoute always follows its AddRoute, so the table must drain.
+	// Independent add/del pairs on distinct NetIds.
 	var wg sync.WaitGroup
 	for i := 0; i < 32; i++ {
 		wg.Add(1)

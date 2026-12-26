@@ -6,8 +6,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// sysServData extracts the AdsSysServState payload from a successful READ
-// response ({Result=0, ReadLength, data}), failing the test on a bad header.
+// sysServData extracts the READ response data.
 func sysServData(t *testing.T, payload []byte) []byte {
 	t.Helper()
 	if len(payload) < 8 {
@@ -22,9 +21,7 @@ func sysServData(t *testing.T, payload []byte) []byte {
 	return payload[8:]
 }
 
-// TestHandleFrameReadSysServState checks index group 240 returns the packed
-// 16-byte AdsSysServState with the server's state, version and restart
-// counter (a fresh server sits in CONFIG with counter 1).
+// TestHandleFrameReadSysServState: group 240.
 func TestHandleFrameReadSysServState(t *testing.T) {
 	s := testServer(t) // CONFIG(15), devState 0, restartCounter 1
 
@@ -57,8 +54,7 @@ func TestHandleFrameReadSysServState(t *testing.T) {
 	}
 }
 
-// TestHandleFrameReadSysServStateBadOffset checks a non-zero offset is
-// rejected: only the whole struct at offset 0 is served.
+// TestHandleFrameReadSysServStateBadOffset: bad offset.
 func TestHandleFrameReadSysServStateBadOffset(t *testing.T) {
 	s := testServer(t)
 	_, payload := call(t, s, ads.CmdRead, readPayload(ads.IGrpSysServState, 2, 4))
@@ -70,10 +66,7 @@ func TestHandleFrameReadSysServStateBadOffset(t *testing.T) {
 	}
 }
 
-// TestHandleFrameWriteControlReconfig drives the SysServAccess::Reconfig
-// contract over the wire: WRITE_CONTROL(ADSSTATE_RECONFIG) restarts the
-// device (counter bumps, state lands in CONFIG), and a devState >= 20 is
-// rejected like SetState.
+// TestHandleFrameWriteControlReconfig contract.
 func TestHandleFrameWriteControlReconfig(t *testing.T) {
 	s := testServer(t)
 
@@ -86,7 +79,7 @@ func TestHandleFrameWriteControlReconfig(t *testing.T) {
 		t.Errorf("state after RECONFIG = %+v, want adsState CONFIG(%d)", st, ads.StateConfig)
 	}
 
-	// The restart counter is now 2 (was 1): visible in the state group.
+	// The restart counter is now 2.
 	_, payload = call(t, s, ads.CmdRead, readPayload(ads.IGrpSysServState, 0, 16))
 	data := sysServData(t, payload)
 	if got := u16At(data, 12); got != 2<<8 {
@@ -96,7 +89,7 @@ func TestHandleFrameWriteControlReconfig(t *testing.T) {
 		t.Errorf("restartIndex = %d, want 2", got)
 	}
 
-	// A devState >= 20 is rejected (maxStates), so the device is untouched.
+	// A devState >= 20 is rejected.
 	wr = ads.WriteControlRequest{AdsState: ads.StateReconfig, DevState: 20}.Encode()
 	_, payload = call(t, s, ads.CmdWriteControl, wr)
 	if got := u32At(payload, 0); got != ads.ErrDeviceInvalidParam.Code {
@@ -104,9 +97,7 @@ func TestHandleFrameWriteControlReconfig(t *testing.T) {
 	}
 }
 
-// TestServerReconfigCounterCycles checks the 4-bit restart counter cycles
-// 1..15 and never reports 0 (the reference's restartCounter is "never 0 if
-// supported"), and that Reconfig lands in CONFIG with the requested devState.
+// TestServerReconfigCounterCycles: counter wraps.
 func TestServerReconfigCounterCycles(t *testing.T) {
 	s := NewServer("TESTSERVER", 851)
 	if s.restartCounter != 1 {

@@ -6,8 +6,8 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// ReadWrite performs one atomic read+write (CmdReadWrite) against an
-// index group and returns the data read back.
+// ReadWrite performs one atomic read+write
+// (CmdReadWrite), returning the data read back.
 func (c *Client) ReadWrite(group, offset, readSize uint32, writeData []byte) ([]byte, error) {
 	dst, err := c.target()
 	if err != nil {
@@ -52,8 +52,8 @@ func (c *Client) ReadWrite(group, offset, readSize uint32, writeData []byte) ([]
 	return rwr.Data, nil
 }
 
-// ReadWriteByHandle writes writeData to the value behind handle (0xF005)
-// and returns the value read back after the write.
+// ReadWriteByHandle writes data at a handle, returning
+// the value read back.
 func (c *Client) ReadWriteByHandle(handle, readSize uint32, writeData []byte) ([]byte, error) {
 	return c.ReadWrite(ads.IGrpSymValByHnd, handle, readSize, writeData)
 }

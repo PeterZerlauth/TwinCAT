@@ -5,10 +5,7 @@ import (
 	"testing"
 )
 
-// goldenHeader is the 32-byte AoE header for:
-//
-//	target 192.168.0.2.1.1 port 851, source 192.168.0.1.1.1 port 30000,
-//	cmdId READ (0x02), state request (0x04), length 12, error 0, invoke 42.
+// goldenHeader is the 32-byte golden AoE header.
 var goldenHeader = []byte{
 	0xc0, 0xa8, 0x00, 0x02, 0x01, 0x01, // target NetId
 	0x53, 0x03, // target port 851 (LE)

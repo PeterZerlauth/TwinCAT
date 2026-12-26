@@ -9,7 +9,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// readTlsConnectInfoMsg reads one length-prefixed TlsConnectInfo message from r.
+// readTlsConnectInfoMsg reads one length-prefixed msg.
 func readTlsConnectInfoMsg(t *testing.T, r net.Conn) ads.TlsConnectInfo {
 	t.Helper()
 	var lenBuf [2]byte
@@ -31,7 +31,7 @@ func readTlsConnectInfoMsg(t *testing.T, r net.Conn) ads.TlsConnectInfo {
 	return info
 }
 
-// writeTlsConnectInfoMsg writes one length-prefixed TlsConnectInfo message to w.
+// writeTlsConnectInfoMsg encodes and sends one msg.
 func writeTlsConnectInfoMsg(t *testing.T, w net.Conn, info ads.TlsConnectInfo) {
 	t.Helper()
 	if _, err := w.Write(info.Encode()); err != nil {

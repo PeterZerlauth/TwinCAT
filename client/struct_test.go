@@ -8,15 +8,9 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// The tests below drive Client.ReadStruct/WriteStruct against the scripted
-// fake router (the api_test.go harness): the handler answers the handle
-// lookup, the symbol info and the value read/write, and inspects the exact
-// request payloads the client sent.
+// ReadStruct/WriteStruct tests via the fake router.
 
-// structFields declares the test struct — DINT id, BOOL flag, STRING(6)
-// name, REAL value, a packed 15-byte image — carrying the values the write
-// tests use ({7, true, "hi", 1.5}). Reads ignore the values; writes encode
-// them.
+// structFields declares the test struct fields.
 var structFields = []ads.StructField{
 	ads.Field("id", ads.DTDInt, int32(7)),
 	ads.Field("flag", ads.DTBool, true),
@@ -24,7 +18,7 @@ var structFields = []ads.StructField{
 	ads.Field("value", ads.DTReal, float32(1.5)),
 }
 
-// structImage is the 15-byte wire image of {7, true, "hi", 1.5}.
+// structImage is the fields' 15-byte wire image.
 var structImage = []byte{
 	7, 0, 0, 0,
 	1,
@@ -32,8 +26,7 @@ var structImage = []byte{
 	0x00, 0x00, 0xC0, 0x3F,
 }
 
-// structInfoBlob is the symbol-info entry for the struct: a 15-byte BIGTYPE
-// symbol on handle 2.
+// structInfoBlob is the struct's symbol-info blob.
 func structInfoBlob() []byte {
 	return symEntryBlob("MAIN.st", "BIGTYPE", 2, uint32(len(structImage)), ads.DTBigType)
 }
@@ -69,7 +62,7 @@ func TestReadStruct(t *testing.T) {
 		t.Errorf("ReadStruct = %v, want [7 true hi 1.5]", got)
 	}
 
-	// The second read reuses the cached info: no second info fetch.
+	// The second read must reuse the cached info.
 	if _, err := c.ReadStruct("MAIN.st", structFields...); err != nil {
 		t.Fatalf("second ReadStruct: %v", err)
 	}
@@ -79,8 +72,7 @@ func TestReadStruct(t *testing.T) {
 }
 
 func TestReadStructErrors(t *testing.T) {
-	// A non-BIGTYPE symbol is not a struct: the client rejects it before
-	// any value read.
+	// A non-BIGTYPE symbol fails before any value read.
 	var valueHits int32
 	scalar := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
@@ -106,8 +98,7 @@ func TestReadStructErrors(t *testing.T) {
 		t.Error("ReadStruct read the value despite the type mismatch")
 	}
 
-	// A truncated image (the layout sums past what the symbol holds) fails
-	// to decode.
+	// A truncated image fails to decode.
 	partial := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
 			return nil
@@ -174,8 +165,7 @@ func TestWriteStruct(t *testing.T) {
 		t.Errorf("write hits = %d, want 1", writeHits)
 	}
 
-	// A wrong field count fails client-side: the image would not match the
-	// declared symbol size, and nothing goes on the wire.
+	// A wrong field count fails before the wire.
 	if err := c.WriteStruct("MAIN.st",
 		ads.Field("id", ads.DTDInt, int32(7)),
 		ads.Field("flag", ads.DTBool, true)); err == nil {

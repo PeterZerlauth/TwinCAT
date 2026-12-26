@@ -9,14 +9,10 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// S4 credential tests (SECURE_ADS_SPEC.md §13 S4): inbound authorization
-// against the AllowedUsers list, constant-time comparison, and the
-// error-code-4 refusal path end to end.
+// S4 credential tests: AllowedUsers authorization.
 
-// TestAuthorizeAllowedUsers covers the inbound credential policy: the
-// AllowedUsers list is authoritative when present, the single
-// Username/Password pair is the fallback, and the check only runs when the
-// client forces it (FLAG_FORCE_PWD_CHECK).
+// TestAuthorizeAllowedUsers: credential policy.
+// List wins over fallback; forced check only.
 func TestAuthorizeAllowedUsers(t *testing.T) {
 	cfg := &TlsConfig{
 		Mode:     "SelfSigned",
@@ -37,8 +33,7 @@ func TestAuthorizeAllowedUsers(t *testing.T) {
 		t.Fatalf("listed creds: err=%d, want %d (none)", code, ads.TlsErrNone)
 	}
 
-	// A pair outside the list is refused with error code 4 — even when it
-	// matches the fallback pair (the list is authoritative).
+	// Unlisted pair is refused with code 4.
 	bad := force
 	bad.Username, bad.Password = "fallback", "fallback-pwd"
 	if code := authorizeTlsConnectInfo(bad, cfg); code != ads.TlsErrBadUserOrPwd {
@@ -57,13 +52,13 @@ func TestAuthorizeAllowedUsers(t *testing.T) {
 		t.Fatalf("missing creds: err=%d, want %d", code, ads.TlsErrBadUserOrPwd)
 	}
 
-	// Without FLAG_FORCE_PWD_CHECK the server does not police credentials.
+	// No forced check: credentials not policed.
 	noCheck := ads.TlsConnectInfo{Flags: ads.FlagSelfSigned, Username: "who", Password: "care"}
 	if code := authorizeTlsConnectInfo(noCheck, cfg); code != ads.TlsErrNone {
 		t.Fatalf("unforced check: err=%d, want %d", code, ads.TlsErrNone)
 	}
 
-	// Fallback: no AllowedUsers list → the single pair is used.
+	// Fallback: no list → the single pair is used.
 	single := &TlsConfig{Mode: "SelfSigned", Username: "admin", Password: "pw"}
 	ok := force
 	ok.Username, ok.Password = "admin", "pw"
@@ -77,8 +72,7 @@ func TestAuthorizeAllowedUsers(t *testing.T) {
 	}
 }
 
-// TestTlsConnConfigAllowedUsers checks the JSON config plumbing: the
-// AllowedUsers block survives the ToRuntime conversion.
+// TestTlsConnConfigAllowedUsers checks JSON plumbing.
 func TestTlsConnConfigAllowedUsers(t *testing.T) {
 	c := &TlsConnConfig{
 		Mode:     "SelfSigned",
@@ -103,17 +97,15 @@ func TestTlsConnConfigAllowedUsers(t *testing.T) {
 		t.Fatalf("Username = %q, want %q", rt.Username, "out-user")
 	}
 
-	// No list configured → runtime list stays empty (fallback semantics).
+	// No list configured → runtime list stays empty.
 	c.AllowedUsers = nil
 	if rt := c.ToRuntime(); len(rt.AllowedUsers) != 0 {
 		t.Fatalf("AllowedUsers = %+v, want empty", rt.AllowedUsers)
 	}
 }
 
-// tlsCredsExchange dials the TLS listener, pins the fingerprint, sends a
-// TlsConnectInfo request carrying the given credentials under
-// FLAG_FORCE_PWD_CHECK, and returns the server's response (which may be a
-// refusal). Unlike tlsHandshakeClient it does not treat a refusal as fatal.
+// tlsCredsExchange performs a forced-check exchange.
+// Returns the response; a refusal is not fatal.
 func tlsCredsExchange(t *testing.T, addr, fingerprint string, netId ads.NetId, user, pwd string) ads.TlsConnectInfo {
 	t.Helper()
 	conn, err := tls.Dial("tcp", addr, &tls.Config{
@@ -147,10 +139,8 @@ func tlsCredsExchange(t *testing.T, addr, fingerprint string, netId ads.NetId, u
 	return resp
 }
 
-// TestTLSListenerCredentialRefusal walks the error-code-4 path end to end:
-// a listener configured with AllowedUsers refuses a client whose password
-// is wrong (TlsErrBadUserOrPwd, FLAG_AMS_ALLOWED cleared) and accepts the
-// listed pair.
+// TestTLSListenerCredentialRefusal: wrong pwd refused.
+// Listed pair accepted; AMS allowed.
 func TestTLSListenerCredentialRefusal(t *testing.T) {
 	certFile, keyFile := writeSelfSignedCert(t)
 	fingerprint := certFingerprint(t, certFile, keyFile)

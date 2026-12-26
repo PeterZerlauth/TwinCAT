@@ -1,11 +1,5 @@
-// Package router implements the AMS router service: one process per PC,
-// listening on TCP :48898, owning the AMS port namespace (30000–30127 for
-// clients, config-declared ports for servers) and the route table of remote
-// NetIds. It dispatches frames to local ports or forwards them to a remote
-// router.
-//
-// Design rules (see roadmap.md): flat code, one goroutine per connection
-// (reader), mutex-guarded shared state, no closures, stdlib only.
+// Package router implements the AMS router service.
+// It owns the AMS port namespace and route table.
 package router
 
 import (
@@ -41,13 +35,7 @@ type Router struct {
 	tlsLn     net.Listener // Secure ADS TLS listener (nil = disabled)
 }
 
-// NewRouter loads the router configuration from a JSON file and returns a
-// ready-to-run router: name, NetId, listen address and the remote route
-// table all come from the config (see roadmap.md "Router configuration" —
-// AmsRouter.NetId and AmsRouter.TcpPort are the required keys,
-// RemoteConnections is optional). This is the constructor cmd/adsrouter
-// uses; NewRouterWithNetId remains for test fixtures and callers that build
-// the identity programmatically.
+// NewRouter loads the router from a JSON config file.
 func NewRouter(configPath string) (*Router, error) {
 	cfg, err := LoadConfig(configPath)
 	if err != nil {
@@ -64,9 +52,8 @@ func NewRouter(configPath string) (*Router, error) {
 	return r, nil
 }
 
-// NewRouterWithNetId creates a router with an explicit NetId and listen
-// address (e.g. "127.0.0.1:48898", or ":0" for an ephemeral port that
-// Address reports after Start).
+// NewRouterWithNetId creates a router with an
+// explicit NetId and listen address.
 func NewRouterWithNetId(netId ads.NetId, listenAddr string) *Router {
 	return newRouter("", netId, listenAddr)
 }
@@ -83,13 +70,11 @@ func newRouter(name string, netId ads.NetId, listenAddr string) *Router {
 	}
 }
 
-// Name returns the router's log label (set by NewRouter; empty for
-// NewRouterWithNetId).
+// Name returns the router's log label.
 func (r *Router) Name() string { return r.name }
 
-// logf logs a router-scoped message through the stdlib logger, prefixed
-// with the router's name when it has one (NewRouter sets it from the
-// config; test routers built via NewRouterWithNetId do not).
+// logf logs a router-scoped message, prefixed with
+// the router's name when set.
 func (r *Router) logf(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	if r.name != "" {
@@ -98,34 +83,29 @@ func (r *Router) logf(format string, args ...any) {
 	log.Print(msg)
 }
 
-// NetId returns the router's AMS NetId, set at construction by NewRouter
-// and NewRouterWithNetId.
+// NetId returns the router's AMS NetId.
 func (r *Router) NetId() ads.NetId { return r.netId }
 
-// ListenAddr returns the configured TCP listen address (the ":port" form
-// net.Listen takes). It never changes; once the listener binds, Address
-// reports the bound address.
+// ListenAddr returns the configured listen address.
 func (r *Router) ListenAddr() string { return r.listenAddr }
 
-// RouteCount returns the number of remote routes in the route table.
+// RouteCount returns the number of remote routes.
 func (r *Router) RouteCount() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.routes)
 }
 
-// bind opens the listener and records it (and NetId derivation for
-// NewRouter routers). It reports ok=false when the router is already
-// serving — the fresh listener is closed and the error is nil, so callers
-// treat Start/Run as idempotent. The caller must not hold r.mu.
+// bind opens the listener and records it. It
+// reports ok=false when already serving.
 func (r *Router) bind() (ln net.Listener, ok bool, err error) {
 	if r.netId == (ads.NetId{}) {
 		id, derr := deriveNetId()
 		if derr != nil {
 			return nil, false, derr
 		}
-		// Set before the listener exists and before any serve goroutine
-		// starts: no reader can observe this write concurrently.
+		// Set before the listener exists: no reader can
+		// observe this write concurrently.
 		r.netId = id
 	}
 	ln, err = net.Listen("tcp", r.listenAddr)
@@ -148,12 +128,8 @@ func (r *Router) bind() (ln net.Listener, ok bool, err error) {
 	return ln, true, nil
 }
 
-// Start binds the listener synchronously and serves connections in a
-// background goroutine (roadmap R8): bind errors — and NetId derivation
-// failure — surface at the call site, while the serve phase runs detached.
-// Stop shuts the router down; Wait joins the serve goroutine. A second
-// Start while serving is a no-op (nil). Run is the blocking twin for
-// main-goroutine callers.
+// Start binds synchronously and serves in a
+// background goroutine. Run is the blocking twin.
 func (r *Router) Start() error {
 	ln, ok, err := r.bind()
 	if err != nil || !ok {
@@ -166,10 +142,8 @@ func (r *Router) Start() error {
 	return nil
 }
 
-// startTLSListener opens the Secure ADS TLS listener if configured (tlsPort
-// > 0 and tlsConfig != nil). The server TLS policy (certificate, SharedCA
-// client verification) is loaded once here, and acceptTLSLoop runs in the
-// background wrapping each accepted conn with the policy.
+// startTLSListener opens the Secure ADS TLS
+// listener when TLS is configured.
 func (r *Router) startTLSListener() error {
 	if r.tlsConfig == nil || r.tlsPort == 0 {
 		return nil // TLS disabled
@@ -198,8 +172,8 @@ func (r *Router) startTLSListener() error {
 	return nil
 }
 
-// acceptTLSLoop accepts TLS connections, wraps each raw conn with the server
-// TLS policy, and hands it to serveTLSConn.
+// acceptTLSLoop accepts TLS connections and wraps
+// each conn with the server TLS policy.
 func (r *Router) acceptTLSLoop(ln net.Listener, tlsCfg *tls.Config) {
 	for {
 		conn, err := ln.Accept()
@@ -216,9 +190,8 @@ func (r *Router) acceptTLSLoop(ln net.Listener, tlsCfg *tls.Config) {
 	}
 }
 
-// serveTLSConn handles a single TLS connection: handshake, TlsConnectInfo
-// exchange, port allocation, then the headerless secure frame loop. On exit
-// it releases everything the conn owns.
+// serveTLSConn handles one TLS connection:
+// handshake, TlsConnectInfo, then the frame loop.
 func (r *Router) serveTLSConn(conn net.Conn) {
 	ac := &amsConn{Conn: conn, isTLS: true}
 	defer func() {
@@ -243,8 +216,8 @@ func (r *Router) serveTLSConn(conn net.Conn) {
 		return
 	}
 
-	// Inbound TLS conns carry AMS client traffic and need a
-	// router-allocated port, exactly like the plain listener (serveConn).
+	// Like the plain listener, TLS client conns get a
+	// router-allocated port.
 	r.mu.Lock()
 	p, err := r.allocatePort()
 	if err != nil {
@@ -259,10 +232,8 @@ func (r *Router) serveTLSConn(conn net.Conn) {
 	r.readFramesSecure(ac)
 }
 
-// Run binds and serves in the calling goroutine, returning the accept
-// loop's error — the blocking twin of Start for main-goroutine callers
-// (cmd/adsrouter wires its signal handler to Stop). When the router is
-// already serving it just waits for the running serve phase to end.
+// Run is the blocking twin of Start: it binds and
+// serves in the calling goroutine.
 func (r *Router) Run() error {
 	ln, ok, err := r.bind()
 	if err != nil {
@@ -275,9 +246,8 @@ func (r *Router) Run() error {
 	return r.acceptLoop(ln)
 }
 
-// acceptLoop accepts connections until the listener closes (Stop or an
-// accept error) and closes the done channel on the way out. A Stop-driven
-// close is a clean exit (nil); any other Accept error is returned.
+// acceptLoop accepts connections until the
+// listener closes; a Stop-driven exit is clean.
 func (r *Router) acceptLoop(ln net.Listener) error {
 	defer close(r.done)
 	for {
@@ -294,9 +264,7 @@ func (r *Router) acceptLoop(ln net.Listener) error {
 	}
 }
 
-// Wait blocks until the accept loop started by Start or Run has exited
-// (after Stop). It returns immediately when the router never started or
-// already stopped.
+// Wait blocks until the accept loop exits.
 func (r *Router) Wait() {
 	r.mu.Lock()
 	done := r.done
@@ -306,7 +274,8 @@ func (r *Router) Wait() {
 	}
 }
 
-// Address returns the router's listen address (empty before Start).
+// Address returns the router's listen address.
+// Empty before Start.
 func (r *Router) Address() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -316,8 +285,8 @@ func (r *Router) Address() string {
 	return r.ln.Addr().String()
 }
 
-// Stop stops the listener and all connections. It is terminal: after
-// Stop the router does not serve again (construct a new Router).
+// Stop stops the listener and all connections.
+// It is terminal: the router does not serve again.
 func (r *Router) Stop() error {
 	r.mu.Lock()
 	select {
@@ -360,10 +329,8 @@ func (r *Router) Stop() error {
 	return nil
 }
 
-// startReaper runs a background goroutine that periodically removes
-// stale entries from the pending table (requests whose response never
-// arrived). Without this, long-lived connections that lose responses would
-// leak memory in r.pending until the connection closes.
+// startReaper periodically removes stale entries
+// from the pending table.
 func (r *Router) startReaper() {
 	go func() {
 		ticker := time.NewTicker(10 * time.Second)
@@ -379,7 +346,7 @@ func (r *Router) startReaper() {
 	}()
 }
 
-// reapPending removes all expired entries from the pending table.
+// reapPending removes all expired pending entries.
 func (r *Router) reapPending() {
 	r.mu.Lock()
 	now := time.Now()

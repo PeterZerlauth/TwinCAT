@@ -7,57 +7,49 @@ import (
 	"os"
 )
 
-// TlsUser is one inbound-authorized credential pair for the TLS listener
-// (SECURE_ADS_SPEC.md §12.2 Servers[].AllowedUsers). Plaintext storage in
-// the config file is documented and user-accepted (§4.2 exposure note, §13
-// S4); comparisons are constant-time.
+// TlsUser is one inbound-authorized credential pair.
 type TlsUser struct {
 	Username string
 	Password string
 }
 
-// TlsConfig holds the TLS configuration for a router connection or inbound
-// listener. It mirrors the C++ TlsConfig semantics (SECURE_ADS_SPEC.md §11).
+// TlsConfig holds the TLS configuration for a conn
+// or inbound listener.
 type TlsConfig struct {
-	// Mode is the TLS authentication mode: "SelfSigned", "SharedCA", or "".
-	// Empty means TLS is disabled.
+	// Mode is the TLS auth mode: SelfSigned, SharedCA,
+	// or empty (TLS disabled).
 	Mode string
 
-	// Fingerprint is the expected SHA-256 fingerprint (hex) for SelfSigned mode.
-	// Must be exactly 64 hex characters (32 bytes).
+	// Fingerprint is the expected SHA-256 hex in
+	// SelfSigned mode (64 hex chars).
 	Fingerprint string
 
-	// CertFile and KeyFile are PEM certificate and private key files for
-	// SharedCA mode (client cert) or for the inbound TLS listener (server cert).
+	// CertFile and KeyFile are PEM cert and key files
+	// (client or server cert).
 	CertFile string
 	KeyFile  string
 
-	// CaFile is the PEM CA certificate file for SharedCA mode (verifying peers).
+	// CaFile is the PEM CA file for SharedCA mode.
 	CaFile string
 
-	// IgnoreCn skips hostname verification (SharedCA mode with CA pool).
+	// IgnoreCn skips hostname verification.
 	IgnoreCn bool
 
-	// Username and Password are optional credentials sent in TlsConnectInfo
-	// when FLAG_ADD_REMOTE is set.
+	// Username and Password are optional TlsConnectInfo
+	// credentials.
 	Username string
 	Password string
 
-	// AllowedUsers lists the inbound credentials the TLS listener accepts
-	// when a client requests a forced password check (FLAG_FORCE_PWD_CHECK,
-	// SECURE_ADS_SPEC.md §13 S4). When non-empty it is authoritative;
-	// otherwise the single Username/Password pair above is used as the
-	// fallback. Wrong or missing credentials are refused with
-	// TlsErrBadUserOrPwd (error code 4).
+	// AllowedUsers lists the credentials the TLS
+	// listener accepts; authoritative over the pair.
 	AllowedUsers []TlsUser
 
-	// Hostname is the hostname to send in TlsConnectInfo. If empty, uses
-	// the local hostname.
+	// Hostname is the name sent in TlsConnectInfo;
+	// empty means the local hostname.
 	Hostname string
 }
 
-// Validate checks the TlsConfig for consistency and returns an error if
-// invalid. Mirrors the C++ TlsConfig::Validate() semantics.
+// Validate checks the TlsConfig for consistency.
 func (tc *TlsConfig) Validate() error {
 	if tc == nil {
 		return fmt.Errorf("tls config is nil")
@@ -90,7 +82,7 @@ func (tc *TlsConfig) Validate() error {
 	return nil
 }
 
-// LoadCACert loads the CA certificate from CaFile and returns a cert pool.
+// LoadCACert loads the CA certificate into a pool.
 func (tc *TlsConfig) LoadCACert() (*x509.CertPool, error) {
 	if tc.CaFile == "" {
 		return nil, fmt.Errorf("ca_file not set")
@@ -109,7 +101,7 @@ func (tc *TlsConfig) LoadCACert() (*x509.CertPool, error) {
 	return pool, nil
 }
 
-// LoadKeyPair loads the certificate and key from CertFile and KeyFile.
+// LoadKeyPair loads the certificate and key.
 func (tc *TlsConfig) LoadKeyPair() (tls.Certificate, error) {
 	if tc.CertFile == "" || tc.KeyFile == "" {
 		return tls.Certificate{}, fmt.Errorf("cert_file and key_file required")
@@ -123,8 +115,8 @@ func (tc *TlsConfig) LoadKeyPair() (tls.Certificate, error) {
 	return cert, nil
 }
 
-// TLSPolicy returns the crypto/tls.Config for this TlsConfig, suitable for
-// use as a client or server. The caller must set ServerName for clients.
+// TLSPolicy returns the tls.Config for this
+// TlsConfig. Callers set ServerName for clients.
 func (tc *TlsConfig) TLSPolicy() (*tls.Config, error) {
 	if err := tc.Validate(); err != nil {
 		return nil, err
@@ -137,11 +129,11 @@ func (tc *TlsConfig) TLSPolicy() (*tls.Config, error) {
 
 	switch tc.Mode {
 	case "SelfSigned":
-		// SelfSigned mode: skip verification, use fingerprint post-handshake.
+		// Verified via fingerprint post-handshake.
 		cfg.InsecureSkipVerify = true
 
 	case "SharedCA":
-		// SharedCA mode: verify against CA pool, optionally skip hostname.
+		// Verify against the CA pool.
 		pool, err := tc.LoadCACert()
 		if err != nil {
 			return nil, err

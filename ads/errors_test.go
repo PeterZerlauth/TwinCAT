@@ -57,8 +57,7 @@ func TestCheck(t *testing.T) {
 	}
 }
 
-// TestCodeNameComplete verifies every sentinel code has a case in
-// codeName, so error messages are never "unknown".
+// TestCodeNameComplete: every sentinel has a codeName.
 func TestCodeNameComplete(t *testing.T) {
 	sentinels := []*Error{
 		NoError,
@@ -110,7 +109,7 @@ func TestCodeNameComplete(t *testing.T) {
 	}
 }
 
-// TestCodeNameMatchCHeader spot-checks codes against AdsDef.h values.
+// TestCodeNameMatchCHeader spot-checks AdsDef.h codes.
 func TestCodeNameMatchCHeader(t *testing.T) {
 	tests := []struct {
 		code uint32

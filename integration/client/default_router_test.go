@@ -1,17 +1,5 @@
-// End-to-end test for the documented "just works" client path: a client
-// built with client.NewClient() (no explicit Dial) discovers the AMS router
-// on the conventional default address, binds a target with Connect, and
-// reads/writes a symbol — mirroring the example in Client.Connect's docstring:
-//
-//	c := client.NewClient()
-//	c.Connect("127.0.0.1.1.1", 25000)
-//	v, err := c.Read("MAIN.byByte")
-//
-// Because NewClient+Connect discover the router on the fixed default address
-// (127.0.0.1:48898, ads.DefaultRouterPort — connectRouter has no override), the
-// router here binds that port instead of an ephemeral one. The test skips
-// when the port is already taken (e.g. a real TwinCAT router on this box) so
-// the suite stays green on machines where the default port is busy.
+// End-to-end test of the default-router client path:
+// NewClient + Connect on 127.0.0.1:48898.
 package integration
 
 import (
@@ -26,37 +14,23 @@ import (
 )
 
 const (
-	// defaultRouterServerPort is the AMS port the test server registers and
-	// the port Client.Connect binds to. 25000 sits below the client pool
-	// (ads.PortBase), the documented range for a custom server port. The
-	// router runs under ads.NetIdLocalhost (127.0.0.1.1.1): the server
-	// registers its port under the router's NetId, so the client addresses
-	// that same NetId in Connect.
+	// defaultRouterServerPort is the server's port.
 	defaultRouterServerPort = 25000
 )
 
-// TestDefaultRouterNewClientConnectRead walks the full default-router path
-// with the high-level client API: a router on 127.0.0.1:48898, a server on
-// AMS port 25000, then client.NewClient() + Connect("127.0.0.1.1.1", 25000)
-// and a typed symbol read/write round-trip over real TCP.
+// TestDefaultRouterNewClientConnectRead: default path.
 func TestDefaultRouterNewClientConnectRead(t *testing.T) {
 	netID := ads.NetIdLocalhost
 	routerAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(ads.DefaultRouterPort))
 
-	// The router must live on the default address: that is where a
-	// NewClient client's Connect looks for it (connectRouter dials
-	// 127.0.0.1:ads.DefaultRouterPort with no override). Skip rather than fail when
-	// the port cannot be bound, so a busy default port doesn't break the suite.
+	// Router binds the default address; skip if busy.
 	r := router.NewRouterWithNetId(netID, routerAddr)
 	if err := r.Start(); err != nil {
 		t.Skipf("router cannot bind default address %s (in use?): %v", routerAddr, err)
 	}
 	t.Cleanup(func() { _ = r.Stop() })
 
-	// Server on AMS port 25000 with one writable DINT symbol. Registration
-	// runs synchronously (the pattern the sibling e2e tests use — Start does
-	// this same dial+register+serve internally) so the port is routable
-	// before the client acts; Serve then runs in the background.
+	// Server on port 25000, registered up front.
 	s := server.NewServer("TESTSERVER", defaultRouterServerPort)
 	if _, err := s.Table().Add("MAIN.nCounter", ads.DTDInt, []byte{42, 0, 0, 0}, true); err != nil {
 		t.Fatalf("Add MAIN.nCounter: %v", err)
@@ -71,8 +45,7 @@ func TestDefaultRouterNewClientConnectRead(t *testing.T) {
 	}
 	go func() { _ = s.Serve(conn) }()
 
-	// The documented flow: NewClient (no dial yet) + Connect binds the target
-	// through the default router, then a typed read round-trips.
+	// Documented flow: NewClient + Connect, then read.
 	c := client.NewClient()
 	t.Cleanup(func() { _ = c.Close() })
 	if err := c.Connect(ads.NetIdLocalhost.String(), defaultRouterServerPort); err != nil {
@@ -87,7 +60,7 @@ func TestDefaultRouterNewClientConnectRead(t *testing.T) {
 		t.Fatalf("Read = %#v, want int32(42)", v)
 	}
 
-	// Write by value, then read it back, to prove the server is writable.
+	// Write by value, then read it back.
 	if err := c.Write("MAIN.nCounter", int32(7)); err != nil {
 		t.Fatalf("Write: %v", err)
 	}

@@ -5,9 +5,7 @@ import (
 	"testing"
 )
 
-// TestPortConnectRequest checks the request is the exact 8-byte handshake
-// verified against real TwinCAT and that IsPortConnectRequest recognises it
-// (and only it) in a peeked prefix.
+// TestPortConnectRequest pins the 8-byte handshake.
 func TestPortConnectRequest(t *testing.T) {
 	req := EncodePortConnectRequest()
 	want := []byte{0x00, 0x10, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00}
@@ -21,7 +19,7 @@ func TestPortConnectRequest(t *testing.T) {
 	if !IsPortConnectRequest(req[:2]) {
 		t.Error("IsPortConnectRequest(request[:2]) = false, want true")
 	}
-	// A normal AoE frame carries reserved 0x0000 in its first two bytes.
+	// AoE frames carry reserved 0x0000 up front.
 	if IsPortConnectRequest([]byte{0x00, 0x00, 0x20, 0x00, 0x00, 0x00}) {
 		t.Error("IsPortConnectRequest(zero-reserved frame) = true, want false")
 	}
@@ -30,8 +28,7 @@ func TestPortConnectRequest(t *testing.T) {
 	}
 }
 
-// TestPortConnectResponseRoundTrip checks encode→parse round-trips the NetId
-// and port, and that a malformed response is rejected.
+// PortConnect response round-trips NetId and port.
 func TestPortConnectResponseRoundTrip(t *testing.T) {
 	netId := NetId{192, 168, 56, 1, 1, 1}
 	resp := EncodePortConnectResponse(netId, 32829)

@@ -85,7 +85,6 @@ func TestNetIdLocalhost(t *testing.T) {
 	if n, err := ParseNetId("127.0.0.1.1.1"); err != nil || n != NetIdLocalhost {
 		t.Errorf("ParseNetId(%q) = %v, %v; want %v, nil", "127.0.0.1.1.1", n, err, NetIdLocalhost)
 	}
-	// It is exactly the NetIdFromIPv4 form of the loopback address.
 	if n := NetIdFromIPv4(0x7F000001); n != NetIdLocalhost { // 127.0.0.1
 		t.Errorf("NetIdFromIPv4(127.0.0.1) = %v, want NetIdLocalhost %v", n, NetIdLocalhost)
 	}
@@ -94,7 +93,7 @@ func TestNetIdLocalhost(t *testing.T) {
 func TestNetIdMakeAbsolute(t *testing.T) {
 	system := NetId{10, 0, 0, 1, 1, 1}
 
-	// Relative id (b0..b3 zero, b4/b5 set) gets the system prefix.
+	// Relative id (b4/b5 set) gets the system prefix.
 	rel := NetId{0, 0, 0, 0, 1, 1}
 	got := rel.MakeAbsolute(system)
 	want := NetId{10, 0, 0, 1, 1, 1}
@@ -108,7 +107,7 @@ func TestNetIdMakeAbsolute(t *testing.T) {
 		t.Errorf("MakeAbsolute absolute = %v, want unchanged", got)
 	}
 
-	// b4/b5 not both set: unchanged (not treated as relative).
+	// b4/b5 not both set: unchanged (not relative).
 	half := NetId{0, 0, 0, 0, 1, 0}
 	if got := half.MakeAbsolute(system); got != half {
 		t.Errorf("MakeAbsolute half = %v, want unchanged", got)

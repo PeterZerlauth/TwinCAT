@@ -18,23 +18,20 @@ var (
 	remoteNetId = ads.NetId{192, 168, 1, 21, 1, 1}
 )
 
-// newTestRouter returns a router that is not listening (for unit tests).
+// newTestRouter returns a non-listening router.
 func newTestRouter() *Router {
 	return NewRouterWithNetId(testNetId, "")
 }
 
-// pipeConn is a net.Conn double that buffers everything the router writes
-// to it. net.Pipe is synchronous (writes block until read), which would
-// deadlock unit tests that call the router's frame handlers synchronously;
-// this double records frames for later inspection instead. Only Write is
-// ever called on it by the router in these tests.
+// pipeConn is a net.Conn double that buffers writes.
+// net.Pipe would deadlock synchronous test callers.
 type pipeConn struct {
 	net.Conn // embedded nil interface; only Write is used
 	mu       sync.Mutex
 	writes   [][]byte
 }
 
-// newPipeConn returns a router-side amsConn and the recording double.
+// newPipeConn returns a router amsConn and its double.
 func newPipeConn() (*amsConn, *pipeConn) {
 	pc := &pipeConn{}
 	return &amsConn{Conn: pc}, pc
@@ -47,7 +44,7 @@ func (c *pipeConn) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// nextFrame decodes and removes the next frame the router wrote.
+// nextFrame decodes and removes the next frame.
 func (c *pipeConn) nextFrame(t *testing.T) (ads.Header, []byte) {
 	t.Helper()
 	c.mu.Lock()
@@ -66,7 +63,7 @@ func (c *pipeConn) nextFrame(t *testing.T) (ads.Header, []byte) {
 	return hdr, payload
 }
 
-// readFrame decodes one frame from r, failing the test on error.
+// readFrame decodes one frame, failing on error.
 func readFrame(t *testing.T, r io.Reader) (ads.Header, []byte) {
 	t.Helper()
 	hdr, payload, err := ads.DecodeFrame(r)
@@ -76,9 +73,8 @@ func readFrame(t *testing.T, r io.Reader) (ads.Header, []byte) {
 	return hdr, payload
 }
 
-// requestHeader builds a request header for tests. The AoE Length field is
-// synced to the payload length as the wire format requires: DecodeFrame
-// rejects (and resyncs past) frames whose declared length disagrees.
+// requestHeader builds a request header for tests.
+// Length field is synced to the payload length.
 func requestHeader(cmd uint16, invokeId uint32, targetNetId ads.NetId, targetPort, srcPort uint16, payload []byte) ads.Header {
 	return ads.Header{
 		TargetNetId: targetNetId,
@@ -92,8 +88,7 @@ func requestHeader(cmd uint16, invokeId uint32, targetNetId ads.NetId, targetPor
 	}
 }
 
-// TestAllocatePortFirstFree checks the C++ OpenPort scan semantics: first
-// free slot in 30000..30127, reuse after release.
+// TestAllocatePortFirstFree: first free slot, reuse.
 func TestAllocatePortFirstFree(t *testing.T) {
 	r := newTestRouter()
 	r.mu.Lock()
@@ -117,8 +112,7 @@ func TestAllocatePortFirstFree(t *testing.T) {
 	}
 }
 
-// TestAllocatePortExhausted checks that a full pool returns the
-// no-more-queues router error.
+// TestAllocatePortExhausted: full pool errors.
 func TestAllocatePortExhausted(t *testing.T) {
 	r := newTestRouter()
 	r.mu.Lock()
@@ -143,10 +137,8 @@ func TestAllocatePortExhausted(t *testing.T) {
 	}
 }
 
-// TestPortConnectHandshake replaces the old CmdOpenPort control-plane
-// test: a client dials, sends the raw 8-byte PortConnect request and
-// gets the router's NetId plus an allocated pool port (30000–30127),
-// bound to the conn as a client port.
+// TestPortConnectHandshake: dial, request, response.
+// Client gets the NetId and a client pool port.
 func TestPortConnectHandshake(t *testing.T) {
 	r := startRouter(t, testNetId)
 
@@ -184,10 +176,8 @@ func TestPortConnectHandshake(t *testing.T) {
 	}
 }
 
-// TestPortConnectNotUnsolicited checks the router never sends a
-// PortConnect response on accept — AdsLib clients would misparse an
-// unsolicited 14-byte blob as an AoE frame. The response only ever
-// follows an actual request.
+// TestPortConnectNotUnsolicited: silence on accept.
+// The response only follows an actual request.
 func TestPortConnectNotUnsolicited(t *testing.T) {
 	r := startRouter(t, testNetId)
 
@@ -222,8 +212,7 @@ func TestPortConnectNotUnsolicited(t *testing.T) {
 	}
 }
 
-// TestRegisterPortControl exercises CmdRegisterPort: config ports bind,
-// duplicates and client-pool ports are rejected, port 0 is invalid.
+// TestRegisterPortControl: CmdRegisterPort cases.
 func TestRegisterPortControl(t *testing.T) {
 	r := newTestRouter()
 	ac, pc := newPipeConn()
@@ -263,9 +252,7 @@ func TestRegisterPortControl(t *testing.T) {
 		t.Fatalf("client-pool register result = 0x%04X, want 0x%04X", rr.Result, ads.ErrPortAlreadyInUse.Code)
 	}
 
-	// Port 0 registers the conn as a client (decision 2026-12-22), not a
-	// server: success, and the conn gets its router-allocated pool port —
-	// this fresh conn owns none yet, so 30000 is bound as kindClient.
+	// Port 0 registers the conn as a client.
 	zeroPay := ads.RegisterPortRequest{NetId: testNetId, Port: 0}.Encode()
 	r.handleControlFrame(ac, requestHeader(ads.CmdRegisterPort, 4, testNetId, 0, 0, zeroPay),
 		zeroPay)
@@ -281,7 +268,7 @@ func TestRegisterPortControl(t *testing.T) {
 		t.Fatalf("port-0 register did not bind a client port: %+v", p)
 	}
 
-	// Registering again with Port 0 is idempotent: the conn keeps its port.
+	// Registering again with Port 0 is idempotent.
 	r.handleControlFrame(ac, requestHeader(ads.CmdRegisterPort, 5, testNetId, 0, 0, zeroPay),
 		zeroPay)
 	_, resp = pc.nextFrame(t)
@@ -297,10 +284,8 @@ func TestRegisterPortControl(t *testing.T) {
 	}
 }
 
-// TestAdsLibStyleSourcePortPreserved is the safety requirement for the
-// C++ harnesses: an AdsLib-style client — raw AoE frames with a
-// self-chosen source port, NO PortConnect — still works end-to-end
-// through the router, and responses preserve its SourcePort.
+// TestAdsLibStyleSourcePortPreserved: no handshake.
+// Raw AoE frames work; responses keep SourcePort.
 func TestAdsLibStyleSourcePortPreserved(t *testing.T) {
 	r := startRouter(t, testNetId)
 	startServer(t, r, 851)
@@ -312,8 +297,7 @@ func TestAdsLibStyleSourcePortPreserved(t *testing.T) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(10 * time.Second))
 
-	// AdsLib opens its port locally: no handshake, a self-chosen source
-	// port stamped straight onto ordinary AoE frames.
+	// No handshake: self-chosen port on plain AoE frames.
 	const srcPort = uint16(30055)
 	payload := []byte("adslib-read")
 	req := requestHeader(ads.CmdRead, 5, testNetId, 851, srcPort, payload)
@@ -321,8 +305,7 @@ func TestAdsLibStyleSourcePortPreserved(t *testing.T) {
 		t.Fatalf("request write: %v", err)
 	}
 
-	// Decoding the reply as an AoE frame also proves the router sent no
-	// unsolicited PortConnect blob in front of it.
+	// AoE decode proves no unsolicited PortConnect blob.
 	hdr, resp := readFrame(t, c)
 	if hdr.StateFlags != ads.StateFlagResponse || hdr.InvokeId != 5 || hdr.ErrorCode != 0 {
 		t.Fatalf("response header = %+v", hdr)
@@ -339,9 +322,8 @@ func TestAdsLibStyleSourcePortPreserved(t *testing.T) {
 	}
 }
 
-// TestPlainFirstFrameNotPortConnect checks a plain AoE frame as the very
-// first bytes on a conn is not misread as a PortConnect request: it falls
-// through to the normal frame loop and gets a normal AoE response.
+// TestPlainFirstFrameNotPortConnect: no misread.
+// A plain AoE first frame gets a normal AoE reply.
 func TestPlainFirstFrameNotPortConnect(t *testing.T) {
 	r := startRouter(t, testNetId)
 
@@ -352,8 +334,7 @@ func TestPlainFirstFrameNotPortConnect(t *testing.T) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(10 * time.Second))
 
-	// Data frame first, no server on 851: the router must answer with
-	// ErrPortNotRegistered — as an AoE frame, not a PortConnect blob.
+	// No server on 851: answer is ErrPortNotRegistered.
 	payload := []byte("first-bytes")
 	req := requestHeader(ads.CmdRead, 11, testNetId, 851, 30000, payload)
 	if _, err := c.Write(ads.EncodeFrame(req, payload)); err != nil {
@@ -370,13 +351,8 @@ func TestPlainFirstFrameNotPortConnect(t *testing.T) {
 	}
 }
 
-// TestServeConnPoolExhaustion checks the known-limitation path in
-// serveConn: with the client pool full, an inbound conn gets a bare TCP
-// close instead of an error frame (the rejection is logged; see
-// serveConn's doc comment). The exhausted path never reads from the conn,
-// so calling serveConn synchronously is safe. This also covers the old
-// CmdOpenPort exhaustion case: with PortConnect, a full pool simply never
-// reaches the handshake.
+// TestServeConnPoolExhaustion: full pool, bare close.
+// Inbound conn gets a TCP close, no error frame.
 func TestServeConnPoolExhaustion(t *testing.T) {
 	r := newTestRouter()
 
@@ -398,8 +374,7 @@ func TestServeConnPoolExhaustion(t *testing.T) {
 	a, b := net.Pipe()
 	r.serveConn(a) // must return immediately, closing a
 
-	// The conn was closed: reads on the other end of the pipe fail
-	// immediately instead of blocking.
+	// Conn closed: reads on the other end fail now.
 	if _, err := b.Read(make([]byte, 1)); err == nil {
 		t.Fatal("inbound conn still open after pool exhaustion")
 	}

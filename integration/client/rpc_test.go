@@ -1,5 +1,5 @@
-// End-to-end RPC tests: the Go client invokes methods the Go server
-// registered, through the Go router over real TCP (client_test.go fixtures).
+// End-to-end RPC tests: the client invokes methods
+// registered on the Go server, over real TCP.
 package integration
 
 import (
@@ -10,13 +10,8 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/server"
 )
 
-// rpcServer extends the fixed integration layout with the BIGTYPE symbol
-// the RPC methods attach to (a real runtime resolves the symbol path
-// first, so the table entry is the object's stand-in) and registers two
-// methods through the public RegisterRpc2 API — the only registration
-// surface, so both use fixed-size scalar types (RegisterRpc2 maps Go
-// types to ADS types and rejects string/OUT, which stay covered by the
-// internal server tests).
+// rpcServer adds the BIGTYPE symbol and two methods
+// registered via RegisterRpc2 (scalars only).
 func rpcServer(t *testing.T, s *server.Server) {
 	t.Helper()
 	if _, err := s.Table().Add("MAIN.calc", ads.DTBigType, make([]byte, 8), true); err != nil {
@@ -39,8 +34,7 @@ func TestClientRpcRoundTrip(t *testing.T) {
 	rpcServer(t, s)
 	c := newTestClient(t, r)
 
-	// Fixed types: the client encodes int32 arguments, the server's
-	// declaration drives the encoding, the return comes back decoded.
+	// Fixed types: int32 args encode, return decodes.
 	ret, out, err := c.InvokeRpcMethod("MAIN.calc", "Sum", int32(3), int32(4))
 	if err != nil {
 		t.Fatalf("Sum: %v", err)
@@ -52,7 +46,7 @@ func TestClientRpcRoundTrip(t *testing.T) {
 		t.Errorf("Sum out = %v, want empty", out)
 	}
 
-	// The declaration cache serves the second call without a new query.
+	// The declaration cache serves the second call.
 	ret, _, err = c.InvokeRpcMethod("MAIN.calc", "Sum", int32(-5), int32(5))
 	if err != nil {
 		t.Fatalf("second Sum: %v", err)
@@ -61,8 +55,7 @@ func TestClientRpcRoundTrip(t *testing.T) {
 		t.Errorf("second Sum ret = %v, want int32(0)", ret)
 	}
 
-	// Mixed fixed types: float64 + int32 arguments and a float64 return
-	// round-trip through the real wire, driven by RegisterRpc2's mapping.
+	// Mixed types: float64 + int32 in, float64 out.
 	ret, out, err = c.InvokeRpcMethod("MAIN.calc", "Scale", 2.5, int32(4))
 	if err != nil {
 		t.Fatalf("Scale: %v", err)
@@ -82,8 +75,7 @@ func TestClientRpcErrors(t *testing.T) {
 	rpcServer(t, s)
 	c := newTestClient(t, r)
 
-	// Unknown method: the server answers ErrSymbolNotFound for both the
-	// declaration query and the call.
+	// Unknown method: server answers ErrSymbolNotFound.
 	_, _, err := c.InvokeRpcMethod("MAIN.calc", "Nope")
 	if !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("unknown method: error = %v, want ErrSymbolNotFound", err)
@@ -93,21 +85,18 @@ func TestClientRpcErrors(t *testing.T) {
 	if !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("unknown symbol: error = %v, want ErrSymbolNotFound", err)
 	}
-	// Wrong argument count fails client-side against the cached declaration.
+	// Wrong argument count fails client-side.
 	if _, _, err := c.InvokeRpcMethod("MAIN.calc", "Sum", int32(1)); err == nil {
 		t.Errorf("arg count mismatch: want error")
 	}
-	// An argument whose Go type does not match the declared parameter type
-	// fails client-side before any wire traffic.
+	// An argument type mismatch fails client-side.
 	if _, _, err := c.InvokeRpcMethod("MAIN.calc", "Scale", "not-a-number", int32(4)); err == nil {
 		t.Errorf("type mismatch: want error")
 	}
 }
 
-// TestClientRpcStringRoundTrip proves a fixed char-array RPC method works
-// end to end: the handler takes and returns a [81]byte (ADS STRING(80),
-// 81 bytes = 80 chars + NUL), the client encodes a Go string argument into
-// the 0xF00E-declared buffer, and the decoded return comes back a Go string.
+// TestClientRpcStringRoundTrip: a fixed char-array
+// method round-trips a Go string end to end.
 func TestClientRpcStringRoundTrip(t *testing.T) {
 	type Name80 [81]byte // STRING(80): 81 bytes = 80 chars + NUL
 	greet := func(in Name80) Name80 {

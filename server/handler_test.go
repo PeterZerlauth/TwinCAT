@@ -10,13 +10,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// testServer builds a server with a fixed symbol layout (AMS port 851,
-// the port the router-facing tests register and address):
-// handle 1 MAIN.nCounter (DINT, writable, 42),
-// handle 2 MAIN.byFlag   (BOOL, writable, true),
-// handle 3 MAIN.roConst  (WORD, read-only, 0x0102),
-// handle 4 MAIN.greeting (STRING(6), writable, "hello"),
-// handle 5 MAIN.wname    (WSTRING(2), writable, "hi").
+// testServer builds a server with a fixed symbol layout.
 func testServer(t *testing.T) *Server {
 	t.Helper()
 	s := NewServer("TESTSERVER", 851)
@@ -39,9 +33,7 @@ func testServer(t *testing.T) *Server {
 	return s
 }
 
-// readPayload builds a CmdRead/CmdWrite request payload: the 12-byte
-// AoERequestHeader plus an optional tail (the symbol name for the
-// name-based index groups).
+// readPayload builds a CmdRead/CmdWrite request.
 func readPayload(igrp, iofs, size uint32, tail ...byte) []byte {
 	p := make([]byte, 12, 12+len(tail))
 	binary.LittleEndian.PutUint32(p[0:4], igrp)
@@ -50,8 +42,7 @@ func readPayload(igrp, iofs, size uint32, tail ...byte) []byte {
 	return append(p, tail...)
 }
 
-// rwPayload builds a CmdReadWrite request payload: the 16-byte
-// AoEReadWriteReqHeader plus the write data.
+// rwPayload builds a CmdReadWrite request.
 func rwPayload(igrp, iofs, readSize uint32, writeData ...byte) []byte {
 	p := make([]byte, 16, 16+len(writeData))
 	binary.LittleEndian.PutUint32(p[0:4], igrp)
@@ -71,11 +62,7 @@ func u32At(b []byte, off int) uint32 { return binary.LittleEndian.Uint32(b[off :
 
 func u16At(b []byte, off int) uint16 { return binary.LittleEndian.Uint16(b[off : off+2]) }
 
-// dlEntry builds one AdsSymbolEntry record for a symbol download blob
-// (the 0xF00A request / 0xF00B upload encoding): a 30-byte header
-// (6 x u32 + 3 x u16) followed by the NUL-terminated name, type and
-// comment strings; the declared lengths exclude the NUL. The buffer's
-// zero fill doubles as the three terminators (comment length stays 0).
+// dlEntry builds one AdsSymbolEntry record.
 func dlEntry(name, typ string, dataType, size, flags, iOffset uint32) []byte {
 	nb, tb := []byte(name), []byte(typ)
 	b := make([]byte, 30+len(nb)+len(tb)+3)
@@ -92,7 +79,7 @@ func dlEntry(name, typ string, dataType, size, flags, iOffset uint32) []byte {
 	return b
 }
 
-// reqHeader builds a request header with distinguishable addresses.
+// reqHeader builds a request header.
 func reqHeader(cmdId uint16) ads.Header {
 	return ads.Header{
 		TargetNetId: ads.NetId{1, 2, 3, 4},
@@ -105,8 +92,7 @@ func reqHeader(cmdId uint16) ads.Header {
 	}
 }
 
-// call dispatches one request and fails the test on a Go error (v1 never
-// produces one).
+// call dispatches one request and fails on error.
 func call(t *testing.T, s *Server, cmdId uint16, payload []byte) (ads.Header, []byte) {
 	t.Helper()
 	hdr, resp, err := s.HandleFrame(ads.Addr{}, reqHeader(cmdId), payload)
@@ -120,7 +106,7 @@ func TestHandleFrameHeaderContract(t *testing.T) {
 	s := testServer(t)
 	hdr, payload := call(t, s, ads.CmdReadState, nil)
 
-	// Target and source are swapped (AdsLibUnitTest/main.cpp:1456).
+	// Target and source are swapped.
 	if hdr.TargetNetId != (ads.NetId{0x0A, 0x0B}) || hdr.TargetPort != 30001 {
 		t.Errorf("response target = %v:%d, want 10.11:30001", hdr.TargetNetId, hdr.TargetPort)
 	}
@@ -160,8 +146,7 @@ func TestHandleFrameReadDeviceInfo(t *testing.T) {
 	if info.Name != "TESTSERVER" {
 		t.Errorf("Name = %q, want TESTSERVER", info.Name)
 	}
-	// Placeholder version triple, matching the integration mock
-	// (mock_server.cpp:311-313).
+	// Placeholder version triple.
 	if info.Version != 1 || info.Revision != 1 || info.Build != 1000 {
 		t.Errorf("version = %d/%d/%d, want 1/1/1000", info.Version, info.Revision, info.Build)
 	}
@@ -200,8 +185,7 @@ func TestHandleFrameWriteControl(t *testing.T) {
 		t.Errorf("state after WRITECONTROL = %+v, want adsState %d", st, ads.StateRun)
 	}
 
-	// State >= 20 would break the C++ client's GetState (out_of_range),
-	// so it is rejected (roadmap S1 decision).
+	// State >= 20 is rejected.
 	wr = ads.WriteControlRequest{AdsState: 20, DevState: 0}.Encode()
 	_, payload = call(t, s, ads.CmdWriteControl, wr)
 	if got := u32At(payload, 0); got != ads.ErrDeviceInvalidParam.Code {
@@ -218,11 +202,7 @@ func TestHandleFrameWriteControl(t *testing.T) {
 
 func TestHandleFrameUnknownCmd(t *testing.T) {
 	s := testServer(t)
-	// ADD (0x06) and DEL (0x07) are served (notification.go): an empty
-	// payload fails their length checks with ErrDeviceInvalidParam in a
-	// 4-byte {Result} payload. An inbound push (0x08 — the server never
-	// receives one; pushes are server-initiated) and anything else unknown
-	// answer ErrServiceNotSupported, also 4 bytes.
+	// Unknown commands answer a 4-byte error result.
 	for _, tc := range []struct {
 		cmdId uint16
 		want  uint32
@@ -306,8 +286,7 @@ func TestHandleFrameRead(t *testing.T) {
 			wantData:   u32Bytes(ads.DTDInt), // DataType only
 		},
 		{
-			// Variable-size symbols report their buffer length, not 0:
-			// MAIN.greeting is STRING(6) — a 7-byte NUL-terminated buffer.
+			// Variable-size symbols report buffer length.
 			name:       "symbol info, variable-size STRING reports buffer size",
 			payload:    readPayload(ads.IGrpSymInfoByName, 0, 8, []byte("MAIN.greeting")...),
 			wantResult: 0,
@@ -382,8 +361,7 @@ func TestHandleFrameRead(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, payload := call(t, s, ads.CmdRead, tt.payload)
-			// READ errors use the 8-byte {Result, ReadLength=0} shape:
-			// the client parses READ responses as AoEReadResponseHeader.
+			// READ errors use the 8-byte error shape.
 			if tt.wantResult != 0 {
 				if len(payload) != 8 {
 					t.Fatalf("error payload = %d bytes, want 8", len(payload))
@@ -578,13 +556,11 @@ func TestHandleFrameWrite(t *testing.T) {
 }
 
 func TestHandleFrameDownload(t *testing.T) {
-	// Two new symbols: a writable DINT and a read-only WORD. Handles are
-	// assigned in insertion order, so on top of testServer's five they
-	// land on 6 and 7.
+	// Two new symbols land on handles 6 and 7.
 	dlBlob := append(dlEntry("MAIN.dlInt", "DINT", ads.DTDInt, 4, 0, 0),
 		dlEntry("MAIN.dlRO", "WORD", ads.DTWord, 2, ads.SymFlagReadOnly, 0)...)
 
-	// download issues one CMD_WRITE with the blob and checks the result.
+	// download issues one CMD_WRITE with the blob.
 	download := func(t *testing.T, s *Server, blob []byte) uint32 {
 		t.Helper()
 		_, payload := call(t, s, ads.CmdWrite,
@@ -617,8 +593,7 @@ func TestHandleFrameDownload(t *testing.T) {
 			t.Errorf("dlRO = %+v, want handle 7, WORD, read-only, zeroed 2 bytes", sym)
 		}
 
-		// The new symbols are usable through the regular paths: resolve
-		// by name, read by handle, and the upload info grows.
+		// The new symbols work through the regular paths.
 		_, p := call(t, s, ads.CmdRead, readPayload(ads.IGrpSymHndByName, 0, 4, []byte("MAIN.dlInt")...))
 		if got := u32At(p, 8); got != 6 {
 			t.Errorf("handle by name = %d, want 6", got)
@@ -640,7 +615,7 @@ func TestHandleFrameDownload(t *testing.T) {
 		if got := download(t, s, dlBlob); got != 0 {
 			t.Fatalf("first download: result = 0x%X", got)
 		}
-		// Set a value through the handle, then download the same blob.
+		// Set a value, then download the same blob.
 		_, p := call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 6, 4, 7, 0, 0, 0))
 		if got := u32At(p, 0); got != 0 {
 			t.Fatalf("value write: result = 0x%X", got)
@@ -694,8 +669,7 @@ func TestHandleFrameDownload(t *testing.T) {
 		if got := u32At(p, 0); got != 0 {
 			t.Fatalf("value write: result = 0x%X", got)
 		}
-		// Same name, narrower type: the handle stays, the value is
-		// re-zeroed at the new size.
+		// Same name, narrower type: value re-zeroed.
 		if got := download(t, s, dlEntry("MAIN.dlInt", "INT", ads.DTInt, 2, 0, 0)); got != 0 {
 			t.Fatalf("re-download: result = 0x%X", got)
 		}
@@ -856,9 +830,7 @@ func TestHandleFrameReadWrite(t *testing.T) {
 	}
 }
 
-// TestHandleFrameReadWriteAtomicity runs concurrent writers and readers
-// against one symbol: every value a reader sees must be one a writer
-// actually wrote — never a torn or mixed value (roadmap S3 test list).
+// TestHandleFrameReadWriteAtomicity: no torn writes.
 func TestHandleFrameReadWriteAtomicity(t *testing.T) {
 	s := testServer(t)
 	if _, err := s.Table().Add("MAIN.atomic", ads.DTDInt, make([]byte, 4), true); err != nil {
@@ -924,13 +896,7 @@ func TestHandleFrameReadWriteAtomicity(t *testing.T) {
 	}
 }
 
-// TestHandleFrameBigType drives BIGTYPE (struct/array/user-defined)
-// symbols end-to-end through the handler: reads return the raw memory
-// image, writes enforce the exact-size rule, READ_WRITE round-trips the
-// bytes, 0xF007 reports the buffer size, the upload blob carries the
-// BIGTYPE type name, and a download blob may define BIGTYPE symbols. It
-// uses its own fixture — testServer's layout is pinned by the upload-info
-// count assertion above.
+// TestHandleFrameBigType drives BIGTYPE symbols.
 func TestHandleFrameBigType(t *testing.T) {
 	s := NewServer("TESTSERVER", 851)
 	tbl := s.Table()
@@ -1010,7 +976,7 @@ func TestHandleFrameBigType(t *testing.T) {
 			t.Errorf("info Size = %d, want 4", got)
 		}
 
-		// The upload blob carries the BIGTYPE entries at their sizes.
+		// The upload blob carries the BIGTYPE entries.
 		_, p = call(t, s, ads.CmdRead, readPayload(ads.IGrpSymUploadInfo, 0, 8))
 		count, size := u32At(p, 8), u32At(p, 12)
 		if count != 2 || size == 0 {

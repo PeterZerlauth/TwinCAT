@@ -11,14 +11,10 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// End-to-end tests for the Secure ADS server listener (S3): the full path
-// from a TLS dial through the TlsConnectInfo exchange, port allocation, and
-// headerless frame serving, with real crypto and real conns.
+// End-to-end tests for the Secure ADS TLS listener.
 
-// freeTestPort returns a TCP port that is free at the time of the call. The
-// listener is closed immediately; the small TOCTOU window is acceptable in
-// tests (the same pattern the ephemeral ":0" listener uses, made explicit
-// because the TLS listener needs a concrete port).
+// freeTestPort returns a TCP port free right now.
+// Closed at once; the TOCTOU window is fine here.
 func freeTestPort(t *testing.T) int {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -30,9 +26,7 @@ func freeTestPort(t *testing.T) int {
 	return port
 }
 
-// certFingerprint returns the hex SHA-256 fingerprint of the key pair in
-// certFile/keyFile — what a SelfSigned-mode client pins (SECURE_ADS_SPEC.md
-// §7.2).
+// certFingerprint returns the hex SHA-256 fingerprint.
 func certFingerprint(t *testing.T, certFile, keyFile string) string {
 	t.Helper()
 	pair, err := tls.LoadX509KeyPair(certFile, keyFile)
@@ -43,9 +37,8 @@ func certFingerprint(t *testing.T, certFile, keyFile string) string {
 	return fmt.Sprintf("%x", sum)
 }
 
-// tlsHandshakeClient dials the router's TLS listener, verifies the server
-// certificate fingerprint, and runs the client half of the TlsConnectInfo
-// exchange (SECURE_ADS_SPEC.md §3). It returns the handshaked conn.
+// tlsHandshakeClient dials TLS and verifies the cert.
+// Then runs the client half of the TlsConnectInfo.
 func tlsHandshakeClient(t *testing.T, addr string, netId ads.NetId, fingerprint string) *tls.Conn {
 	t.Helper()
 	conn, err := tls.Dial("tcp", addr, &tls.Config{
@@ -81,7 +74,7 @@ func tlsHandshakeClient(t *testing.T, addr string, netId ads.NetId, fingerprint 
 	return conn
 }
 
-// readFrameSecure reads one headerless AoE frame (the TLS twin of readFrame).
+// readFrameSecure reads one headerless AoE frame.
 func readFrameSecure(t *testing.T, r io.Reader) (ads.Header, []byte) {
 	t.Helper()
 	hdr, payload, err := ads.DecodeFrameSecure(r)
@@ -91,8 +84,7 @@ func readFrameSecure(t *testing.T, r io.Reader) (ads.Header, []byte) {
 	return hdr, payload
 }
 
-// startServerTLS is the TLS twin of startServer: it registers a port over a
-// TLS conn and answers every request frame with a "pong" payload.
+// startServerTLS registers a port and answers "pong".
 func startServerTLS(t *testing.T, r *Router, addr, fingerprint string, port uint16) *tls.Conn {
 	t.Helper()
 	c := tlsHandshakeClient(t, addr, testNetId, fingerprint)
@@ -135,11 +127,8 @@ func startServerTLS(t *testing.T, r *Router, addr, fingerprint string, port uint
 	return c
 }
 
-// TestTLSListenerEndToEnd walks the full Secure ADS server path: a TLS server
-// conn registers a port, a TLS client conn (port allocated at accept) sends a
-// data frame, and the "pong" response travels back through the router —
-// proving handshake, TlsConnectInfo, port allocation, and headerless frame
-// serving all work together (SECURE_ADS_SPEC.md §13 S3).
+// TestTLSListenerEndToEnd: full TLS server path.
+// Handshake, TlsConnectInfo, ports, frames.
 func TestTLSListenerEndToEnd(t *testing.T) {
 	certFile, keyFile := writeSelfSignedCert(t)
 	fingerprint := certFingerprint(t, certFile, keyFile)
@@ -160,13 +149,12 @@ func TestTLSListenerEndToEnd(t *testing.T) {
 	addr := fmt.Sprintf("127.0.0.1:%d", r.tlsPort)
 	startServerTLS(t, r, addr, fingerprint, 851)
 
-	// Client conn over TLS: serveTLSConn already allocated its pool port
-	// at accept (TLS conns get no PortConnect — that handshake is plain-
-	// listener only). Requests may claim any source port, AdsLib-style.
+	// TLS conns get a pool port at accept; no PortConnect.
+	// Requests may claim any source port, AdsLib-style.
 	cli := tlsHandshakeClient(t, addr, remoteNetId, fingerprint)
 	const srcPort = uint16(30050)
 
-	// Data frame → router → registered server port → "pong" back.
+	// Data frame → router → server port → "pong" back.
 	dataPay := []byte("tls-read")
 	dataReq := requestHeader(ads.CmdRead, 42, testNetId, 851, srcPort, dataPay)
 	if _, err := cli.Write(ads.EncodeFrameSecure(dataReq, dataPay)); err != nil {
@@ -184,10 +172,8 @@ func TestTLSListenerEndToEnd(t *testing.T) {
 	}
 }
 
-// TestTLSListenerRefusesBadFingerprint checks the client-side pin: a client
-// configured with the wrong fingerprint must not accept the server cert.
-// (The listener itself allows any TLS peer; pinning is a client decision,
-// SECURE_ADS_SPEC.md §7.2.)
+// TestTLSListenerRefusesBadFingerprint: client pin.
+// A wrong fingerprint must not match the cert.
 func TestTLSListenerRefusesBadFingerprint(t *testing.T) {
 	certFile, keyFile := writeSelfSignedCert(t)
 
@@ -201,7 +187,7 @@ func TestTLSListenerRefusesBadFingerprint(t *testing.T) {
 
 	addr := fmt.Sprintf("127.0.0.1:%d", r.tlsPort)
 
-	// A wrong (all-zero) fingerprint must not match the real server cert.
+	// A wrong (all-zero) fingerprint must not match.
 	wrong := fmt.Sprintf("%x", [32]byte{})
 	conn, err := tls.Dial("tcp", addr, &tls.Config{InsecureSkipVerify: true})
 	if err != nil {

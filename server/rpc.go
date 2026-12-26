@@ -9,66 +9,19 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// RPC method invocation (phase 3, user priority 2026-12-22). The vendored
-// AdsLib has no RPC support, so the wire format is a documented
-// server-defined convention (like the name-based write 0xF004), grounded in
-// TwinCAT ADS .NET's InvokeRpcMethod semantics: the client names a symbol
-// path (the RPC-enabled object, e.g. MAIN.fbCalculator) and a method name
-// (the PLC method carries {attribute 'TcRpcEnable'}), passes the method's
-// VAR_INPUT arguments, and receives the return value plus any OUT
-// parameters. All declared input parameters are required; method visibility
-// does not affect external callability.
-//
-// Wire format (see ads/cmd.go IGrpRpcCall/IGrpRpcMethodInfo):
-//
-//	0xF00E (CmdRead): request = 12-byte header + NUL-terminated symbol path
-//	  + NUL-terminated method name; response data = the parameter
-//	  declarations {retDataType u32, retSize u32, inCount u32, per in
-//	  (dataType, size) u32 pairs, outCount u32, per out (dataType, size)
-//	  u32 pairs} so the client can encode its arguments.
-//	0xF00D (CmdReadWrite): request write data = NUL-terminated symbol path
-//	  + NUL-terminated method name + u32 arg count + per argument
-//	  (u32 length, bytes); response read data = u32 return length + return
-//	  bytes + u32 OUT count + per OUT (u32 length, bytes).
-//
-// Parameter values use the ads.RpcEncodeParam/RpcDecodeParam codec: fixed
-// types carry their native wire image, STRING/WSTRING the NUL-terminated
-// PLC buffer (the declaration's Size is the buffer), BIGTYPE the raw
-// memory image.
-//
-// Fidelity to the PLC flow: the symbol the method belongs to must exist in
-// the symbol table — a real TwinCAT runtime resolves the symbol path first
-// (Find Symbol → Verify RPC Flag → Lookup Method) and fails with
-// ErrSymbolNotFound when it does not. The TCCOMIFACEPTR symbol flag that
-// marks RPC-enabled symbols on a real PLC is not enforced here (the
-// registry is authoritative); enforcing it is future work.
+// RPC invocation is a server-defined wire convention.
+// Calls ride 0xF00D; declarations ride 0xF00E.
 
-// rpcParam declares one RPC method parameter: its name (documentation and
-// error messages only — the wire carries types, not names) and its data
-// type (an ads.DT* code). Size is the wire size for the variable-size types
-// — the whole NUL-terminated PLC buffer for STRING/WSTRING (the buffer for
-// STRING(size-1)/WSTRING(size/2-1)) and the memory image length for
-// BIGTYPE — and must be 0 (or the type's fixed size) for every fixed-size
-// type. DTVoid is only valid as a method's return type (no return value).
+// rpcParam declares one RPC method parameter.
+// Name is docs-only; the wire carries type and size.
 type rpcParam struct {
 	Name     string
 	DataType uint32
 	Size     int
 }
 
-// rpcMethod is one server-exposed RPC method. SymbolPath names the RPC-
-// enabled object the method belongs to (it must exist in the server's
-// symbol table — see the fidelity note above); MethodName the method. In
-// declares the required VAR_INPUT parameters, Ret the return value
-// (DataType DTVoid = the method returns nothing), Out the OUT parameters.
-// Invoke executes the method: in holds the decoded arguments (native Go
-// values per ads.RpcDecodeParam), and it returns the return value, the OUT
-// values (nil when there are none) and an error — an *ads.Error's code is
-// written back to the client as the response Result, any other error as
-// ErrDeviceError.
-//
-// Register with Server.registerRpcMethod before the server serves; the
-// method table is not meant to change while requests are in flight.
+// rpcMethod is one server-exposed RPC method.
+// Invoke runs it; errors' ads codes reach the client.
 type rpcMethod struct {
 	SymbolPath string
 	MethodName string
@@ -78,20 +31,14 @@ type rpcMethod struct {
 	Invoke     func(in []any) (ret any, out []any, err error)
 }
 
-// rpcKey identifies a registered method by symbol path and method name.
+// rpcKey identifies a registered RPC method.
 type rpcKey struct {
 	path   string
 	method string
 }
 
-// registerRpcMethod registers an RPC method. It validates the declaration
-// (non-empty symbol path and method name, a non-nil Invoke, every parameter
-// a supported data type with a sane size — variable-size types need their
-// buffer size, fixed-size types must not declare a wrong one, DTVoid only
-// as the return type), requires the symbol to exist in the table, and
-// rejects a duplicate (symbol path, method name) with ErrDeviceExists. The
-// parameter declarations are copied; later mutation of the argument never
-// touches the registry.
+// registerRpcMethod registers a validated RPC method.
+// The symbol must exist; duplicates are rejected.
 func (s *Server) registerRpcMethod(m rpcMethod) error {
 	if m.SymbolPath == "" {
 		return symError(ads.ErrDeviceInvalidParam.Code, "register rpc: empty symbol path")
@@ -103,8 +50,7 @@ func (s *Server) registerRpcMethod(m rpcMethod) error {
 		return symError(ads.ErrDeviceInvalidParam.Code,
 			fmt.Sprintf("register rpc %s.%s: nil Invoke", m.SymbolPath, m.MethodName))
 	}
-	// The symbol the method belongs to must exist (fidelity: a real
-	// runtime resolves the symbol path first).
+	// The method's symbol must exist in the table.
 	if _, err := s.table.Get(m.SymbolPath); err != nil {
 		return err
 	}
@@ -139,8 +85,7 @@ func (s *Server) registerRpcMethod(m rpcMethod) error {
 	return nil
 }
 
-// cloneRpcParams deep-copies a parameter slice so registry state cannot be
-// mutated through the caller's slices.
+// cloneRpcParams deep-copies a parameter slice.
 func cloneRpcParams(in []rpcParam) []rpcParam {
 	if in == nil {
 		return nil
@@ -148,11 +93,8 @@ func cloneRpcParams(in []rpcParam) []rpcParam {
 	return append(make([]rpcParam, 0, len(in)), in...)
 }
 
-// validateRpcParam checks one declared parameter. allowVoid marks the
-// method's return type, where DTVoid means "no return value"; input and
-// output parameters must carry a real type. Variable-size types (STRING/
-// WSTRING/BIGTYPE) need a valid buffer size; fixed-size types must declare
-// 0 or their exact wire size.
+// validateRpcParam checks one declared parameter.
+// allowVoid permits DTVoid as a return type only.
 func validateRpcParam(what string, p rpcParam, allowVoid bool) error {
 	if allowVoid && p.DataType == ads.DTVoid {
 		return nil
@@ -177,26 +119,23 @@ func validateRpcParam(what string, p rpcParam, allowVoid bool) error {
 				what, p.DataType, p.Size))
 	}
 	if p.Size != vs {
-		// variableSize returned the input size unchanged for every type it
-		// accepts, so this only fires on a size it rejected — unreachable;
-		// kept for symmetry with the fixed-size branch above.
+		// Unreachable: variableSize rejects bad sizes
+		// before this; kept for symmetry.
 		return symError(ads.ErrDeviceInvalidParam.Code,
 			fmt.Sprintf("register rpc %s: invalid size %d for data type 0x%X", what, p.Size, p.DataType))
 	}
 	return nil
 }
 
-// lookupRpcMethod returns the registered method for (path, method), or nil.
+// lookupRpcMethod returns the method, or nil.
 func (s *Server) lookupRpcMethod(path, method string) *rpcMethod {
 	s.rpcMu.Lock()
 	defer s.rpcMu.Unlock()
 	return s.rpcMethods[rpcKey{path: path, method: method}]
 }
 
-// rpcMethodInfo serves index group 0xF00E (CmdRead): the parameter
-// declarations of one registered method, so a client can encode its
-// arguments without a priori knowledge. tail carries the NUL-terminated
-// symbol path and method name after the request header.
+// rpcMethodInfo serves the 0xF00E declarations.
+// They let a client encode its arguments.
 func (s *Server) rpcMethodInfo(tail []byte, size uint32) ([]byte, error) {
 	path, rest, err := splitRpcNames(tail)
 	if err != nil {
@@ -211,8 +150,7 @@ func (s *Server) rpcMethodInfo(tail []byte, size uint32) ([]byte, error) {
 		return nil, symError(ads.ErrSymbolNotFound.Code,
 			fmt.Sprintf("rpc info %s.%s", path, method))
 	}
-	// The symbol must exist (the same rule as a call; registration
-	// enforced it, a re-check keeps the two paths consistent).
+	// The symbol must exist, matching the call path.
 	if _, err := s.table.Get(path); err != nil {
 		return nil, err
 	}
@@ -232,9 +170,7 @@ func (s *Server) rpcMethodInfo(tail []byte, size uint32) ([]byte, error) {
 	return clampRead(b, size), nil
 }
 
-// rpcParamWireSize reports the wire size a declared parameter occupies: the
-// type's fixed size for fixed-size types, the declared buffer size for the
-// variable-size ones.
+// rpcParamWireSize reports a parameter's wire size.
 func rpcParamWireSize(p rpcParam) int {
 	if n, ok := typeSize(p.DataType); ok {
 		return n
@@ -242,10 +178,8 @@ func rpcParamWireSize(p rpcParam) int {
 	return p.Size
 }
 
-// rpcCall serves index group 0xF00D (CmdReadWrite): invoke one registered
-// RPC method. The write data carries the symbol path, the method name and
-// the encoded input arguments; the read data carries the return value and
-// the OUT parameters (see the wire-format note at the top of the file).
+// rpcCall serves 0xF00D: invoke one RPC method.
+// Args ride the write data; results the read data.
 func (s *Server) rpcCall(req ads.ReadWriteRequest) ([]byte, error) {
 	path, rest, err := splitRpcNames(req.WriteData)
 	if err != nil {
@@ -260,8 +194,7 @@ func (s *Server) rpcCall(req ads.ReadWriteRequest) ([]byte, error) {
 		return nil, symError(ads.ErrSymbolNotFound.Code,
 			fmt.Sprintf("rpc call %s.%s", path, method))
 	}
-	// The symbol must exist — a real runtime resolves it first and fails
-	// with ErrSymbolNotFound when it does not.
+	// The symbol must exist before the method runs.
 	if _, err := s.table.Get(path); err != nil {
 		return nil, err
 	}
@@ -285,7 +218,7 @@ func (s *Server) rpcCall(req ads.ReadWriteRequest) ([]byte, error) {
 	}
 	ret, out, callErr := m.Invoke(in)
 	if callErr != nil {
-		// An *ads.Error from the method carries its code to the client;
+		// An *ads.Error's code reaches the client;
 		// anything else reports as a device error.
 		var ae *ads.Error
 		if errors.As(callErr, &ae) {
@@ -320,9 +253,8 @@ func (s *Server) rpcCall(req ads.ReadWriteRequest) ([]byte, error) {
 		b = appendU32(b, uint32(len(ob)))
 		b = append(b, ob...)
 	}
-	// A structured response must fit the client's read buffer whole:
-	// truncating it would corrupt the length-prefixed framing (the built-in
-	// index groups clamp silently because their payloads are opaque).
+	// A structured response must fit the read
+	// buffer whole; truncating corrupts framing.
 	if uint32(len(b)) > req.ReadSize {
 		return nil, symError(ads.ErrInvalidSize.Code,
 			fmt.Sprintf("rpc call %s.%s: response %d bytes exceeds read size %d",
@@ -331,9 +263,8 @@ func (s *Server) rpcCall(req ads.ReadWriteRequest) ([]byte, error) {
 	return b, nil
 }
 
-// splitRpcNames splits one NUL-terminated string off the front of b and
-// returns it with the remaining bytes. An empty string is a bad payload,
-// not a missing symbol (the same rule as symbolName).
+// splitRpcNames splits one NUL-terminated string
+// off the front of b, with the remaining bytes.
 func splitRpcNames(b []byte) (string, []byte, error) {
 	i := bytes.IndexByte(b, 0)
 	if i < 0 {
@@ -347,9 +278,8 @@ func splitRpcNames(b []byte) (string, []byte, error) {
 	return name, b[i+1:], nil
 }
 
-// splitRpcArgs parses the argument list behind the method name: a u32 count
-// followed by that many (u32 length, bytes) entries. Every length is
-// bounds-checked against the payload.
+// splitRpcArgs parses the encoded argument list.
+// Every length is bounds-checked against the payload.
 func splitRpcArgs(b []byte) ([][]byte, error) {
 	if len(b) < 4 {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code, "rpc: missing argument count")

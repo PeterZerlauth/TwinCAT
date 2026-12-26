@@ -1,37 +1,7 @@
 //go:build cxx
 
-// End-to-end wire-level tests that drive the Go AMS server and router with
-// Beckhoff's own AdsTool CLI (third_party/ADS/AdsTool, built by
-// cxx/build.sh), an independent external client:
-//
-//	adstool -> Go router (:ephemeral) -> Go server (port 851)
-//
-// Unlike the hand-written server_client harness, adstool speaks its real
-// command grammar, so these tests verify the wire formats the way an
-// outside tooling sees them: the symbol upload (0xF00C/0xF00B) via
-// `plc show-symbols`, the name→handle lookup (0xF003) plus handle IO
-// (0xF005) via `var` and `plc read-symbol`/`write-symbol`, raw index-group
-// IO via `raw`, and READ_STATE via `state`.
-//
-// Invocation (AdsTool pops the target first, then the global options):
-//
-//	adstool <routerNetID>:<port> --gw=<router TCP addr> <command> ...
-//
-// Two caveats baked into the assertions below:
-//
-//   - The OS masks exit statuses to 8 bits, so an ADS error like 0x0723
-//     (1827) surfaces as 35. Failure paths therefore assert "non-zero",
-//     not the exact code; the exact code is visible in adstool's logged
-//     stderr.
-//   - AdsTool's `netid` command queries an AMS router over UDP (port
-//     48898), which the Go router does not serve (TCP-only). That command
-//     is therefore not testable here — a router-side gap, not a server
-//     parity one.
-//
-// Gated behind the "cxx" build tag like the server_client harness. Build
-// with integration/server/cxx/build.sh, then run:
-//
-//	go test -tags cxx ./integration/server/ -v
+// Wire tests: Go server driven by the AdsTool CLI.
+// adstool -> Go router -> Go server (port 851).
 
 package integration
 
@@ -48,18 +18,12 @@ import (
 	"time"
 )
 
-// adstoolTimeout bounds a single adstool run. AdsLib's connect timeout
-// defaults to 20 s; everything here is loopback, so anything approaching
-// the bound is a hang, not slowness.
+// adstoolTimeout bounds a single adstool run.
+// Anything near it means a hang, not slowness.
 const adstoolTimeout = 30 * time.Second
 
-// runAdstool execs adstool against the router at gwAddr, with the given
-// stdin payload and command arguments (the target and --gw are prepended).
-// It returns stdout, stderr, the exit code, and whether the timeout fired.
-//
-// stdin is always wired to a reader (empty when nil): AdsTool reads stdin
-// to EOF whenever it is not a terminal, which is the case under a test
-// harness, so a nil stdin would otherwise block on an inherited pipe.
+// runAdstool execs adstool and reports its results.
+// stdin is always wired: AdsTool reads it to EOF.
 func runAdstool(t *testing.T, bin, gwAddr string, stdin []byte, args ...string) (stdout, stderr string, exitCode int, timedOut bool) {
 	t.Helper()
 
@@ -97,8 +61,8 @@ func runAdstool(t *testing.T, bin, gwAddr string, stdin []byte, args ...string) 
 	return outBuf.String(), errBuf.String(), 0, false
 }
 
-// requireAdstoolOK runs adstool and fails the test unless it exits 0,
-// returning its stdout.
+// requireAdstoolOK runs adstool, failing the test
+// unless it exits 0; returns its stdout.
 func requireAdstoolOK(t *testing.T, bin, gwAddr string, stdin []byte, args ...string) string {
 	t.Helper()
 
@@ -112,9 +76,8 @@ func requireAdstoolOK(t *testing.T, bin, gwAddr string, stdin []byte, args ...st
 	return out
 }
 
-// adstoolExitCode runs adstool and returns its exit code, failing the test
-// on a hang. Used for the negative paths, where a non-zero code is the
-// expected outcome.
+// adstoolExitCode runs adstool and returns its exit
+// code, failing on a hang. For negative paths.
 func adstoolExitCode(t *testing.T, bin, gwAddr string, stdin []byte, args ...string) int {
 	t.Helper()
 
@@ -125,9 +88,8 @@ func adstoolExitCode(t *testing.T, bin, gwAddr string, stdin []byte, args ...str
 	return code
 }
 
-// TestAdsToolState checks READ_STATE through adstool: the server starts in
-// CONFIG and a successful router registration flips it to RUN (5), which
-// `state` must report, and `state --compare` must accept/reject accordingly.
+// TestAdsToolState checks READ_STATE via adstool: the
+// server is RUN after registration; --compare matches.
 func TestAdsToolState(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
@@ -146,10 +108,8 @@ func TestAdsToolState(t *testing.T) {
 	}
 }
 
-// TestAdsToolVar checks the `var` command's typed IO: 0xF003 name→handle
-// lookup, 0xF005 reads with decimal printing for the 1/2/4/8-byte sizes,
-// typed writes, and the server's error responses (read-only write, unknown
-// symbol).
+// TestAdsToolVar checks the var command: 0xF003 name
+// lookup, 0xF005 typed IO, and server error responses.
 func TestAdsToolVar(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
@@ -174,8 +134,7 @@ func TestAdsToolVar(t *testing.T) {
 		t.Errorf("read-back after write = %q, want %q", got, "1234")
 	}
 
-	// Read-only symbol: the write must be denied (0x0723 ACCESS_DENIED,
-	// masked to a non-zero exit status).
+	// Read-only: write denied (0x0723, non-zero exit).
 	if code := adstoolExitCode(t, bin, gw, nil, "var", "--type=WORD", "MAIN.roConst", "5"); code == 0 {
 		t.Errorf("write to read-only symbol exited 0, want non-zero")
 	}
@@ -186,31 +145,28 @@ func TestAdsToolVar(t *testing.T) {
 	}
 }
 
-// TestAdsToolRaw checks the `raw` command against the server's raw
-// index-group IO: a pure read (--read=N, empty stdin) prints the raw bytes,
-// a pure write (stdin payload, no --read) prints nothing, and both together
-// exercise the atomic read-write (0xF005 write-then-read).
+// TestAdsToolRaw checks the raw command: pure reads,
+// pure writes, and the atomic read-write (0xF005).
 func TestAdsToolRaw(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
 	startGoServer(t, r, "", false)
 	gw := r.Address()
 
-	// Pure read of handle 1 (MAIN.nCounter): 4 raw bytes, no newline.
+	// Pure read: 4 raw bytes, no newline.
 	out := requireAdstoolOK(t, bin, gw, nil, "raw", "--read=4", "0xF005", "1")
 	if out != string([]byte{42, 0, 0, 0}) {
 		t.Errorf("raw read = % x, want 2b 00 00 00", []byte(out))
 	}
 
-	// Pure write: the stdin payload is the write data, stdout stays empty;
-	// the value must be visible afterwards.
+	// Pure write: stdin is the data, stdout is empty.
 	requireAdstoolOK(t, bin, gw, []byte{7, 0, 0, 0}, "raw", "0xF005", "1")
 	out = requireAdstoolOK(t, bin, gw, nil, "var", "--type=DWORD", "MAIN.nCounter")
 	if got := strings.TrimSpace(out); got != "7" {
 		t.Errorf("read-back after raw write = %q, want %q", got, "7")
 	}
 
-	// Read-write: write the stdin payload, then print the post-write read.
+	// Read-write: write stdin, then print the read.
 	out = requireAdstoolOK(t, bin, gw, []byte{9, 0, 0, 0}, "raw", "--read=4", "0xF005", "1")
 	if out != string([]byte{9, 0, 0, 0}) {
 		t.Errorf("raw read-write output = % x, want 09 00 00 00", []byte(out))
@@ -221,19 +177,16 @@ func TestAdsToolRaw(t *testing.T) {
 	}
 }
 
-// TestAdsToolPlc checks the `plc` command family over the symbol upload:
-// show-symbols walks the 0xF00C/0xF00B blob, read-symbol/write-symbol do
-// typed IO (decimal printing per dataType, raw bytes for BIGTYPE) with the
-// whole-buffer write for composite types, and unknown symbols are rejected.
+// TestAdsToolPlc checks the plc family: show-symbols
+// walks the upload blob; read/write-symbol do typed IO.
 func TestAdsToolPlc(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
 	startGoServer(t, r, "", false)
 	gw := r.Address()
 
-	// show-symbols prints one JSON object per entry; the hex fields are
-	// lowercase. The dataType assertion keeps its trailing comma so it
-	// matches DINT (0x3) exactly and not any 0x3x code.
+	// show-symbols prints JSON per entry; hex fields
+	// are lowercase.
 	out := requireAdstoolOK(t, bin, gw, nil, "plc", "show-symbols")
 	for _, want := range []string{
 		`"name": "MAIN.nCounter"`,
@@ -262,8 +215,7 @@ func TestAdsToolPlc(t *testing.T) {
 		}
 	}
 
-	// BIGTYPE has no decimal printing: the raw bytes go to stdout (the
-	// "unsupported dataType" warning goes to stderr).
+	// BIGTYPE prints raw bytes; warning goes to stderr.
 	out = requireAdstoolOK(t, bin, gw, nil, "plc", "read-symbol", "MAIN.pt")
 	if out != string([]byte{1, 2, 3, 4}) {
 		t.Errorf("read-symbol MAIN.pt = % x, want 01 02 03 04", []byte(out))
@@ -276,8 +228,7 @@ func TestAdsToolPlc(t *testing.T) {
 		t.Errorf("read-back after write-symbol = %q, want %q", got, "99")
 	}
 
-	// BIGTYPE write: the default branch resizes the value to the symbol's
-	// whole-buffer size (4 bytes here) and writes it.
+	// BIGTYPE write resizes to the symbol's buffer size.
 	requireAdstoolOK(t, bin, gw, nil, "plc", "write-symbol", "MAIN.pt", "abcd")
 	if out := requireAdstoolOK(t, bin, gw, nil, "plc", "read-symbol", "MAIN.pt"); out != "abcd" {
 		t.Errorf("read-back after BIGTYPE write = %q, want %q", out, "abcd")
@@ -289,19 +240,15 @@ func TestAdsToolPlc(t *testing.T) {
 	}
 }
 
-// TestAdsToolSysServ checks the `sysserv` command: reconfig drives the
-// SysServAccess::Reconfig contract against the Go server — read the
-// SYSTEMSERVICE_SYSSERV_STATE group (240), WRITE_CONTROL(ADSSTATE_RECONFIG),
-// then poll until the restart counter changes and the device is back in
-// CONFIG. A successful reconfig exits 0 and leaves the server in CONFIG (15).
+// TestAdsToolSysServ checks `sysserv`: reconfig drives
+// the Reconfig contract, leaving the server in CONFIG.
 func TestAdsToolSysServ(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
 	startGoServer(t, r, "", false)
 	gw := r.Address()
 
-	// The server starts registered (RUN); reconfig must restart it into
-	// CONFIG and exit 0 (SysServAccess::Reconfig's success path).
+	// Reconfig restarts the server into CONFIG, exit 0.
 	requireAdstoolOK(t, bin, gw, nil, "sysserv", "reconfig")
 
 	// After the reconfig the device sits in CONFIG (15).
@@ -311,12 +258,8 @@ func TestAdsToolSysServ(t *testing.T) {
 	}
 }
 
-// TestAdsToolFile checks the `file` command family against the server's
-// file service (SYSTEMSERVICE_F* groups): the write/read round trip
-// (FOPEN/FWRITE/FCLOSE and FOPEN/FREAD with the EOF-is-success contract),
-// --append, ENSURE_DIR's parent creation, find's directory walk, rename's
-// OVERWRITE gate, and delete — each verified both through adstool's exit
-// status and on the host side of the jail root.
+// TestAdsToolFile checks the file service: write/read,
+// append, ENSURE_DIR, find, rename, delete.
 func TestAdsToolFile(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
@@ -334,16 +277,14 @@ func TestAdsToolFile(t *testing.T) {
 		return string(b)
 	}
 
-	// Write: stdin becomes the file's content (WRITE|BINARY|PLUS|
-	// ENSURE_DIR — no OVERWRITE, so the open must truncate unconditionally).
+	// Write: stdin becomes the content; open truncates.
 	requireAdstoolOK(t, bin, gw, []byte("hello from adstool"),
 		"file", "write", "/greeting.txt")
 	if got := hostContent(t, "greeting.txt"); got != "hello from adstool" {
 		t.Errorf("host file after write = %q, want %q", got, "hello from adstool")
 	}
 
-	// Read: the whole file comes back over FREAD; the 1MB loop ends when
-	// the server answers EOF with zero bytes (exit 0, not 1804).
+	// Read: FREAD returns the file; EOF ends the loop.
 	out := requireAdstoolOK(t, bin, gw, nil, "file", "read", "/greeting.txt")
 	if got := strings.TrimSpace(out); got != "hello from adstool" {
 		t.Errorf("file read = %q, want %q", got, "hello from adstool")
@@ -355,25 +296,24 @@ func TestAdsToolFile(t *testing.T) {
 		t.Errorf("host file after append = %q, want %q", got, "hello from adstool more")
 	}
 
-	// ENSURE_DIR: a write into a missing directory creates it.
+	// ENSURE_DIR: a write creates missing directories.
 	requireAdstoolOK(t, bin, gw, []byte("nested"), "file", "write", "/sub/nested.txt")
 	if got := hostContent(t, filepath.Join("sub", "nested.txt")); got != "nested" {
 		t.Errorf("host file after ENSURE_DIR write = %q, want %q", got, "nested")
 	}
 
-	// Find: the walk covers the whole jail (default maxdepth) — both the
-	// top-level file and the nested one show up.
+	// Find walks the whole jail; both files show up.
 	out = requireAdstoolOK(t, bin, gw, nil, "file", "find", "/")
 	if !strings.Contains(out, "greeting.txt") || !strings.Contains(out, "nested.txt") {
 		t.Errorf("file find / output missing entries:\n%s", out)
 	}
 
-	// Find a missing base path: AdsFile::Find returns 1804 (non-zero exit).
+	// Find on a missing path: exit non-zero (1804).
 	if code := adstoolExitCode(t, bin, gw, nil, "file", "find", "/nope"); code == 0 {
 		t.Errorf("file find /nope exited 0, want non-zero (1804)")
 	}
 
-	// Read a missing file: FOPEN fails with 1804 (non-zero exit).
+	// Read a missing file: FOPEN fails (1804).
 	if code := adstoolExitCode(t, bin, gw, nil, "file", "read", "/nope.txt"); code == 0 {
 		t.Errorf("file read /nope.txt exited 0, want non-zero (1804)")
 	}
@@ -387,8 +327,7 @@ func TestAdsToolFile(t *testing.T) {
 		t.Errorf("renamed.txt content = %q, want the moved content", got)
 	}
 
-	// Rename onto an existing destination without --overwrite fails
-	// (ErrDeviceExists); with --overwrite it replaces.
+	// Rename needs --overwrite onto an existing dest.
 	requireAdstoolOK(t, bin, gw, []byte("other"), "file", "write", "/other.txt")
 	if code := adstoolExitCode(t, bin, gw, nil,
 		"file", "rename", "/renamed.txt", "/other.txt"); code == 0 {
@@ -400,7 +339,7 @@ func TestAdsToolFile(t *testing.T) {
 		t.Errorf("other.txt after --overwrite rename = %q, want the renamed content", got)
 	}
 
-	// Delete: the file goes away; a second delete fails (1804).
+	// Delete removes the file; second delete fails.
 	requireAdstoolOK(t, bin, gw, nil, "file", "delete", "/other.txt")
 	if _, err := os.Lstat(hostPath("other.txt")); !os.IsNotExist(err) {
 		t.Errorf("other.txt still exists after delete: %v", err)
@@ -410,11 +349,8 @@ func TestAdsToolFile(t *testing.T) {
 	}
 }
 
-// TestAdsToolStartProcess checks the startprocess command against the
-// server's process-spawning service (SYSTEMSERVICE_STARTPROCESS, group
-// 500 over CmdWrite): adstool sends the AdsStartProcessHeader image and
-// the server spawns a detached child; a server without the service
-// answers ErrServiceNotSupported (non-zero exit).
+// TestAdsToolStartProcess checks the process-spawning
+// service: detached spawn, and refusal without it.
 func TestAdsToolStartProcess(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
@@ -422,22 +358,18 @@ func TestAdsToolStartProcess(t *testing.T) {
 	startGoServer(t, r, "", true)
 	gw := r.Address()
 
-	// Spawn a detached child with a working directory: adstool exits 0
-	// once the server started the process; the child's side effect (the
-	// touched file) proves it ran with the requested cwd.
+	// Spawn a child; the touched file proves the cwd.
 	requireAdstoolOK(t, bin, gw, nil,
 		"startprocess", "--directory="+dir, "/bin/sh", `-c "touch spawned"`)
 	waitForSpawned(t, filepath.Join(dir, "spawned"))
 
-	// --hidden rides the options word (bit 16); the server accepts it.
-	// (The directory is given so the child's cwd is known — without one
-	// it inherits the server's working directory.)
+	// --hidden rides the options word (bit 16).
 	requireAdstoolOK(t, bin, gw, nil,
 		"startprocess", "--hidden", "--directory="+dir,
 		"/bin/sh", `-c "touch hidden-spawned"`)
 	waitForSpawned(t, filepath.Join(dir, "hidden-spawned"))
 
-	// A server without the service answers ErrServiceNotSupported.
+	// No service: ErrServiceNotSupported.
 	r2 := startRouter(t, parseNetID(t, routerNetIDStr))
 	startGoServer(t, r2, "", false)
 	if code := adstoolExitCode(t, bin, r2.Address(), nil,
@@ -446,7 +378,7 @@ func TestAdsToolStartProcess(t *testing.T) {
 	}
 }
 
-// waitForSpawned polls for path to appear, failing the test after 5s.
+// waitForSpawned polls for path, failing after 5s.
 func waitForSpawned(t *testing.T, path string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

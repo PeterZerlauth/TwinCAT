@@ -6,7 +6,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// BenchmarkHandleFrameRead measures allocation rate for CmdRead operations.
+// BenchmarkHandleFrameRead measures CmdRead.
 func BenchmarkHandleFrameRead(b *testing.B) {
 	name := []byte("MAIN.nCounter")
 	payload := readPayload(ads.IGrpSymValByName, 0, 4, name...)
@@ -20,7 +20,7 @@ func BenchmarkHandleFrameRead(b *testing.B) {
 	}
 }
 
-// BenchmarkHandleFrameWrite measures allocation rate for CmdWrite operations.
+// BenchmarkHandleFrameWrite measures CmdWrite.
 func BenchmarkHandleFrameWrite(b *testing.B) {
 	payload := readPayload(ads.IGrpSymValByHnd, 1, 4, 42, 0, 0, 0)
 	for i := 0; i < b.N; i++ {
@@ -33,7 +33,7 @@ func BenchmarkHandleFrameWrite(b *testing.B) {
 	}
 }
 
-// BenchmarkHandleFrameReadWrite measures allocation rate for CmdReadWrite operations.
+// BenchmarkHandleFrameReadWrite measures RW.
 func BenchmarkHandleFrameReadWrite(b *testing.B) {
 	name := []byte("MAIN.nCounter")
 	payload := rwPayload(ads.IGrpSymValByName, 0, 4, append(name, 0)...)
@@ -47,7 +47,7 @@ func BenchmarkHandleFrameReadWrite(b *testing.B) {
 	}
 }
 
-// BenchmarkHandleFrameReadDeviceInfo measures allocation rate for device info.
+// BenchmarkHandleFrameReadDeviceInfo measures info.
 func BenchmarkHandleFrameReadDeviceInfo(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		s := NewServer("BENCHMARK", 851)
@@ -59,7 +59,7 @@ func BenchmarkHandleFrameReadDeviceInfo(b *testing.B) {
 	}
 }
 
-// BenchmarkHandleFrameReadState measures allocation rate for read state.
+// BenchmarkHandleFrameReadState measures state.
 func BenchmarkHandleFrameReadState(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		s := NewServer("BENCHMARK", 851)

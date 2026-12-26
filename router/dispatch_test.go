@@ -28,17 +28,15 @@ func (h *fakeHandler) HandleFrame(src ads.Addr, hdr ads.Header, payload []byte) 
 	return h.respHdr, h.respPay, h.respErr
 }
 
-// pipePair returns a router-side amsConn and the test-side end of a pipe.
-// Used where the router's writes are consumed concurrently by the test or
-// by a goroutine (net.Pipe is synchronous).
+// pipePair returns a router amsConn and a pipe end.
+// Use where the test reads concurrently with writes.
 func pipePair() (*amsConn, net.Conn) {
 	a, b := net.Pipe()
 	return &amsConn{Conn: a}, b
 }
 
-// TestDispatchLocalInProcess checks R5 case 1 with an in-process handler:
-// the handler is called synchronously and the response goes back to the
-// requesting conn with swapped addresses and the same invoke id.
+// TestDispatchLocalInProcess: in-process dispatch.
+// Response returns with swapped addresses.
 func TestDispatchLocalInProcess(t *testing.T) {
 	r := newTestRouter()
 	h := &fakeHandler{respPay: []byte("pong")}
@@ -79,8 +77,7 @@ func TestDispatchLocalInProcess(t *testing.T) {
 	}
 }
 
-// TestDispatchLocalHandlerError checks that a handler error becomes the
-// response's ErrorCode (header), with an empty payload when none given.
+// TestDispatchLocalHandlerError: error → ErrorCode.
 func TestDispatchLocalHandlerError(t *testing.T) {
 	r := newTestRouter()
 	h := &fakeHandler{respErr: &ads.Error{Code: ads.ErrSymbolNotFound.Code}}
@@ -103,8 +100,7 @@ func TestDispatchLocalHandlerError(t *testing.T) {
 	}
 }
 
-// TestDispatchUnknownPort checks R5 case 2: local NetId, unknown port →
-// error response with the port-not-registered router code.
+// TestDispatchUnknownPort: unknown port → error.
 func TestDispatchUnknownPort(t *testing.T) {
 	r := newTestRouter()
 	ac, pc := newPipeConn()
@@ -122,14 +118,12 @@ func TestDispatchUnknownPort(t *testing.T) {
 	}
 }
 
-// TestDispatchClientPortNotServed checks that a request addressed to a
-// client port is never delivered to the client's conn; the requester gets
-// the same port-not-registered error as for unknown ports (client ports
-// never serve requests — DEVICENOTE pushes come in phase 2).
+// TestDispatchClientPortNotServed: never served.
+// Requester gets the port-not-registered error.
 func TestDispatchClientPortNotServed(t *testing.T) {
 	r := newTestRouter()
 
-	// The client's conn owns port 30000; a separate conn sends the request.
+	// Client conn owns port 30000; another conn sends.
 	cliAc, cliPc := newPipeConn()
 	cliAc.port = 30000
 	reqAc, reqPc := newPipeConn()
@@ -142,7 +136,7 @@ func TestDispatchClientPortNotServed(t *testing.T) {
 	req := requestHeader(ads.CmdRead, 1, testNetId, 30000, 30001, nil)
 	r.handleFrame(reqAc, req, nil)
 
-	// The client's conn must not receive the request frame.
+	// Client conn must not receive the request frame.
 	cliPc.mu.Lock()
 	n := len(cliPc.writes)
 	cliPc.mu.Unlock()
@@ -150,7 +144,7 @@ func TestDispatchClientPortNotServed(t *testing.T) {
 		t.Fatalf("client port conn received %d writes, want 0", n)
 	}
 
-	// The requester gets a port-not-registered error response.
+	// Requester gets a port-not-registered error.
 	hdr, _ := reqPc.nextFrame(t)
 	if hdr.ErrorCode != ads.ErrPortNotRegistered.Code {
 		t.Fatalf("error code = 0x%04X, want 0x%04X", hdr.ErrorCode, ads.ErrPortNotRegistered.Code)
@@ -160,8 +154,7 @@ func TestDispatchClientPortNotServed(t *testing.T) {
 	}
 }
 
-// TestDispatchRemoteNoRoute checks that a request to an unregistered remote
-// NetId gets the missing-route error.
+// TestDispatchRemoteNoRoute: missing-route error.
 func TestDispatchRemoteNoRoute(t *testing.T) {
 	r := newTestRouter()
 	ac, pc := newPipeConn()
@@ -176,11 +169,8 @@ func TestDispatchRemoteNoRoute(t *testing.T) {
 	}
 }
 
-// TestDispatchRemoteForwarding checks R5 case 3 end to end over a pipe:
-// the frame is stamped with the router-allocated internal port as source,
-// written to the route conn, and the remote's response — addressed back to
-// that internal port — is delivered to the client conn re-addressed to the
-// port the client actually claimed.
+// TestDispatchRemoteForwarding: full remote path.
+// Replies to the internal port reach the claimed port.
 func TestDispatchRemoteForwarding(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -206,9 +196,7 @@ func TestDispatchRemoteForwarding(t *testing.T) {
 	cliAc.port = 30001 // internal port, as serveConn would allocate
 	defer cliPeer.Close()
 
-	// The client claims port 30000 on its request (every AdsLib client
-	// process opens 30000 itself), while the router's internal port for
-	// this conn is 30001.
+	// Client claims 30000; internal port is 30001.
 	req := requestHeader(ads.CmdRead, 7, remoteNetId, 851, 30000, []byte("hello"))
 	r.handleFrame(cliAc, req, []byte("hello"))
 
@@ -232,8 +220,7 @@ func TestDispatchRemoteForwarding(t *testing.T) {
 		t.Fatalf("forwarded payload = %q", payload)
 	}
 
-	// The fake remote answers, addressed back to the internal port the
-	// request was stamped with (as any responder echoing the source would).
+	// Remote answers to the stamped internal port.
 	resp := ads.Header{
 		TargetNetId: testNetId,
 		TargetPort:  30001,
@@ -248,9 +235,8 @@ func TestDispatchRemoteForwarding(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The client must receive the response re-addressed to its claimed
-	// port 30000: AdsLib matches responses by the local port it opened,
-	// so a reply left addressed to the internal port is dropped.
+	// Client must get the reply re-addressed to 30000.
+	// AdsLib matches replies by the port it opened.
 	gotHdr, gotPay := readFrame(t, cliPeer)
 	if gotHdr.TargetPort != 30000 || gotHdr.InvokeId != 7 || gotHdr.ErrorCode != 0 {
 		t.Fatalf("delivered response = %+v, want TargetPort 30000", gotHdr)
@@ -260,10 +246,8 @@ func TestDispatchRemoteForwarding(t *testing.T) {
 	}
 }
 
-// TestDeliverResponseRestoresClientPort is the regression test for the
-// internal-port rewrite on the out-of-process server path: a reply that
-// comes back addressed to the router's internal port must be re-addressed
-// to the port the client claimed on its request before being delivered.
+// TestDeliverResponseRestoresClientPort: rewrites.
+// Internal-port replies are re-addressed to claims.
 func TestDeliverResponseRestoresClientPort(t *testing.T) {
 	r := newTestRouter()
 
@@ -280,13 +264,13 @@ func TestDeliverResponseRestoresClientPort(t *testing.T) {
 	req := requestHeader(ads.CmdRead, 5, testNetId, 851, 30000, []byte("q"))
 	r.handleFrame(cliAc, req, []byte("q"))
 
-	// The server conn sees the request stamped with the internal port.
+	// Server conn sees the request stamped internally.
 	fhdr, _ := srvPc.nextFrame(t)
 	if fhdr.SourcePort != 30001 {
 		t.Fatalf("forwarded source port = %d, want internal 30001", fhdr.SourcePort)
 	}
 
-	// The server replies, addressed back to the internal port.
+	// Server replies to the internal port.
 	resp := ads.Header{
 		TargetNetId: testNetId,
 		TargetPort:  30001,
@@ -299,7 +283,7 @@ func TestDeliverResponseRestoresClientPort(t *testing.T) {
 	}
 	r.handleFrame(srvAc, resp, []byte("ok"))
 
-	// The client receives the reply re-addressed to its claimed port.
+	// Client receives the reply re-addressed to 30000.
 	hdr, payload := cliPc.nextFrame(t)
 	if hdr.TargetPort != 30000 {
 		t.Fatalf("delivered TargetPort = %d, want client-claimed 30000", hdr.TargetPort)
@@ -312,17 +296,8 @@ func TestDeliverResponseRestoresClientPort(t *testing.T) {
 	}
 }
 
-// TestDeliverPushRestoresClientPort is the regression test for push
-// forwarding: a server's CmdDevNote push (0x08), addressed to the
-// client's router-internal port, must be re-addressed to the port the
-// client claimed on its ADD (0x06) before delivery. It also pins two
-// ordering contracts:
-//
-//   - 0x08 is classified by cmdId before the response check (a push with
-//     StateFlagResponse set is still delivered as a push; misrouted to
-//     deliverResponse it would be dropped as an unmatched response), and
-//   - pushes never consume pending-table entries: the ADD's response still
-//     arrives after the pushes.
+// TestDeliverPushRestoresClientPort: push forwarding.
+// cmdId decides push vs response; pending intact.
 func TestDeliverPushRestoresClientPort(t *testing.T) {
 	r := newTestRouter()
 
@@ -338,7 +313,7 @@ func TestDeliverPushRestoresClientPort(t *testing.T) {
 	_ = r.bindPort(851, kindServer, srvAc, nil)
 	r.mu.Unlock()
 
-	// The client claims port 30000 and sends ADD (0x06) to server port 851.
+	// Client claims 30000, sends ADD (0x06) to port 851.
 	addPay := ads.AddDevNoteRequest{
 		IGroup:    ads.IGrpSymValByHnd,
 		IOffset:   1,
@@ -347,7 +322,7 @@ func TestDeliverPushRestoresClientPort(t *testing.T) {
 	}.Encode()
 	r.handleFrame(cliAc, requestHeader(ads.CmdAddDevNote, 5, testNetId, 851, 30000, addPay), addPay)
 
-	// The server conn sees the ADD stamped with the router-internal port.
+	// Server conn sees the ADD stamped internally.
 	fhdr, fpay := srvPc.nextFrame(t)
 	if fhdr.CmdId != ads.CmdAddDevNote || fhdr.SourcePort != 30001 {
 		t.Fatalf("forwarded ADD = %+v, want cmdId 0x06 from internal port 30001", fhdr)
@@ -356,8 +331,7 @@ func TestDeliverPushRestoresClientPort(t *testing.T) {
 		t.Fatalf("forwarded ADD payload = %x, want %x", fpay, addPay)
 	}
 
-	// The server pushes a notification addressed to the internal port (the
-	// ADD's source port) with the router's NetId as target.
+	// Server pushes to the internal port with router NetId.
 	pushPay := ads.EncodeDevNotePush([]ads.DevNoteStamp{{
 		Timestamp: 116444736000000000 + 1,
 		Samples:   []ads.DevNoteSample{{Handle: 42, Data: []byte{1, 2, 3, 4}}},
@@ -374,7 +348,7 @@ func TestDeliverPushRestoresClientPort(t *testing.T) {
 	}
 	r.handleFrame(srvAc, push, pushPay)
 
-	// The client receives the push re-addressed to its claimed port.
+	// Client receives the push re-addressed to 30000.
 	hdr, payload := cliPc.nextFrame(t)
 	if hdr.TargetPort != 30000 {
 		t.Fatalf("delivered TargetPort = %d, want client-claimed 30000", hdr.TargetPort)
@@ -386,8 +360,7 @@ func TestDeliverPushRestoresClientPort(t *testing.T) {
 		t.Fatalf("delivered payload = %x, want %x", payload, pushPay)
 	}
 
-	// A push carrying StateFlagResponse is still classified as a push by
-	// cmdId first — deliverResponse would drop it as an unmatched response.
+	// Response-flagged push is still delivered as push.
 	respFlagged := push
 	respFlagged.StateFlags = ads.StateFlagResponse
 	r.handleFrame(srvAc, respFlagged, pushPay)
@@ -399,8 +372,7 @@ func TestDeliverPushRestoresClientPort(t *testing.T) {
 		t.Fatalf("response-flagged push payload = %x, want %x", payload, pushPay)
 	}
 
-	// The pushes consumed no pending entry: the ADD's response still
-	// arrives, re-addressed to the claimed port like any reply.
+	// Pushes consumed no pending; ADD reply still arrives.
 	resp := ads.Header{
 		TargetNetId: testNetId,
 		TargetPort:  30001,
@@ -418,11 +390,8 @@ func TestDeliverPushRestoresClientPort(t *testing.T) {
 	}
 }
 
-// TestDeliverPushDropsNonClientTarget checks that a push addressed to an
-// unknown port or to a server port is dropped silently — only client conns
-// receive pushes, and there is no requester to answer for unknown ports.
-// A push to a client conn that never claimed a port (no ADD forwarded) is
-// delivered with its internal port unchanged: defensive, not a drop.
+// TestDeliverPushDropsNonClientTarget: push drops.
+// Server/unknown targets drop; clients get pushes.
 func TestDeliverPushDropsNonClientTarget(t *testing.T) {
 	r := newTestRouter()
 
@@ -455,7 +424,7 @@ func TestDeliverPushDropsNonClientTarget(t *testing.T) {
 		}
 	}
 
-	// Unknown target port: dropped, nothing written anywhere.
+	// Unknown target port: dropped.
 	r.handleFrame(srvAc, mkPush(30099), pushPay)
 	// Target is a server port: also dropped.
 	r.handleFrame(srvAc, mkPush(851), pushPay)
@@ -470,7 +439,7 @@ func TestDeliverPushDropsNonClientTarget(t *testing.T) {
 		t.Fatalf("drops wrote frames: client %d, server %d, want 0/0", cliN, srvN)
 	}
 
-	// Client conn that never claimed a port: push delivered unchanged.
+	// Unclaimed client conn: push delivered unchanged.
 	r.handleFrame(srvAc, mkPush(30001), pushPay)
 	hdr, payload := cliPc.nextFrame(t)
 	if hdr.TargetPort != 30001 || hdr.CmdId != ads.CmdDevNote {
@@ -481,8 +450,7 @@ func TestDeliverPushDropsNonClientTarget(t *testing.T) {
 	}
 }
 
-// TestDelRouteRefcount checks the C++ mapping refcount semantics: routes
-// are reused, and only the last DelRoute closes the connection.
+// TestDelRouteRefcount: refcount semantics.
 func TestDelRouteRefcount(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -546,9 +514,8 @@ func TestDelRouteRefcount(t *testing.T) {
 	}
 }
 
-// TestConnCloseReleasesPort checks that a closed inbound conn releases the
-// ports bound to it (serveConn cleanup path). serveConn binds the pool port
-// at accept, before any frame arrives.
+// TestConnCloseReleasesPort: close releases ports.
+// The pool port is bound at accept, before frames.
 func TestConnCloseReleasesPort(t *testing.T) {
 	r := newTestRouter()
 	a, b := net.Pipe()
@@ -571,7 +538,7 @@ func TestConnCloseReleasesPort(t *testing.T) {
 		t.Fatal("port 30000 not bound after accept")
 	}
 
-	// Closing the peer ends serveConn, which must release the port.
+	// Closing the peer ends serveConn; port released.
 	b.Close()
 
 	for time.Now().Before(deadline) {
@@ -586,8 +553,7 @@ func TestConnCloseReleasesPort(t *testing.T) {
 	t.Fatal("port 30000 not released after conn close")
 }
 
-// TestReapPending verifies that the background reaper removes stale entries
-// from the pending table but leaves fresh ones alone.
+// TestReapPending: reaper drops stale, keeps fresh.
 func TestReapPending(t *testing.T) {
 	r := newTestRouter()
 	keyStale := pendingKey{port: 1, invokeId: 1}
@@ -617,8 +583,8 @@ func TestReapPending(t *testing.T) {
 	}
 }
 
-// TestDeliverPushRejectsClientSource verifies that a push (0x08) originating
-// from a local client connection is dropped (H4: Notification Injection Guard).
+// TestDeliverPushRejectsClientSource: H4 guard.
+// Client-originated pushes are dropped.
 func TestDeliverPushRejectsClientSource(t *testing.T) {
 	r := newTestRouter()
 
@@ -655,9 +621,8 @@ func TestDeliverPushRejectsClientSource(t *testing.T) {
 	}
 }
 
-// TestDeliverPushRejectsForeignNetId verifies that a push (0x08) addressed to
-// a NetId other than this router's is dropped, even when it originates from a
-// valid server conn (H4 note: TargetNetId validation).
+// TestDeliverPushRejectsForeignNetId: H4 guard.
+// Foreign TargetNetId drops; server source ok.
 func TestDeliverPushRejectsForeignNetId(t *testing.T) {
 	r := newTestRouter()
 
@@ -669,8 +634,7 @@ func TestDeliverPushRejectsForeignNetId(t *testing.T) {
 	victimAc.claimedPort = 30002
 	r.mu.Unlock()
 
-	// Valid server source: owns a kindServer port, so the source-role check
-	// passes and only the TargetNetId check can drop the push.
+	// Valid server source: only TargetNetId can drop.
 	srvAc, _ := newPipeConn()
 	srvAc.port = 30000
 	r.mu.Lock()
@@ -700,7 +664,7 @@ func TestDeliverPushRejectsForeignNetId(t *testing.T) {
 		t.Fatalf("victim received %d frames with foreign TargetNetId, want 0", n)
 	}
 
-	// Sanity: the same push with this router's NetId is delivered.
+	// Sanity: same push with this NetId is delivered.
 	hdr.TargetNetId = testNetId
 	r.handleFrame(srvAc, hdr, pushPay)
 	gotHdr, _ := victimPc.nextFrame(t)
@@ -709,20 +673,15 @@ func TestDeliverPushRejectsForeignNetId(t *testing.T) {
 	}
 }
 
-// TestHandleFrameRejectsPortZeroConn checks the port-0 data-frame guard:
-// a data frame from a conn that never got a port identity (port 0, not a
-// route conn) is rejected with port-not-registered instead of being
-// dispatched — where its pendingKey{port:0, invokeId} could otherwise
-// cross-deliver with another port-0 conn's pending entries.
+// TestHandleFrameRejectsPortZeroConn: port-0 guard.
+// Port-0 conns get an error, not a dispatch.
 func TestHandleFrameRejectsPortZeroConn(t *testing.T) {
 	r := newTestRouter()
 
-	// A conn without a port: unlike real inbound conns (serveConn binds
-	// one at accept), this one never reached the port table.
+	// A conn without a port, never in the port table.
 	ac, pc := newPipeConn()
 
-	// A data frame from the port-0 conn must be rejected, not dispatched:
-	// the error response carries the request's source port.
+	// Port-0 frame rejected, not dispatched.
 	req := requestHeader(ads.CmdRead, 2, testNetId, 851, 30000, nil)
 	r.handleFrame(ac, req, nil)
 
@@ -736,10 +695,8 @@ func TestHandleFrameRejectsPortZeroConn(t *testing.T) {
 	}
 }
 
-// TestHandleFrameRouteConnExempt checks the guard's exemption side: a route
-// conn (isRoute, port 0) is not rejected — its response frames still reach
-// the pending table and are delivered to the local client conn. Without the
-// exemption, forwarded responses arriving on route conns would be dropped.
+// TestHandleFrameRouteConnExempt: guard exemption.
+// Route conns keep reaching the pending table.
 func TestHandleFrameRouteConnExempt(t *testing.T) {
 	r := newTestRouter()
 
@@ -747,8 +704,7 @@ func TestHandleFrameRouteConnExempt(t *testing.T) {
 	cliAc.port = 30001
 	cliAc.claimedPort = 30000
 
-	// A pending forwarded request keyed on the route conn's internal port
-	// (0), as dispatchRemote would have recorded it.
+	// Pending forwarded request keyed on port 0.
 	r.mu.Lock()
 	r.pending[pendingKey{port: 0, invokeId: 6}] = &pendingReq{
 		conn:       cliAc,
@@ -768,13 +724,11 @@ func TestHandleFrameRouteConnExempt(t *testing.T) {
 		CmdId:       ads.CmdRead,
 		StateFlags:  ads.StateFlagResponse,
 		InvokeId:    6,
-		Length:      4, // len("pong"): deliverResponse re-addresses but does
-		// not rewrite Length, so the frame must be self-consistent.
+		Length:      4, // not rewritten; must stay self-consistent.
 	}
 	r.handleFrame(routeAc, resp, []byte("pong"))
 
-	// The client receives the reply re-addressed to its claimed port; the
-	// route conn itself gets no error frame.
+	// Client gets the reply; route conn gets no error.
 	hdr, payload := cliPc.nextFrame(t)
 	if hdr.TargetPort != 30000 || hdr.InvokeId != 6 {
 		t.Fatalf("delivered = %+v, want re-addressed to 30000 invoke 6", hdr)
@@ -790,11 +744,8 @@ func TestHandleFrameRouteConnExempt(t *testing.T) {
 	}
 }
 
-// TestDispatchLocalhostAlias checks that a local (non-route) conn can
-// address a same-host server with the localhost alias ads.NetIdLocalhost
-// and gets it dispatched locally, whatever this router's NetId is — the
-// observable Beckhoff behaviour (tcadstool addresses the local system as
-// 127.0.0.1.1.1 on a real device).
+// TestDispatchLocalhostAlias: local alias dispatch.
+// The alias resolves locally, whatever the NetId.
 func TestDispatchLocalhostAlias(t *testing.T) {
 	r := newTestRouter() // NetId 192.168.1.20.1.1, NOT the localhost alias
 	h := &fakeHandler{respPay: []byte("pong")}
@@ -820,11 +771,8 @@ func TestDispatchLocalhostAlias(t *testing.T) {
 	}
 }
 
-// TestDispatchLocalhostAliasFromRouteRejected checks that the alias never
-// crosses a route: a frame from a route conn addressed to the localhost
-// alias keeps strict semantics — "this host" means the sender's host — so
-// it goes to the remote path, finds no route, and gets a missing-route
-// error instead of a local dispatch.
+// The localhost alias never crosses a route.
+// Route conns get missing-route, not local dispatch.
 func TestDispatchLocalhostAliasFromRouteRejected(t *testing.T) {
 	r := newTestRouter()
 	h := &fakeHandler{respPay: []byte("pong")}
@@ -852,10 +800,8 @@ func TestDispatchLocalhostAliasFromRouteRejected(t *testing.T) {
 	}
 }
 
-// TestDeliverPushLocalhostAlias checks the push-side alias rule: a local
-// server may push to the localhost alias (the same rule resolveTarget
-// applies to requests), while a push from a route conn addressed to the
-// alias is dropped — the alias never crosses a route.
+// TestDeliverPushLocalhostAlias: push-side alias.
+// Local servers may push to it; routes may not.
 func TestDeliverPushLocalhostAlias(t *testing.T) {
 	r := newTestRouter()
 
@@ -867,8 +813,7 @@ func TestDeliverPushLocalhostAlias(t *testing.T) {
 	victimAc.claimedPort = 30002
 	r.mu.Unlock()
 
-	// Valid server source: owns a kindServer port, so the source-role check
-	// passes and only the TargetNetId check can drop the push.
+	// Valid server source: only TargetNetId can drop.
 	srvAc, _ := newPipeConn()
 	srvAc.port = 30000
 	r.mu.Lock()
@@ -892,14 +837,14 @@ func TestDeliverPushLocalhostAlias(t *testing.T) {
 		}
 	}
 
-	// Local server pushing to the localhost alias: delivered.
+	// Local server pushing to the alias: delivered.
 	r.handleFrame(srvAc, mkHdr(), pushPay)
 	gotHdr, _ := victimPc.nextFrame(t)
 	if gotHdr.CmdId != ads.CmdDevNote || gotHdr.TargetPort != 30002 {
 		t.Fatalf("delivered push = %+v, want 0x08 to port 30002", gotHdr)
 	}
 
-	// Route conn pushing to the alias: dropped, nothing written anywhere.
+	// Route conn pushing to the alias: dropped.
 	routeAc, routePc := newPipeConn()
 	routeAc.isRoute = true
 	r.handleFrame(routeAc, mkHdr(), pushPay)

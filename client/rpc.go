@@ -8,64 +8,39 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// RPC method invocation (phase 3, user priority 2026-12-22) — the Go
-// counterpart of TwinCAT ADS .NET's AdsConnection.InvokeRpcMethod. The wire
-// format is a documented server-defined convention (index groups 0xF00D/
-// 0xF00E, see ads/cmd.go): the client first learns a method's parameter
-// declarations (0xF00E, cached like the symbol info), encodes the arguments
-// with them, and invokes the method in one CmdReadWrite round-trip that
-// carries the arguments in the write buffer and the return value plus OUT
-// parameters in the read buffer.
+// RPC method invocation: declarations are learned
+// via 0xF00E; the call rides 0xF00D (CmdReadWrite).
 
-// rpcInfoReadSize is the read size requested for method-info queries
-// (0xF00E). Declarations are small (a handful of u32 pairs); the server
-// clamps to the real length, so a generous size is safe and avoids a second
-// round-trip to learn it (the same reasoning as symbolInfoReadSize).
+// rpcInfoReadSize is the read size requested for
+// method-info queries (0xF00E).
 const rpcInfoReadSize = 1 << 16
 
-// rpcCallReadSize is the read size requested for method invocations
-// (0xF00D). The response carries the method's return value and OUT
-// parameters — sizes only the server knows until it runs — so the request
-// asks for a generous buffer; the response framing is length-prefixed and
-// parsed self-delimiting, and the server rejects a response that does not
-// fit the requested size.
+// rpcCallReadSize is the read size for method
+// invocations (0xF00D); responses are self-delimiting.
 const rpcCallReadSize = 1 << 16
 
-// rpcParamInfo is the cached declaration of one RPC parameter: its data
-// type and, for the variable-size types, the wire buffer size.
+// rpcParamInfo is the cached declaration of one RPC
+// parameter: data type and buffer size.
 type rpcParamInfo struct {
 	dataType uint32
 	size     int
 }
 
-// rpcMethodInfo is the cached declaration of one RPC method.
+// rpcMethodInfo caches one RPC method's declaration.
 type rpcMethodInfo struct {
 	ret rpcParamInfo
 	in  []rpcParamInfo
 	out []rpcParamInfo
 }
 
-// rpcKey identifies a method by symbol path and method name.
+// rpcKey identifies a method by path and name.
 type rpcKey struct {
 	path   string
 	method string
 }
 
-// InvokeRpcMethod invokes an RPC method the target server exposes for the
-// symbol at symbolPath (the RPC-enabled object, e.g. "MAIN.fbCalculator")
-// under methodName, with the method's input arguments — the Go counterpart
-// of TwinCAT ADS .NET's InvokeRpcMethod(symbolPath, methodName,
-// inParameters). The arguments are encoded with the method's declared
-// parameter types (learned from one 0xF00E query, then cached): fixed-size
-// parameters take their native Go value, STRING/WSTRING a Go string (the
-// declared PLC buffer holds it), BIGTYPE the raw []byte image. The return
-// value and the OUT parameters come back decoded with their declared types
-// (ret is nil when the method declares no return value).
-//
-// A server that does not expose the method answers ErrSymbolNotFound; the
-// cached declaration is dropped then, so a later re-registration is picked
-// up. Calling with the wrong number of arguments fails client-side before
-// any wire traffic.
+// InvokeRpcMethod invokes the named method on the RPC
+// object at symbolPath; declarations are cached.
 func (c *Client) InvokeRpcMethod(symbolPath, methodName string, in ...any) (any, []any, error) {
 	if _, err := c.target(); err != nil {
 		return nil, nil, err
@@ -117,8 +92,8 @@ func (c *Client) InvokeRpcMethod(symbolPath, methodName string, in ...any) (any,
 	return ret, out, nil
 }
 
-// rpcInfoFor returns the cached parameter declarations for one method,
-// querying the server (0xF00E) when they are not cached yet.
+// rpcInfoFor returns a method's cached parameter
+// declarations, querying 0xF00E when missing.
 func (c *Client) rpcInfoFor(key rpcKey) (*rpcMethodInfo, error) {
 	c.cacheMu.Lock()
 	info, ok := c.rpcInfo[key]
@@ -159,18 +134,16 @@ func (c *Client) rpcInfoFor(key rpcKey) (*rpcMethodInfo, error) {
 	return info, nil
 }
 
-// invalidateRpcInfo drops the cached declaration of one method (called when
-// the server reports the method/symbol missing — a re-registration may have
-// changed it).
+// invalidateRpcInfo drops the cached declaration
+// of one method.
 func (c *Client) invalidateRpcInfo(key rpcKey) {
 	c.cacheMu.Lock()
 	delete(c.rpcInfo, key)
 	c.cacheMu.Unlock()
 }
 
-// parseRpcMethodInfo parses a 0xF00E response: {retDataType, retSize,
-// inCount, per in (dataType, size), outCount, per out (dataType, size)},
-// all u32 little-endian. The payload must carry exactly this structure.
+// parseRpcMethodInfo parses a 0xF00E response of
+// counts and (dataType, size) pairs, u32 LE.
 func parseRpcMethodInfo(b []byte) (*rpcMethodInfo, error) {
 	r := rpcReader{b: b}
 	info := &rpcMethodInfo{}
@@ -219,10 +192,8 @@ func parseRpcMethodInfo(b []byte) (*rpcMethodInfo, error) {
 	return info, nil
 }
 
-// parseRpcResponse parses a 0xF00D response — {retLen, ret bytes, outCount,
-// per out (len, bytes)} — and decodes the values with the method's declared
-// types. A void return decodes to nil; every length is bounds-checked, and
-// trailing bytes are a protocol violation.
+// parseRpcResponse parses a 0xF00D response —
+// {retLen, ret, outCount, outs} — by declared types.
 func parseRpcResponse(b []byte, info *rpcMethodInfo) (any, []any, error) {
 	r := rpcReader{b: b}
 	retLen, err := r.u32()
@@ -269,8 +240,8 @@ func parseRpcResponse(b []byte, info *rpcMethodInfo) (any, []any, error) {
 	return ret, out, nil
 }
 
-// rpcReader walks a length-prefixed response payload, bounds-checking every
-// read.
+// rpcReader walks a length-prefixed response
+// payload, bounds-checking every read.
 type rpcReader struct {
 	b []byte
 }
@@ -284,7 +255,7 @@ func (r *rpcReader) u32() (uint32, error) {
 	return binary.LittleEndian.Uint32(v), nil
 }
 
-// take consumes the next n bytes (n is bounds-checked before the slice).
+// take consumes the next n bytes, bounds-checked.
 func (r *rpcReader) take(n uint32) ([]byte, error) {
 	if uint64(n) > uint64(len(r.b)) {
 		return nil, fmt.Errorf("client: rpc response truncated (need %d bytes, %d left)", n, len(r.b))
@@ -294,9 +265,8 @@ func (r *rpcReader) take(n uint32) ([]byte, error) {
 	return v, nil
 }
 
-// checkCount rejects an element count that could not fit the remaining
-// payload (each element costs ≥ 8 bytes), so a corrupt count cannot drive a
-// huge allocation.
+// checkCount rejects an element count too large for
+// the payload, so a corrupt count cannot over-allocate.
 func (r *rpcReader) checkCount(n uint32) error {
 	if uint64(n)*8 > uint64(len(r.b)) {
 		return fmt.Errorf("client: rpc response: element count %d exceeds remaining %d bytes", n, len(r.b))

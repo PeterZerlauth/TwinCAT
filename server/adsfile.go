@@ -14,40 +14,22 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// The file service backs the SYSTEMSERVICE_F* index groups (120-123,
-// 131-133) the AdsFile client drives: FOPEN/FCLOSE/FREAD/FWRITE over a
-// handle table, FDELETE/FRENAME/FFILEFIND over paths. Files live in a
-// host-directory jail (the FileStore root): client paths are resolved
-// inside it — lexically and through symlinks (resolve/checkSymlinks) —
-// so the service never touches anything outside. The root is unset
-// (service disabled) until SetFileRoot names one.
-//
-// Wire contract (AdsFile.cpp): every group rides CmdReadWrite. FOPEN
-// carries the FOpenFlags in IOffset and the path in the write data and
-// answers a 4-byte little-endian handle; FREAD/FWRITE/FCLOSE address that
-// handle in IOffset; FDELETE carries the path in the write data; FRENAME
-// carries "<source>\0<destination>\0"; FFILEFIND answers one 322-byte
-// TcFileFindData per call — a GENERIC call (IOffset 1) with a path stats
-// the path or (with a "/*" suffix) lists a directory's first child, and
-// follow-up calls with the returned cursor handle yield the next entries
-// until ErrDeviceNotFound (1804) ends the listing (AdsFile.cpp:40-80).
+// The file service backs the SYSTEMSERVICE_F* groups.
+// Jailed to a host dir; SetFileRoot enables it.
 
-// maxFindCursors bounds the FFILEFIND cursor table: the client never
-// closes cursors, so the oldest is evicted once the cap is reached.
+// maxFindCursors bounds the FFILEFIND cursor table.
+// The oldest cursor is evicted at the cap.
 const maxFindCursors = 64
 
-// findCursor is one directory walk: the entries collected by a GENERIC
-// "/*" call and how far the cursor has advanced.
+// findCursor is one directory walk: entries
+// collected and how far the cursor advanced.
 type findCursor struct {
 	entries []ads.FileFindData
 	pos     int
 }
 
-// FileStore is the file service backing store. Its mutex guards every
-// field — including root — so SetFileRoot and the index-group handlers
-// never race; file operations are short, so serializing them is fine
-// (TwinCAT's own file service is serialized too). It has its own mutex,
-// never s.mu: file operations touch no server state.
+// FileStore is the file service backing store.
+// Its own mutex guards all fields; never s.mu.
 type FileStore struct {
 	mu       sync.Mutex
 	root     string // jail directory; "" disables the file service
@@ -70,8 +52,8 @@ func newFileStore() *FileStore {
 	}
 }
 
-// requireEnabled fails with ErrServiceNotSupported while no file root is
-// configured. The caller holds fs.mu.
+// requireEnabled fails until a file root is set.
+// The caller holds fs.mu.
 func (fs *FileStore) requireEnabled() error {
 	if fs.root == "" {
 		return symError(ads.ErrServiceNotSupported.Code,
@@ -80,11 +62,8 @@ func (fs *FileStore) requireEnabled() error {
 	return nil
 }
 
-// resolve maps a client path onto a path inside the file root: Windows
-// backslashes become slashes, a leading slash is stripped (TwinCAT paths
-// are absolute from the device root; ours from the jail root), and the
-// result must not escape the root — lexically (a "../" walk) or through a
-// symlink (checkSymlinks). The caller holds fs.mu.
+// resolve maps a client path onto a jailed path.
+// Caller holds fs.mu; escapes are rejected.
 func (fs *FileStore) resolve(path string) (string, error) {
 	if strings.ContainsRune(path, 0) {
 		return "", symError(ads.ErrDeviceInvalidParam.Code, "file path contains NUL")
@@ -106,20 +85,8 @@ func (fs *FileStore) resolve(path string) (string, error) {
 	return full, nil
 }
 
-// checkSymlinks verifies that full does not leave the jail through a
-// symlink: the deepest existing portion of the path is resolved to its
-// real location and must stay inside the real root (SetFileRoot resolves
-// the root itself, so a symlinked root path compares correctly). A path
-// that cannot be resolved — a dangling symlink, for instance — is
-// rejected: a create through it would land at an unverifiable target.
-//
-// The check runs at request time; a local actor who can rewrite the jail's
-// contents could swap a component for a symlink between this check and
-// the operation (TOCTOU). Closing that fully needs per-component
-// openat(O_NOFOLLOW), which Go does not expose portably (the Windows job
-// builds this package too), so the service trusts the jail's contents —
-// the operator-chosen directory should not be writable by untrusted
-// parties. The caller holds fs.mu.
+// checkSymlinks verifies a path stays in jail.
+// Symlinks are resolved; caller holds fs.mu.
 func (fs *FileStore) checkSymlinks(full string) error {
 	prefix := full
 	for {
@@ -145,16 +112,15 @@ func (fs *FileStore) checkSymlinks(full string) error {
 	return nil
 }
 
-// newFindCursor registers a directory walk starting at startPos and
-// returns its handle. The caller holds fs.mu.
+// newFindCursor registers a directory walk.
+// Returns its handle; caller holds fs.mu.
 func (fs *FileStore) newFindCursor(entries []ads.FileFindData, startPos int) uint32 {
 	for len(fs.findOrder) >= maxFindCursors {
 		oldest := fs.findOrder[0]
 		fs.findOrder = fs.findOrder[1:]
 		delete(fs.finds, oldest)
 	}
-	// Skip handles still in use: after a uint32 wrap the counter can point
-	// at a live cursor, and reusing it would silently rebind that walk.
+	// Skip live handles: a uint32 wrap can land on one.
 	h := fs.nextFind
 	for {
 		if h < 2 {
@@ -171,8 +137,7 @@ func (fs *FileStore) newFindCursor(entries []ads.FileFindData, startPos int) uin
 	return h
 }
 
-// fileService dispatches the SYSTEMSERVICE_F* index groups — the
-// readWrite switch routes all seven here (adsfile.go's wire contract).
+// fileService dispatches the SYSTEMSERVICE_F* groups.
 func (s *Server) fileService(req ads.ReadWriteRequest) ([]byte, error) {
 	switch req.IGroup {
 	case ads.IGrpSysServFOpen:
@@ -195,11 +160,8 @@ func (s *Server) fileService(req ads.ReadWriteRequest) ([]byte, error) {
 	}
 }
 
-// fileOpen serves FOPEN (120): IOffset carries the FOpenFlags, the write
-// data the path; the response is the 4-byte little-endian handle. Write-
-// mode opens create and truncate (APPEND appends); ENSURE_DIR creates the
-// parent directory; a missing file in read mode is ErrDeviceNotFound —
-// the code adstool surfaces after a delete (AdsTool help, "file read").
+// fileOpen serves FOPEN (120).
+// The response is a 4-byte little-endian handle.
 func (s *Server) fileOpen(req ads.ReadWriteRequest) ([]byte, error) {
 	fs := s.files
 	fs.mu.Lock()
@@ -240,9 +202,7 @@ func (s *Server) fileOpen(req ads.ReadWriteRequest) ([]byte, error) {
 	if err != nil {
 		return nil, fileErr(err, "file open")
 	}
-	// Skip handles still in use: after a uint32 wrap the counter can point
-	// at a live file, and reusing it would silently rebind that client's
-	// open file (and leak the old descriptor).
+	// Skip live handles: a uint32 wrap can land on one.
 	h := fs.nextHandle
 	for {
 		if h == 0 {
@@ -261,8 +221,8 @@ func (s *Server) fileOpen(req ads.ReadWriteRequest) ([]byte, error) {
 	return b, nil
 }
 
-// fileClose serves FCLOSE (121): IOffset is the FOPEN handle. An unknown
-// handle is ErrDeviceNotFound.
+// fileClose serves FCLOSE (121).
+// An unknown handle is ErrDeviceNotFound.
 func (s *Server) fileClose(req ads.ReadWriteRequest) ([]byte, error) {
 	fs := s.files
 	fs.mu.Lock()
@@ -282,15 +242,12 @@ func (s *Server) fileClose(req ads.ReadWriteRequest) ([]byte, error) {
 	return nil, nil
 }
 
-// maxFileRead caps one FREAD's buffer: ReadSize is client-controlled and
-// the vendored client reads in 1 MiB chunks (AdsTool RunFile), so a huge
-// request is clamped rather than allocated.
+// maxFileRead caps one FREAD's buffer size.
+// ReadSize is client-controlled, so it is clamped.
 const maxFileRead = 1 << 24 // 16 MiB
 
-// fileRead serves FREAD (122): IOffset is the handle, ReadSize the maximum
-// bytes; the response carries however many bytes were available. EOF is
-// success with zero bytes — the AdsFile::Read loop (and adstool file
-// read) runs until bytesRead hits 0, so an error at EOF would break it.
+// fileRead serves FREAD (122).
+// EOF is success with zero bytes, not an error.
 func (s *Server) fileRead(req ads.ReadWriteRequest) ([]byte, error) {
 	fs := s.files
 	fs.mu.Lock()
@@ -312,16 +269,16 @@ func (s *Server) fileRead(req ads.ReadWriteRequest) ([]byte, error) {
 	}
 	buf := make([]byte, size)
 	n, err := io.ReadFull(f, buf)
-	// A short read is a normal EOF (ErrUnexpectedEOF); nothing read at
-	// all is io.EOF. Both end the client's read loop cleanly.
+	// Short reads and io.EOF are both normal
+	// ends to the client's read loop.
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
 		return nil, fileErr(err, "file read")
 	}
 	return buf[:n], nil
 }
 
-// fileWrite serves FWRITE (123): IOffset is the handle, the write data the
-// bytes to append to the file's current position.
+// fileWrite serves FWRITE (123).
+// The write data appends at the current position.
 func (s *Server) fileWrite(req ads.ReadWriteRequest) ([]byte, error) {
 	fs := s.files
 	fs.mu.Lock()
@@ -340,9 +297,8 @@ func (s *Server) fileWrite(req ads.ReadWriteRequest) ([]byte, error) {
 	return nil, nil
 }
 
-// fileDelete serves FDELETE (131): the write data is the path (no NUL). A
-// missing path is ErrDeviceNotFound; a non-empty directory surfaces as
-// ErrDeviceError (os.Remove's ENOTEMPTY).
+// fileDelete serves FDELETE (131).
+// The write data is the path, without a NUL.
 func (s *Server) fileDelete(req ads.ReadWriteRequest) ([]byte, error) {
 	fs := s.files
 	fs.mu.Lock()
@@ -363,10 +319,8 @@ func (s *Server) fileDelete(req ads.ReadWriteRequest) ([]byte, error) {
 	return nil, nil
 }
 
-// fileRename serves FRENAME (132): the write data is
-// "<source>\0<destination>\0" (AdsFile.cpp:154-173). Without the OVERWRITE
-// flag an existing destination is ErrDeviceExists — the check adstool
-// --overwrite documents (AdsTool help, "file rename").
+// fileRename serves FRENAME (132).
+// Write data is "<source>\0<destination>\0".
 func (s *Server) fileRename(req ads.ReadWriteRequest) ([]byte, error) {
 	fs := s.files
 	fs.mu.Lock()
@@ -386,10 +340,8 @@ func (s *Server) fileRename(req ads.ReadWriteRequest) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The source must exist (ErrDeviceNotFound — the 1804 adstool
-	// surfaces for a missing path) before the destination gate is
-	// consulted, so "source missing, destination exists" reports the
-	// source problem, not ErrDeviceExists.
+	// Check the source before the destination
+	// gate so a missing source wins.
 	if _, err := os.Lstat(srcFull); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, symError(ads.ErrDeviceNotFound.Code, "file rename: no such source: "+src)
@@ -411,9 +363,8 @@ func (s *Server) fileRename(req ads.ReadWriteRequest) ([]byte, error) {
 	return nil, nil
 }
 
-// splitNulPair parses "<source>\0<destination>\0" (the FRENAME write
-// data); both paths must be non-empty and nothing may follow the second
-// NUL.
+// splitNulPair parses "<source>\0<destination>\0".
+// Both paths must be non-empty; nothing follows.
 func splitNulPair(data []byte) (string, string, error) {
 	parts := bytes.Split(data, []byte{0})
 	if len(parts) != 3 || len(parts[0]) == 0 || len(parts[1]) == 0 || len(parts[2]) != 0 {
@@ -423,19 +374,8 @@ func splitNulPair(data []byte) (string, string, error) {
 	return string(parts[0]), string(parts[1]), nil
 }
 
-// fileFind serves FFILEFIND (133), one TcFileFindData per call:
-//
-//   - IOffset 1 (GENERIC) with a path stats that path — the response's
-//     HFile is 0, the cursor is unused for a stat; a path ending in "/*"
-//     instead lists the directory's children ("/*" alone lists the file
-//     root), allocating a cursor whose handle comes back in HFile. An
-//     empty directory answers ErrDeviceNotFound, which the client reads
-//     as "no entries" (AdsFile.cpp:51).
-//   - IOffset > 1 is a cursor: the next entry, or ErrDeviceNotFound at
-//     the end of the listing (the client's stop condition).
-//
-// A missing path is ErrDeviceNotFound — the 1804 adstool file find
-// surfaces for a non-existent base path (AdsTool help).
+// fileFind serves FFILEFIND (133).
+// IOffset 1 is a stat/list; >1 is a cursor.
 func (s *Server) fileFind(req ads.ReadWriteRequest) ([]byte, error) {
 	fs := s.files
 	fs.mu.Lock()
@@ -474,8 +414,8 @@ func (s *Server) fileFind(req ads.ReadWriteRequest) ([]byte, error) {
 	return nil, symError(ads.ErrDeviceInvalidParam.Code, "file find: offset 0")
 }
 
-// findStat stats one path (the GENERIC find without a "/*" suffix). "/"
-// or "" stat the file root itself. The caller holds fs.mu.
+// findStat stats one path for a GENERIC find.
+// "/" or "" stat the file root; caller holds fs.mu.
 func (fs *FileStore) findStat(path string) ([]byte, error) {
 	var full string
 	if path == "/" || path == "" {
@@ -497,10 +437,8 @@ func (fs *FileStore) findStat(path string) ([]byte, error) {
 	}), nil
 }
 
-// findChildren lists a directory's children (the GENERIC find with a
-// "/*" suffix; dir "" or "/" lists the file root). The first entry goes
-// out with a fresh cursor handle in HFile; the rest follow on cursor
-// calls. The caller holds fs.mu.
+// findChildren lists a directory's children.
+// First entry returns with the fresh cursor.
 func (fs *FileStore) findChildren(dir string) ([]byte, error) {
 	var full string
 	if dir == "" || dir == "/" {
@@ -522,8 +460,7 @@ func (fs *FileStore) findChildren(dir string) ([]byte, error) {
 	}
 	var kids []ads.FileFindData
 	for _, e := range entries {
-		// readdir order is fine: the client pushes directories and
-		// prints files as the entries come (AdsFile.cpp:126-137).
+		// readdir order is fine for the client.
 		kids = append(kids, ads.FileFindData{
 			FileAttributes: fileAttrs(e.IsDir()),
 			Name:           e.Name(),
@@ -532,14 +469,13 @@ func (fs *FileStore) findChildren(dir string) ([]byte, error) {
 	if len(kids) == 0 {
 		return nil, symError(ads.ErrDeviceNotFound.Code, "file find: empty directory")
 	}
-	// The first child goes out with this response; the cursor resumes at
-	// the second one (pos 0 would repeat the first child).
+	// The first child rides this response; the
+	// cursor resumes at the second.
 	h := fs.newFindCursor(kids, 1)
 	return fileFindDataImage(h, kids[0]), nil
 }
 
-// fileAttrs maps "is a directory" onto the attribute bit the client
-// checks (AdsFile.cpp:29).
+// fileAttrs maps the directory attribute bit.
 func fileAttrs(isDir bool) uint32 {
 	if isDir {
 		return ads.FileAttributeDirectory
@@ -547,10 +483,8 @@ func fileAttrs(isDir bool) uint32 {
 	return 0
 }
 
-// fileFindDataImage builds one 322-byte TcFileFindData: HFile and the
-// attribute word little endian, the name NUL-padded into cFileName[260]
-// (overlong names are truncated — the client NUL-terminates the last byte
-// itself, AdsFile.cpp:63-65), reserved and unused fields zero.
+// fileFindDataImage builds one TcFileFindData.
+// 322 bytes: LE header, NUL-padded name.
 func fileFindDataImage(hFile uint32, d ads.FileFindData) []byte {
 	b := make([]byte, ads.FileFindDataSize)
 	binary.LittleEndian.PutUint32(b[0:4], hFile)
@@ -559,10 +493,8 @@ func fileFindDataImage(hFile uint32, d ads.FileFindData) []byte {
 	return b
 }
 
-// fileErr maps an OS error onto the file service's ADS codes: missing
-// paths are ErrDeviceNotFound (1804 — the code the AdsFile client and
-// adstool treat as "not there"), permission problems ErrAccessDenied,
-// everything else ErrDeviceError.
+// fileErr maps OS errors onto ADS file codes.
+// Missing paths and denials get distinct codes.
 func fileErr(err error, op string) error {
 	switch {
 	case errors.Is(err, os.ErrNotExist):

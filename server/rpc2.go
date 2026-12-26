@@ -8,36 +8,8 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// RegisterRpc2 registers fn as an RPC method on the server — the public,
-// type-safe way to expose a method (it replaces the old manual declaration
-// structs, which are now an implementation detail). It reflects over fn's
-// signature: every parameter becomes a required VAR_INPUT argument and the
-// single (or absent) return value becomes the method's return value. Go
-// types map to ADS data types automatically:
-//
-//	bool → DTBool, int8 → DTSInt, int16 → DTInt, int32 → DTDInt,
-//	int64 → DTLInt, uint8 → DTByte, uint16 → DTWord, uint32 → DTDWord,
-//	uint64 → DTLWord, float32 → DTReal, float64 → DTLReal
-//
-// Named types with these underlying kinds work too. Fixed-size character
-// arrays map to PLC strings: [N]byte → STRING(N-1) and [N]uint16 →
-// WSTRING(N-1) — the array length is the whole NUL-terminated buffer, so it
-// holds N-1 characters; inside the handler use ads.DecodePlcString /
-// EncodePlcString on the array. A handler without a return value registers a void
-// (DTVoid) method. Anything else — a bare string (no buffer size), slices,
-// structs, pointers, the platform-sized int/uint, multiple return values —
-// is rejected with a descriptive error at registration time, so a bad
-// handler fails at startup, not at call time.
-//
-// The symbol path must exist in the server's symbol table, exactly like a
-// real PLC method call resolves its object first. Example:
-//
-//	server.RegisterRpc2(s, "MAIN.calc", "Sum",
-//		func(a, b int32) int32 { return a + b })
-//
-// Clients call the method with client.InvokeRpcMethod. Register before the
-// server serves, like the symbol table; the method table is not meant to
-// change while requests are in flight.
+// RegisterRpc2 registers fn as an RPC method on the
+// server, reflecting over fn's signature.
 func RegisterRpc2(s *Server, symbolPath, methodName string, fn any) error {
 	if fn == nil {
 		return symError(ads.ErrDeviceInvalidParam.Code,
@@ -117,17 +89,16 @@ func RegisterRpc2(s *Server, symbolPath, methodName string, fn any) error {
 		}
 		rv := out[0]
 		if isStringDT(m.Ret.DataType) {
-			// The handler returned a fixed char array; extract the Go string
-			// the wire codec re-encodes for the response.
+			// The handler returned a char array; extract the Go
+			// string the wire codec re-encodes for the response.
 			s, err := charArrayToString(rv)
 			if err != nil {
 				return nil, nil, fmt.Errorf("rpc2: return: %w", err)
 			}
 			return s, nil, nil
 		}
-		// Normalise the return to the codec's base Go type for the declared
-		// data type, so named return types encode cleanly (the conversion is
-		// same-kind, so it never truncates).
+		// Normalise the return to the codec's base Go type for
+		// the declared data type; the conversion is same-kind.
 		if bt := rpcBaseGoType(m.Ret.DataType); bt != nil && rv.Type() != bt {
 			rv = rv.Convert(bt)
 		}
@@ -136,12 +107,8 @@ func RegisterRpc2(s *Server, symbolPath, methodName string, fn any) error {
 	return s.registerRpcMethod(m)
 }
 
-// goTypeToRpcDT maps a Go type to the ADS data type its wire image uses.
-// Only fixed-size types map: the variable-size ones (STRING/WSTRING/
-// BIGTYPE) need a buffer size a bare Go type cannot carry, and the
-// platform-sized int/uint are rejected in favour of the explicit-width
-// types (their width varies by platform, so the ADS size would not be
-// stable). Named types with a supported underlying kind map like their base.
+// goTypeToRpcDT maps a Go type to the ADS data type its
+// wire image uses; only fixed-size types map.
 func goTypeToRpcDT(t reflect.Type) (uint32, bool) {
 	switch t.Kind() {
 	case reflect.Bool:
@@ -170,9 +137,8 @@ func goTypeToRpcDT(t reflect.Type) (uint32, bool) {
 	return 0, false
 }
 
-// rpcBaseGoType returns the base Go type the ads codec uses for a data
-// type's values — the type ads.RpcEncodeParam's assertions expect — or nil
-// for types without a fixed wire image.
+// rpcBaseGoType returns the base Go type the ads codec
+// uses for a data type's values, or nil if none.
 func rpcBaseGoType(dt uint32) reflect.Type {
 	switch dt {
 	case ads.DTBool:
@@ -201,13 +167,8 @@ func rpcBaseGoType(dt uint32) reflect.Type {
 	return nil
 }
 
-// rpcParamForType maps a Go type to its RPC parameter declaration.
-// Fixed-size scalar types (bool, int*, uint*, float*) map with Size 0 —
-// the wire size is implied by the ADS data type itself.
-// Fixed character arrays map to STRING/WSTRING: the Size field records
-// the whole NUL-terminated buffer length (the array's byte image), giving
-// N-1 characters for an [N]byte or [N]uint16. Other array element kinds
-// are rejected (ok=false).
+// rpcParamForType maps a Go type to its RPC parameter
+// declaration; char arrays carry the buffer Size.
 func rpcParamForType(t reflect.Type) (rpcParam, bool) {
 	if t.Kind() == reflect.Array {
 		dt, elemBytes, ok := charArrayDT(t)
@@ -223,12 +184,8 @@ func rpcParamForType(t reflect.Type) (rpcParam, bool) {
 	return rpcParam{DataType: dt}, true
 }
 
-// charArrayDT reports the ADS string data type and per-element byte size for
-// a fixed character array. [N]byte → STRING (1 byte per element, buffer is
-// N bytes holding N−1 characters + NUL); [N]uint16 → WSTRING (2 bytes per
-// element, buffer is 2N bytes holding N−1 UTF-16 code units + NUL word).
-// Other element kinds return ok=false and are treated as non-char arrays by
-// the caller.
+// charArrayDT reports the ADS string data type and
+// per-element byte size for a fixed character array.
 func charArrayDT(t reflect.Type) (dt uint32, elemBytes int, ok bool) {
 	switch t.Elem().Kind() {
 	case reflect.Uint8:
@@ -239,21 +196,14 @@ func charArrayDT(t reflect.Type) (dt uint32, elemBytes int, ok bool) {
 	return 0, 0, false
 }
 
-// isStringDT reports whether the ADS data type is a PLC string (STRING or
-// WSTRING). For these types, the wire codec returns a Go string (decoded via
-// DecodePlcString / DecodePlcWString) instead of raw numeric bytes. The
-// Invoke shim uses this to convert between wire strings and the handler's
-// fixed char-array parameters.
+// isStringDT reports whether the ADS data type is a PLC
+// string (STRING or WSTRING).
 func isStringDT(dt uint32) bool {
 	return dt == ads.DTString || dt == ads.DTWString
 }
 
-// stringToCharArray converts a decoded wire Go string s into the handler's
-// fixed char-array parameter type t (a [N]byte or [N]uint16). The string is
-// encoded into the array's whole NUL-terminated buffer using the ADS codec
-// (EncodePlcString for uint8/elem, EncodePlcWString for uint16/elem). The
-// returned reflect.Value is the freshly allocated array ready for the handler
-// to use; it must not be freed by the caller.
+// stringToCharArray converts a decoded wire Go string
+// into the handler's fixed char-array parameter type.
 func stringToCharArray(s string, t reflect.Type) (reflect.Value, error) {
 	arr := reflect.New(t).Elem()
 	n := arr.Len()
@@ -278,12 +228,8 @@ func stringToCharArray(s string, t reflect.Type) (reflect.Value, error) {
 	return arr, nil
 }
 
-// charArrayToString extracts the Go string from a handler-returned fixed
-// char array (a [N]byte or [N]uint16) so the wire codec can re-encode it.
-// For [N]byte the buffer is decoded via DecodePlcString; for [N]uint16 each
-// uint16 element is assembled into a little-endian byte sequence and decoded
-// via DecodePlcWString. The returned string is what the codec will re-encode
-// for the RPC response.
+// charArrayToString extracts the Go string from a
+// handler-returned fixed char array.
 func charArrayToString(v reflect.Value) (string, error) {
 	switch v.Type().Elem().Kind() {
 	case reflect.Uint8:

@@ -8,12 +8,8 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// deriveNetId returns the NetId the TwinCAT convention derives from the
-// host when none was configured: the four bytes of the first non-loopback
-// IPv4 address followed by .1.1 (AmsNetId.cpp:10-18; "in case no local
-// AmsNetId was set previously, we derive one", AmsRouter.cpp:102-105).
-// It fails when the host has no suitable address — callers surface that
-// as a Start error rather than serving a silent zero NetId.
+// deriveNetId derives a NetId from the host IPv4 address,
+// followed by .1.1 (TwinCAT convention).
 func deriveNetId() (ads.NetId, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
@@ -42,9 +38,7 @@ func deriveNetId() (ads.NetId, error) {
 			"use NewRouterWithNetId with an explicit identity")
 }
 
-// netIdFromIPv4 maps an IPv4 address to its TwinCAT NetId: the four IP
-// bytes followed by 1.1 (AmsNetId.cpp:10-18) — e.g.
-// 192.168.100.10 → "192.168.100.10.1.1".
+// netIdFromIPv4 maps an IPv4 address to its NetId.
 func netIdFromIPv4(ip net.IP) ads.NetId {
 	return ads.NetId{ip[0], ip[1], ip[2], ip[3], 1, 1}
 }

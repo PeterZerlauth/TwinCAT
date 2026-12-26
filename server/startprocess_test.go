@@ -11,9 +11,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// waitForFile polls for path until it exists or the deadline passes —
-// STARTPROCESS reports the start result only, so the tests observe the
-// spawned process through a side effect it leaves behind.
+// waitForFile polls for path until it exists.
 func waitForFile(t *testing.T, path string, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -26,16 +24,13 @@ func waitForFile(t *testing.T, path string, timeout time.Duration) {
 	t.Fatalf("spawned process never created %s", path)
 }
 
-// startProc builds the STARTPROCESS write data and the CmdWrite payload
-// around it, with the options in the offset.
+// startProcPayload builds a STARTPROCESS payload.
 func startProcPayload(iOffset uint32, req ads.StartProcessRequest) []byte {
 	data := req.Encode()
 	return readPayload(ads.IGrpSysServStartProcess, iOffset, uint32(len(data)), data...)
 }
 
-// TestStartProcessDisabled pins the default: without SetProcessSpawning the
-// group answers ADSERR_SERVICE_NOT_SUPPORTED, like the file service before
-// SetFileRoot — spawning host processes is an opt-in side effect.
+// TestStartProcessDisabled pins the default.
 func TestStartProcessDisabled(t *testing.T) {
 	s := testServer(t)
 	_, payload := call(t, s, ads.CmdWrite, startProcPayload(0,
@@ -46,17 +41,9 @@ func TestStartProcessDisabled(t *testing.T) {
 	}
 }
 
-// TestStartProcessSpawn drives the enabled group end to end: the request
-// starts /bin/sh with a quoted command line that touches a marker file,
-// which the test waits for. The hidden option and an explicit working
-// directory ride along; a malformed request and an unresolvable executable
-// fail the write.
+// TestStartProcessSpawn drives the enabled group.
 func TestStartProcessSpawn(t *testing.T) {
-	// The spawn assertions drive /bin/sh -c "touch ...", a Unix-only command
-	// line: Windows has neither /bin/sh nor touch, so exec.Command fails to
-	// start and the write returns ErrDeviceError. The STARTPROCESS feature is
-	// cross-platform (exec.Command); this test's command line is not. Windows
-	// spawn coverage is a follow-up (it needs a Windows-native command line).
+	// This test's command line is Unix-only.
 	if runtime.GOOS == "windows" {
 		t.Skip("STARTPROCESS spawn test uses /bin/sh + touch (Unix-only command line)")
 	}
@@ -64,8 +51,7 @@ func TestStartProcessSpawn(t *testing.T) {
 	s.SetProcessSpawning(true)
 	dir := t.TempDir()
 
-	// The quoted run keeps the whole shell script as one argument:
-	// splitCommandLine hands -c and the script to exec separately.
+	// The quoted run keeps the script as one arg.
 	marker := filepath.Join(dir, "done")
 	_, payload := call(t, s, ads.CmdWrite, startProcPayload(0,
 		ads.StartProcessRequest{
@@ -77,8 +63,7 @@ func TestStartProcessSpawn(t *testing.T) {
 	}
 	waitForFile(t, marker, 5*time.Second)
 
-	// The hidden option (IOffset bit 16, adstool's --hidden) is accepted
-	// for wire compatibility — a console-less host has no window to hide.
+	// The hidden option is accepted for compatibility.
 	hiddenMarker := filepath.Join(dir, "hidden-done")
 	_, payload = call(t, s, ads.CmdWrite, startProcPayload(1<<ads.StartProcessHiddenShift,
 		ads.StartProcessRequest{
@@ -90,8 +75,7 @@ func TestStartProcessSpawn(t *testing.T) {
 	}
 	waitForFile(t, hiddenMarker, 5*time.Second)
 
-	// A non-empty directory becomes the process's working directory: the
-	// marker is touched relative to it.
+	// Directory becomes the working directory.
 	_, payload = call(t, s, ads.CmdWrite, startProcPayload(0,
 		ads.StartProcessRequest{
 			Application: "/bin/sh",
@@ -103,7 +87,7 @@ func TestStartProcessSpawn(t *testing.T) {
 	}
 	waitForFile(t, filepath.Join(dir, "rel-done"), 5*time.Second)
 
-	// A malformed request fails with ADSERR_DEVICE_INVALIDPARAM.
+	// A malformed request is rejected.
 	_, payload = call(t, s, ads.CmdWrite, startProcPayload(0,
 		ads.StartProcessRequest{Application: "/bin/sh"})[:10])
 	if got := u32At(payload, 0); got != ads.ErrDeviceInvalidParam.Code {
@@ -111,8 +95,7 @@ func TestStartProcessSpawn(t *testing.T) {
 			got, ads.ErrDeviceInvalidParam.Code)
 	}
 
-	// An unresolvable executable fails the write (the start result is the
-	// only thing observable over ADS — the process status is not).
+	// An unresolvable executable fails the write.
 	_, payload = call(t, s, ads.CmdWrite, startProcPayload(0,
 		ads.StartProcessRequest{Application: "/nonexistent/prog-12345"}))
 	if got := u32At(payload, 0); got == 0 {
@@ -120,11 +103,7 @@ func TestStartProcessSpawn(t *testing.T) {
 	}
 }
 
-// TestSetNumProc covers SYSTEMSERVICE_SETNUMPROC: the 4-byte LE count is
-// recorded (the Go server has no RT cores to partition), and the offset and
-// size rules the reference writer (RTimeAccess.cpp:87) always satisfies are
-// enforced. The group is harmless, so it stays open while process spawning
-// is disabled.
+// TestSetNumProc covers SETNUMPROC.
 func TestSetNumProc(t *testing.T) {
 	s := testServer(t)
 	setNum := func(iofs uint32, data []byte) uint32 {
@@ -142,7 +121,7 @@ func TestSetNumProc(t *testing.T) {
 		t.Errorf("SharedCores = %d, want 6", got)
 	}
 
-	// 0xFFFFFFFF is the reference's "reset, all cores shared" value.
+	// 0xFFFFFFFF resets to all cores shared.
 	binary.LittleEndian.PutUint32(b[:], 0xFFFFFFFF)
 	if got := setNum(0, b[:]); got != 0 {
 		t.Fatalf("reset setnumproc result = 0x%X, want 0", got)
@@ -161,8 +140,7 @@ func TestSetNumProc(t *testing.T) {
 	}
 }
 
-// TestSplitCommandLine pins the Windows-style command-line splitting the
-// server applies to STARTPROCESS's command line.
+// TestSplitCommandLine pins command-line splitting.
 func TestSplitCommandLine(t *testing.T) {
 	cases := []struct {
 		in   string

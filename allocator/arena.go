@@ -1,7 +1,7 @@
 package zalloc
 
-// Arena bump-allocates from chunks taken from a child allocator and frees
-// everything at once. Not safe for concurrent use.
+// Arena bump-allocates from chunks; frees all
+// at once. Not safe for concurrent use.
 type Arena struct {
 	child     Allocator
 	chunkSize int
@@ -29,7 +29,7 @@ func (a *Arena) Alloc(n int) ([]byte, error) {
 func (a *Arena) Resize(b []byte, n int) ([]byte, bool) { return a.cur.Resize(b, n) }
 func (a *Arena) Free(b []byte)                         { a.cur.Free(b) }
 
-// Reset invalidates all allocations but keeps the newest chunk for reuse.
+// Reset frees all chunks but keeps the newest.
 func (a *Arena) Reset() {
 	if len(a.chunks) == 0 {
 		return

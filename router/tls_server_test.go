@@ -19,8 +19,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// TestReadTlsConnectInfo verifies the server-side length-prefixed read
-// round-trips a TlsConnectInfo written with Encode().
+// TestReadTlsConnectInfo: length-prefixed round-trip.
 func TestReadTlsConnectInfo(t *testing.T) {
 	req := ads.TlsConnectInfo{
 		NetId:    ads.NetId{10, 0, 0, 2, 1, 1},
@@ -48,8 +47,7 @@ func TestReadTlsConnectInfo(t *testing.T) {
 	}
 }
 
-// TestReadTlsConnectInfoTooShort verifies a declared length below the 64-byte
-// fixed part is rejected.
+// TestReadTlsConnectInfoTooShort refuses short reads.
 func TestReadTlsConnectInfoTooShort(t *testing.T) {
 	buf := []byte{10, 0} // total length 10 < 64
 	if _, err := readTlsConnectInfo(bytes.NewReader(buf)); err == nil {
@@ -57,12 +55,11 @@ func TestReadTlsConnectInfoTooShort(t *testing.T) {
 	}
 }
 
-// TestAuthorizeTlsConnectInfo covers the mode and credential authorization
-// matrix.
+// TestAuthorizeTlsConnectInfo: mode/credential matrix.
 func TestAuthorizeTlsConnectInfo(t *testing.T) {
 	empty := ads.TlsConnectInfo{}
 
-	// SelfSigned allows (fingerprint pinning is the client's job).
+	// SelfSigned allows (pinning is the client's job).
 	ss := &TlsConfig{Mode: "SelfSigned"}
 	if code := authorizeTlsConnectInfo(empty, ss); code != ads.TlsErrNone {
 		t.Errorf("SelfSigned: code = %d, want %d", code, ads.TlsErrNone)
@@ -82,7 +79,7 @@ func TestAuthorizeTlsConnectInfo(t *testing.T) {
 		t.Errorf("bogus mode: code = %d, want %d", code, ads.TlsErrUnsupportedVer)
 	}
 
-	// Credential check when the client forces a password check.
+	// Credential check when the client forces one.
 	cred := &TlsConfig{Mode: "SharedCA", Username: "user", Password: "pass"}
 	good := ads.TlsConnectInfo{Flags: ads.FlagForcePwdChk, Username: "user", Password: "pass"}
 	if code := authorizeTlsConnectInfo(good, cred); code != ads.TlsErrNone {
@@ -99,9 +96,8 @@ func TestAuthorizeTlsConnectInfo(t *testing.T) {
 	}
 }
 
-// TestHandleTlsConnectInfoServer runs the full server half over a net.Pipe:
-// the client writes a request, the handler authorizes and writes a response
-// carrying FLAG_RESPONSE|FLAG_AMS_ALLOWED (and FLAG_SELF Signed for that mode).
+// TestHandleTlsConnectInfoServer: server half.
+// Request in, authorized response with flags out.
 func TestHandleTlsConnectInfoServer(t *testing.T) {
 	clientConn, serverConn := net.Pipe()
 	defer clientConn.Close()
@@ -155,9 +151,8 @@ func TestHandleTlsConnectInfoServer(t *testing.T) {
 	}
 }
 
-// TestHandleTlsConnectInfoServerRefusal verifies that a forced credential
-// mismatch is refused: the handler returns an error and the response drops
-// FLAG_AMS_ALLOWED.
+// TestHandleTlsConnectInfoServerRefusal refuses.
+// Bad creds → error, no FLAG_AMS_ALLOWED.
 func TestHandleTlsConnectInfoServerRefusal(t *testing.T) {
 	clientConn, serverConn := net.Pipe()
 	defer clientConn.Close()
@@ -196,14 +191,12 @@ func TestHandleTlsConnectInfoServerRefusal(t *testing.T) {
 			t.Errorf("response Error = %d, want %d", resp.Error, ads.TlsErrBadUserOrPwd)
 		}
 	default:
-		// The client may not have read yet; the handler error is the
-		// authoritative assertion here.
+		// Client may not have read yet.
 		t.Log("client had not read the refusal response in time (handler error already asserted)")
 	}
 }
 
-// writeSelfSignedCert generates a self-signed ECDSA cert+key in a temp dir
-// and returns their paths. Used to exercise serverTLSPolicy.
+// writeSelfSignedCert writes a self-signed ECDSA pair.
 func writeSelfSignedCert(t *testing.T) (certFile, keyFile string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -256,9 +249,8 @@ func writeSelfSignedCert(t *testing.T) (certFile, keyFile string) {
 	return certFile, keyFile
 }
 
-// TestServerTLSPolicy verifies the inbound-listener TLS policy builder:
-// nil/missing-config errors, a valid key pair loads, and the TLS version
-// bounds are pinned to 1.2–1.3.
+// TestServerTLSPolicy: TLS policy builder.
+// Nil/missing errors; bounds pinned to 1.2–1.3.
 func TestServerTLSPolicy(t *testing.T) {
 	if _, err := serverTLSPolicy(nil); err == nil {
 		t.Error("nil config should error")

@@ -1,26 +1,7 @@
 //go:build cxx
 
-// End-to-end tests that drive the Go ADS client through the Go router to the
-// C++ mock AMS server (the shared standalone responder from the router
-// harness):
-//
-//	client (Go) -> Go router (:ephemeral) -> mock_server (C++, :ephemeral)
-//
-// The far end is a non-Go AMS responder, so these tests validate the Go
-// client's wire format against something other than the Go server: OpenPort,
-// READ_DEVICE_INFO, READ_STATE, WRITE_CONTROL, and store-then-read
-// WRITE/READ round-trips. The mock speaks the AMS/TCP protocol directly (no
-// AdsLib dependency), so the harness needs nothing but g++.
-//
-// These tests are gated behind the "cxx" build tag: the default `go test
-// ./...` excludes them entirely, so they never skip or add test-report noise
-// to the plain Go jobs. Build the binary first with:
-//
-//	integration/client/cxx/build.sh
-//
-// Then run:
-//
-//	go test -tags cxx ./integration/client/ -v
+// Tests drive the Go client to a C++ mock.
+// They are gated behind the cxx build tag.
 package integration
 
 import (
@@ -44,16 +25,14 @@ import (
 )
 
 const (
-	// mockNetIDStr is the C++ mock AMS server's AMS identity.
+	// mockNetIDStr is the mock's AMS identity.
 	mockNetIDStr = "192.168.100.20.1.1"
 
-	// mockPort is the AMS port the tests address the mock under. The mock
-	// does not validate ports (its store is keyed by index group/offset
-	// only), so any port works; 851 is the conventional first ADS port.
+	// mockPort is the mock's AMS port; any works.
 	mockPort = 851
 )
 
-// buildDir is the directory holding the C++ test binary (see cxx/build.sh).
+// buildDir holds the C++ test binary directory.
 func buildDir(t *testing.T) string {
 	t.Helper()
 	_, thisFile, _, ok := runtime.Caller(0)
@@ -63,8 +42,8 @@ func buildDir(t *testing.T) string {
 	return filepath.Join(filepath.Dir(thisFile), "build")
 }
 
-// requireBin returns the path to the mock_server binary, skipping the test
-// when it has not been built yet.
+// requireBin returns the mock_server binary path,
+// skipping the test if it is not built.
 func requireBin(t *testing.T, name string) string {
 	t.Helper()
 	p := filepath.Join(buildDir(t), name)
@@ -74,9 +53,8 @@ func requireBin(t *testing.T, name string) string {
 	return p
 }
 
-// startMock launches mock_server on an ephemeral port and returns its listen
-// address. The actually-bound port is read from the mock's stdout
-// ("MOCK_PORT=<n>"), so there is no port-selection race.
+// startMock launches mock_server on a free port.
+// Bound port comes from the mock's stdout.
 func startMock(t *testing.T, bin, netID string) string {
 	t.Helper()
 
@@ -85,8 +63,7 @@ func startMock(t *testing.T, bin, netID string) string {
 	if err != nil {
 		t.Fatalf("mock stdout pipe: %v", err)
 	}
-	// Capture the mock's logs to a file (an *os.File is dup2'd straight into
-	// the child, so there is no copy goroutine and no read/write race).
+	// Log file is dup2'd into the child (no race).
 	errFile, err := os.CreateTemp(t.TempDir(), "mock-stderr-*.log")
 	if err != nil {
 		t.Fatalf("mock stderr temp file: %v", err)
@@ -106,8 +83,8 @@ func startMock(t *testing.T, bin, netID string) string {
 	return fmt.Sprintf("127.0.0.1:%d", port)
 }
 
-// readMockPort reads the "MOCK_PORT=<n>" line the mock prints once bound,
-// failing the test if it does not arrive within a few seconds.
+// readMockPort reads the mock's MOCK_PORT line.
+// Fails the test if it never arrives.
 func readMockPort(t *testing.T, stdout io.Reader) int {
 	t.Helper()
 
@@ -145,8 +122,8 @@ func readMockPort(t *testing.T, stdout io.Reader) int {
 	}
 }
 
-// startCppMock launches the C++ mock and wires a route to it through a fresh
-// Go router, returning the router to dial.
+// startCppMock launches the mock and a router.
+// It returns the router to dial.
 func startCppMock(t *testing.T) *router.Router {
 	t.Helper()
 	bin := requireBin(t, "mock_server")
@@ -159,8 +136,7 @@ func startCppMock(t *testing.T) *router.Router {
 	return r
 }
 
-// newMockClient dials the router and binds the C++ mock as the client's
-// target device.
+// newMockClient dials the router, binds the mock.
 func newMockClient(t *testing.T, r *router.Router) *client.Client {
 	t.Helper()
 	c, err := client.Dial(r.Address())
@@ -174,9 +150,8 @@ func newMockClient(t *testing.T, r *router.Router) *client.Client {
 	return c
 }
 
-// TestCppMockRoundTrip drives the Go client through the Go router to the C++
-// mock server and back: device info, state, and a store-then-read round trip,
-// plus the mock's deterministic pattern fallback and read clamping.
+// TestCppMockRoundTrip: info, state, store/read.
+// Plus pattern fallback and read clamping.
 func TestCppMockRoundTrip(t *testing.T) {
 	r := startCppMock(t)
 	c := newMockClient(t, r)
@@ -200,7 +175,7 @@ func TestCppMockRoundTrip(t *testing.T) {
 		if st.AdsState != ads.StateRun || st.DevState != 0 {
 			t.Errorf("state = %+v, want run (5) / 0", st)
 		}
-		// WRITE_CONTROL is ack-only on the mock; any state value passes.
+		// WRITE_CONTROL is ack-only on the mock.
 		if err := c.SetState(client.State{AdsState: ads.StateRun}); err != nil {
 			t.Errorf("SetState: %v", err)
 		}
@@ -231,8 +206,8 @@ func TestCppMockRoundTrip(t *testing.T) {
 	})
 
 	t.Run("overwrite stores new bytes", func(t *testing.T) {
-		// The mock stores exactly what was written; the read returns the
-		// stored length, not the previously stored 4 bytes.
+		// The mock stores exactly what was written;
+		// the read returns 1 byte, not 4.
 		if err := c.WriteRaw(0xF003, 100, []byte{0x01}); err != nil {
 			t.Fatalf("WriteRaw: %v", err)
 		}
@@ -267,9 +242,8 @@ func TestCppMockRoundTrip(t *testing.T) {
 	})
 }
 
-// TestCppMockMissingRoute verifies that a request to a NetId with no route
-// fails promptly with the router's missing-route error instead of hanging
-// until the client timeout fires.
+// TestCppMockMissingRoute: unrouted NetIds fail fast,
+// with the router's missing-route error.
 func TestCppMockMissingRoute(t *testing.T) {
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
 	c, err := client.Dial(r.Address())

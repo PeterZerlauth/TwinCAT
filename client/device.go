@@ -4,9 +4,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// DeviceInfo describes an ADS device as reported by CmdReadDeviceInfo: the
-// 24-byte payload {result, version u8, revision u8, build u16, name[16]
-// NUL-padded}.
+// DeviceInfo describes an ADS device's identity.
 type DeviceInfo struct {
 	Name     string
 	Version  uint8
@@ -14,8 +12,8 @@ type DeviceInfo struct {
 	Build    uint16
 }
 
-// ReadDeviceInfo queries the target device's identity (CmdReadDeviceInfo,
-// empty payload).
+// ReadDeviceInfo queries the target device's identity
+// (CmdReadDeviceInfo).
 func (c *Client) ReadDeviceInfo() (DeviceInfo, error) {
 	dst, err := c.target()
 	if err != nil {

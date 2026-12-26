@@ -8,8 +8,7 @@ import (
 	"testing"
 )
 
-// buildSymbolEntry hand-builds one symbol entry blob: 30-byte header plus
-// NUL-terminated name, type and comment strings.
+// buildSymbolEntry hand-builds a symbol entry blob.
 func buildSymbolEntry(name, typ, comment string, iGroup, iOffset, size, dataType uint32) []byte {
 	var b []byte
 	u32 := func(v uint32) {
@@ -138,7 +137,7 @@ func TestParseSymbolEntriesCorruptLengths(t *testing.T) {
 }
 
 func TestParseSymbolEntriesEmbeddedNUL(t *testing.T) {
-	// Length-delimited strings may contain NUL bytes; they are preserved.
+	// Length-delimited strings may contain NULs.
 	blob := buildSymbolEntry("weird\x00name", "T", "c", 0xF002, 0, 1, DTByte)
 	entries, err := ParseSymbolEntries(blob)
 	if err != nil {
@@ -150,8 +149,7 @@ func TestParseSymbolEntriesEmbeddedNUL(t *testing.T) {
 }
 
 func TestEncodeSymbolEntryGolden(t *testing.T) {
-	// EncodeSymbolEntry must produce the same bytes the hand-built
-	// builder (and the server's upload blob) produce for the same fields.
+	// EncodeSymbolEntry matches the hand-built blob.
 	e := SymbolEntry{
 		IGroup:   0xF002,
 		IOffset:  0x1000,
@@ -162,13 +160,12 @@ func TestEncodeSymbolEntryGolden(t *testing.T) {
 		Type:     "DINT",
 		Comment:  "the counter",
 	}
-	// The input's EntryLength is zero; the encoder must compute it and
-	// the blob must chain itself (EntryLength field == blob size).
+	// The encoder computes EntryLength from the blob.
 	e.EntryLength = 999 // garbage input: the encoder ignores it
 	got := EncodeSymbolEntry(e)
 	e.EntryLength = 0
 	want := buildSymbolEntry("nCounter", "DINT", "the counter", 0xF002, 0x1000, 4, DTDInt)
-	// The builder hardcodes flags=0; patch it so the comparison covers Flags.
+	// Builder hardcodes flags=0; patch to cover Flags.
 	binary.LittleEndian.PutUint32(want[20:24], SymFlagReadOnly)
 	if !bytes.Equal(got, want) {
 		t.Errorf("EncodeSymbolEntry = %x,\nwant %x", got, want)
@@ -201,8 +198,7 @@ func TestEncodeSymbolEntriesRoundTrip(t *testing.T) {
 	if len(parsed) != len(entries) {
 		t.Fatalf("got %d entries, want %d", len(parsed), len(entries))
 	}
-	// EntryLength chains: each entry's declared length matches its slice,
-	// and the lengths sum to the blob size.
+	// EntryLength chains: lengths sum to the blob.
 	off := 0
 	for i, e := range entries {
 		enc := EncodeSymbolEntry(e)
@@ -210,8 +206,7 @@ func TestEncodeSymbolEntriesRoundTrip(t *testing.T) {
 			t.Errorf("entry %d EntryLength = %d, want %d", i, parsed[i].EntryLength, len(enc))
 		}
 		off += int(parsed[i].EntryLength)
-		// All fields but EntryLength round-trip unchanged (the parser
-		// fills EntryLength in from the blob).
+		// All fields but EntryLength round-trip.
 		got, want := parsed[i], e
 		got.EntryLength, want.EntryLength = 0, 0
 		if got != want {
@@ -222,7 +217,7 @@ func TestEncodeSymbolEntriesRoundTrip(t *testing.T) {
 		t.Errorf("EntryLength chain sums to %d, blob is %d", off, len(blob))
 	}
 
-	// The empty blob encodes to nothing and parses back to nothing.
+	// An empty blob encodes and parses to nothing.
 	if len(EncodeSymbolEntries(nil)) != 0 {
 		t.Error("EncodeSymbolEntries(nil) should be empty")
 	}
@@ -296,10 +291,7 @@ func TestEncodeValueTypeMismatch(t *testing.T) {
 	}
 }
 
-// TestBigTypeCodec pins the BIGTYPE (struct/array/user-defined) value
-// encoding: the value IS its raw little-endian memory image, passed through
-// as []byte in both directions — with copies at both ends so neither side
-// can alias the other's buffer.
+// TestBigTypeCodec: BIGTYPE is a raw LE memory image.
 func TestBigTypeCodec(t *testing.T) {
 	src := []byte{0x01, 0x02, 0xFF, 0x80}
 
@@ -310,7 +302,7 @@ func TestBigTypeCodec(t *testing.T) {
 	if !bytes.Equal(enc, src) {
 		t.Errorf("EncodeValue = %x, want %x", enc, src)
 	}
-	// The encoded buffer is a copy: mutating the source must not touch it.
+	// The encoded buffer is a copy of the source.
 	src[0] = 0xEE
 	if enc[0] != 0x01 {
 		t.Errorf("EncodeValue aliases the input: %x", enc)
@@ -327,7 +319,7 @@ func TestBigTypeCodec(t *testing.T) {
 	if !bytes.Equal(b, []byte{0x01, 0x02, 0xFF, 0x80}) {
 		t.Errorf("DecodeValue = %x", b)
 	}
-	// The decoded value is a copy: mutating it must not touch the source.
+	// The decoded value is a fresh copy.
 	enc[0] = 0xEE
 	if b[0] != 0x01 {
 		t.Errorf("DecodeValue aliases the input: %x", b)
@@ -347,9 +339,7 @@ func TestBigTypeCodec(t *testing.T) {
 	}
 }
 
-// TestEncodeValueIntAcceptance checks the ergonomics relaxation: a plain Go
-// int is accepted for every integer ADS type and encodes identically to the
-// native wire type.
+// TestEncodeValueIntAcceptance: Go ints accepted.
 func TestEncodeValueIntAcceptance(t *testing.T) {
 	tests := []struct {
 		dataType uint32
@@ -384,8 +374,7 @@ func TestEncodeValueIntAcceptance(t *testing.T) {
 	}
 }
 
-// TestEncodeValueIntOutOfRange checks that plain ints outside the wire
-// width are rejected instead of silently truncated.
+// TestEncodeValueIntOutOfRange: bad ints rejected.
 func TestEncodeValueIntOutOfRange(t *testing.T) {
 	overInt32 := int(math.MaxInt32) + 1 // only meaningful where int > 32 bits
 	tests := []struct {
@@ -418,7 +407,7 @@ func TestDecodeValueErrors(t *testing.T) {
 	if _, err := DecodeValue(0x99, []byte{1, 2, 3, 4}); err == nil {
 		t.Errorf("DecodeValue unsupported type: want error")
 	}
-	// DecodeValue tolerates extra bytes (reads the first Size bytes).
+	// DecodeValue tolerates extra trailing bytes.
 	v, err := DecodeValue(DTWord, []byte{1, 2, 99})
 	if err != nil {
 		t.Fatalf("DecodeValue: %v", err)
@@ -456,8 +445,7 @@ func TestDataTypeName(t *testing.T) {
 	}
 }
 
-// TestStringDecodeValue checks the DecodeValue string cases: a PLC string
-// buffer (however it was produced) decodes to its Go string.
+// TestStringDecodeValue: PLC buffers decode to Go.
 func TestStringDecodeValue(t *testing.T) {
 	for _, tc := range []struct {
 		dataType uint32
@@ -484,9 +472,7 @@ func TestStringDecodeValue(t *testing.T) {
 	}
 }
 
-// TestEncodeValueStringNeedsSize checks that EncodeValue refuses the
-// string types (the buffer size is not derivable from the value) and
-// points at the size-aware codecs.
+// EncodeValue refuses strings without a size.
 func TestEncodeValueStringNeedsSize(t *testing.T) {
 	for _, dt := range []uint32{DTString, DTWString} {
 		_, err := EncodeValue(dt, "hello")

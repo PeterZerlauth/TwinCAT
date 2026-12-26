@@ -7,21 +7,15 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// File is an open file on the server's file service — the Go counterpart
-// of AdsLib's AdsFile (AdsFile.h): a handle obtained from Client.OpenFile
-// (AdsDevice::OpenFile, index group SYSTEMSERVICE_FOPEN) that Read, Write
-// and Close drive until the file is closed. The AdsFile destructor closes
-// the handle; call Close explicitly (or defer it) here.
+// File is an open file on the server's file service,
+// from Client.OpenFile; call Close when done.
 type File struct {
 	c      *Client
 	handle uint32
 }
 
-// OpenFile opens path on the server's file service and returns the open
-// handle (AdsDevice::OpenFile, AdsFile.cpp's constructor): FOPEN carries
-// the flags in the offset and the path in the write data, the response is
-// the 4-byte handle. A response other than 4 bytes is a protocol
-// violation (the C++ client throws ADSERR_DEVICE_INVALIDDATA for it too).
+// OpenFile opens path on the server's file service
+// and returns the open handle.
 func (c *Client) OpenFile(path string, flags ads.FOpenFlags) (*File, error) {
 	data, err := c.ReadWrite(ads.IGrpSysServFOpen, uint32(flags), 4, []byte(path))
 	if err != nil {
@@ -33,42 +27,35 @@ func (c *Client) OpenFile(path string, flags ads.FOpenFlags) (*File, error) {
 	return &File{c: c, handle: binary.LittleEndian.Uint32(data)}, nil
 }
 
-// Close releases the handle (AdsDevice::CloseFile, the AdsFile
-// destructor's job). The File must not be used afterwards; a second Close
-// reports the server's answer for the retired handle.
+// Close releases the file handle (SYSTEMSERVICE_FCLOSE).
+// The File must not be used afterwards.
 func (f *File) Close() error {
 	_, err := f.c.ReadWrite(ads.IGrpSysServFClose, f.handle, 0, nil)
 	f.handle = 0
 	return err
 }
 
-// Read returns up to size bytes from the file's current position
-// (AdsFile::Read). Reaching the end of the file is success with fewer —
-// or zero — bytes, never an error: the AdsFile::Read loop (and adstool
-// file read) runs until bytesRead hits 0.
+// Read returns up to size bytes from the file's
+// current position; EOF is success, not an error.
 func (f *File) Read(size uint32) ([]byte, error) {
 	return f.c.ReadWrite(ads.IGrpSysServFRead, f.handle, size, nil)
 }
 
-// Write appends data at the file's current position (AdsFile::Write).
+// Write appends data at the file's current position.
 func (f *File) Write(data []byte) error {
 	_, err := f.c.ReadWrite(ads.IGrpSysServFWrite, f.handle, 0, data)
 	return err
 }
 
-// DeleteFile removes path (AdsFile::Delete, SYSTEMSERVICE_FDELETE). The
-// flags ride in the offset (adstool sends READ|ENABLE_DIR); a missing
-// path fails with ads.ErrDeviceNotFound — the 1804 adstool shows after a
-// delete.
+// DeleteFile removes path (SYSTEMSERVICE_FDELETE);
+// a missing path fails with ErrDeviceNotFound.
 func (c *Client) DeleteFile(path string, flags ads.FOpenFlags) error {
 	_, err := c.ReadWrite(ads.IGrpSysServFDelete, uint32(flags), 0, []byte(path))
 	return err
 }
 
-// RenameFile renames source to destination (AdsFile::Rename,
-// SYSTEMSERVICE_FRENAME). The write data is the two paths, each NUL-
-// terminated: "<source>\0<destination>\0". Without the OVERWRITE flag an
-// existing destination fails with ads.ErrDeviceExists.
+// RenameFile renames source to destination; the write
+// data is the two NUL-terminated paths.
 func (c *Client) RenameFile(source, destination string, flags ads.FOpenFlags) error {
 	buf := make([]byte, 0, len(source)+len(destination)+2)
 	buf = append(buf, source...)
@@ -79,20 +66,15 @@ func (c *Client) RenameFile(source, destination string, flags ads.FOpenFlags) er
 	return err
 }
 
-// FindEntry is one entry reported by Find: Path is the full path as
-// AdsFile::Find prints it, Item the parsed TcFileFindData.
+// FindEntry is one entry reported by Find: Path is
+// the full path, Item the parsed TcFileFindData.
 type FindEntry struct {
 	Path string
 	Item ads.FileFindData
 }
 
-// FindFirst stats path or fetches a directory's first child (the static
-// FindFirst of AdsFile.cpp): the offset is GENERIC (1) and the path rides
-// in the write data. Without a "/*" suffix the entry describes the path
-// itself (HFile 0, no cursor); with "/*" it is the directory's first
-// child and HFile is the cursor FindNext advances. A missing path — or an
-// empty directory for the "/*" form — fails with ads.ErrDeviceNotFound
-// (1804), the code AdsFile::Find treats as "no entries".
+// FindFirst stats path or fetches a directory's first
+// child; a "/*" suffix selects the child form.
 func (c *Client) FindFirst(path string) (ads.FileFindData, error) {
 	data, err := c.ReadWrite(ads.IGrpSysServFFind, 1, ads.FileFindDataSize, []byte(path))
 	if err != nil {
@@ -101,11 +83,8 @@ func (c *Client) FindFirst(path string) (ads.FileFindData, error) {
 	return ads.ParseFileFindData(data)
 }
 
-// FindNext returns the directory entry behind cursor (the static FindNext
-// of AdsFile.cpp). The end of the directory fails with
-// ads.ErrDeviceNotFound — Find's stop condition. A short response is a
-// protocol violation (the C++ client throws ADSERR_DEVICE_INVALIDDATA for
-// bytesRead != sizeof(TcFileFindData)).
+// FindNext returns the entry behind cursor; end of
+// directory fails with ads.ErrDeviceNotFound.
 func (c *Client) FindNext(cursor uint32) (ads.FileFindData, error) {
 	data, err := c.ReadWrite(ads.IGrpSysServFFind, cursor, ads.FileFindDataSize, nil)
 	if err != nil {
@@ -114,14 +93,8 @@ func (c *Client) FindNext(cursor uint32) (ads.FileFindData, error) {
 	return ads.ParseFileFindData(data)
 }
 
-// Find walks the file tree below basePath breadth-first and reports every
-// entry to fn — the Go counterpart of AdsFile::Find (AdsFile.cpp:102):
-// the base path itself first, then each directory's children (files
-// reported as found, directories queued for a later visit), descending
-// while depth < maxdepth. A missing base path fails with
-// ads.ErrDeviceNotFound (AdsFile::Find returns 1804); an empty directory
-// simply has no children. fn may stop the walk by returning an error,
-// which Find returns unchanged.
+// Find walks the file tree below basePath breadth-first
+// and reports every entry to fn.
 func (c *Client) Find(basePath string, maxdepth uint, fn func(FindEntry) error) error {
 	type pending struct {
 		depth uint
@@ -134,7 +107,7 @@ func (c *Client) Find(basePath string, maxdepth uint, fn func(FindEntry) error) 
 
 		item, err := c.FindFirst(cur.path)
 		if err != nil {
-			return err // AdsFile::Find bails out with 1804 on a missing path
+			return err // missing path: bail out with 1804
 		}
 		if err := fn(FindEntry{Path: cur.path, Item: item}); err != nil {
 			return err
@@ -143,8 +116,7 @@ func (c *Client) Find(basePath string, maxdepth uint, fn func(FindEntry) error) 
 			continue
 		}
 
-		// Children of cur.path: the "/*" form of FindFirst, then the
-		// cursor loop. An empty directory's 1804 ends the child list.
+		// An empty directory's 1804 ends the child list.
 		child, err := c.FindFirst(cur.path + "/*")
 		if err != nil {
 			if errors.Is(err, ads.ErrDeviceNotFound) {
@@ -162,7 +134,7 @@ func (c *Client) Find(basePath string, maxdepth uint, fn func(FindEntry) error) 
 			next, err := c.FindNext(child.HFile)
 			if err != nil {
 				if errors.Is(err, ads.ErrDeviceNotFound) {
-					break // end of directory — Find's stop condition
+					break // end of directory
 				}
 				return err
 			}

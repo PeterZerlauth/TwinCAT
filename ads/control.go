@@ -5,13 +5,10 @@ import (
 	"fmt"
 )
 
-// Private control-plane payloads, shared by the client, the server and the
-// router (see cmd.go: CmdOpenPort / CmdClosePort / CmdRegisterPort). These
-// are NOT part of the standard ADS protocol; they exist only between our
-// processes and our private router.
+// Private control-plane payloads, shared by client,
+// server and router; not part of standard ADS.
 
-// OpenPortRequest is the payload of a CmdOpenPort request: the NetId the
-// client wants its port bound to (normally the router's own NetId).
+// OpenPortRequest is a CmdOpenPort request payload.
 type OpenPortRequest struct {
 	NetId NetId
 }
@@ -23,7 +20,7 @@ func (o OpenPortRequest) Encode() []byte {
 	return b
 }
 
-// ParseOpenPortRequest parses a CmdOpenPort request payload.
+// ParseOpenPortRequest parses a CmdOpenPort payload.
 func ParseOpenPortRequest(payload []byte) (OpenPortRequest, error) {
 	var o OpenPortRequest
 	if len(payload) < 6 {
@@ -33,8 +30,7 @@ func ParseOpenPortRequest(payload []byte) (OpenPortRequest, error) {
 	return o, nil
 }
 
-// OpenPortResponse is the payload of a CmdOpenPort response: an ADS result
-// code (0 = ok) and the allocated client port.
+// OpenPortResponse is a CmdOpenPort response payload.
 type OpenPortResponse struct {
 	Result uint32
 	Port   uint16
@@ -48,7 +44,7 @@ func (o OpenPortResponse) Encode() []byte {
 	return b
 }
 
-// ParseOpenPortResponse parses a CmdOpenPort response payload.
+// ParseOpenPortResponse parses a CmdOpenPort response.
 func ParseOpenPortResponse(payload []byte) (OpenPortResponse, error) {
 	var o OpenPortResponse
 	if len(payload) < 6 {
@@ -59,8 +55,7 @@ func ParseOpenPortResponse(payload []byte) (OpenPortResponse, error) {
 	return o, nil
 }
 
-// ClosePortRequest is the payload of a CmdClosePort request: the client port
-// to release.
+// ClosePortRequest is a CmdClosePort request payload.
 type ClosePortRequest struct {
 	Port uint16
 }
@@ -72,7 +67,7 @@ func (c ClosePortRequest) Encode() []byte {
 	return b
 }
 
-// ParseClosePortRequest parses a CmdClosePort request payload.
+// ParseClosePortRequest parses a CmdClosePort payload.
 func ParseClosePortRequest(payload []byte) (ClosePortRequest, error) {
 	var c ClosePortRequest
 	if len(payload) < 2 {
@@ -82,8 +77,8 @@ func ParseClosePortRequest(payload []byte) (ClosePortRequest, error) {
 	return c, nil
 }
 
-// ResultResponse is the payload of control-plane responses that carry only
-// an ADS result code (CmdClosePort, CmdRegisterPort): 4 bytes.
+// ResultResponse carries only an ADS result code.
+// Used by CmdClosePort and CmdRegisterPort.
 type ResultResponse struct {
 	Result uint32
 }
@@ -95,7 +90,7 @@ func (r ResultResponse) Encode() []byte {
 	return b
 }
 
-// ParseResultResponse parses a result-only response payload.
+// ParseResultResponse parses a result-only payload.
 func ParseResultResponse(payload []byte) (ResultResponse, error) {
 	var r ResultResponse
 	if len(payload) < 4 {
@@ -105,11 +100,8 @@ func ParseResultResponse(payload []byte) (ResultResponse, error) {
 	return r, nil
 }
 
-// RegisterPortRequest is the payload of a CmdRegisterPort request: the AMS
-// port the server declares (e.g. cmd/adsserver's -port flag), plus the NetId
-// it belongs to (normally the router's own NetId; informational — the
-// router ignores it). Port 0 registers the connection as a client instead
-// (router R6).
+// RegisterPortRequest is a CmdRegisterPort payload.
+// Port 0 registers the connection as a client.
 type RegisterPortRequest struct {
 	NetId NetId
 	Port  uint16
@@ -123,7 +115,7 @@ func (r RegisterPortRequest) Encode() []byte {
 	return b
 }
 
-// ParseRegisterPortRequest parses a CmdRegisterPort request payload.
+// ParseRegisterPortRequest parses the request payload.
 func ParseRegisterPortRequest(payload []byte) (RegisterPortRequest, error) {
 	var r RegisterPortRequest
 	if len(payload) < 8 {

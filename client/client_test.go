@@ -10,11 +10,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// The tests below drive a Client against a scripted fake router over
-// net.Pipe: every request frame the fake reads is answered (or not) by the
-// test's handler, which sees the exact header and payload the client sent.
-// The fake mirrors the real router's response header shape (target/source
-// swapped, router NetId as source, ErrorCode carried in the header).
+// Client tests over a scripted fake router.
 
 const testPort = 30005
 
@@ -27,8 +23,8 @@ func mustTestNetId(t *testing.T) ads.NetId {
 	return n
 }
 
-// fakeResp is one scripted router answer: a nil *fakeResp means "stay
-// silent" (used for timeout tests).
+// fakeResp is one scripted router answer.
+// A nil answer stays silent (timeout tests).
 type fakeResp struct {
 	code         uint32        // header ErrorCode (router errors)
 	payload      []byte        // response payload
@@ -37,19 +33,17 @@ type fakeResp struct {
 	stateRequest bool          // flag the answer as a request (protocol-error test)
 }
 
-// newFakeClient returns a Client wired to a scripted fake router. The
-// handler runs on the fake's reader goroutine and inspects every request
-// frame; t.Cleanup tears both ends down.
+// newFakeClient builds a Client over a fake router.
 func newFakeClient(t *testing.T, timeout time.Duration, handle func(ads.Header, []byte) *fakeResp) *Client {
 	t.Helper()
 	c, _ := newPushFake(t, timeout, handle)
 	return c
 }
 
-// silentHandler never answers a request frame (timeout tests).
+// silentHandler never answers requests.
 func silentHandler(ads.Header, []byte) *fakeResp { return nil }
 
-// readDataPayload builds a CmdRead success payload: {result, length, data}.
+// readDataPayload builds a CmdRead success payload.
 func readDataPayload(data []byte) []byte {
 	p := make([]byte, 8, 8+len(data))
 	binary.LittleEndian.PutUint32(p[0:4], 0)
@@ -57,7 +51,7 @@ func readDataPayload(data []byte) []byte {
 	return append(p, data...)
 }
 
-// parseReadReq pulls the 12-byte ReadRequest header out of a request payload.
+// parseReadReq parses a ReadRequest payload header.
 func parseReadReq(t *testing.T, payload []byte) (group, offset, size uint32, tail []byte) {
 	t.Helper()
 	if len(payload) < 12 {
@@ -69,8 +63,7 @@ func parseReadReq(t *testing.T, payload []byte) (group, offset, size uint32, tai
 	return group, offset, size, payload[12:]
 }
 
-// parseReadWriteReq pulls the 16-byte ReadWriteRequest header out of a
-// request payload; the write data follows it.
+// parseReadWriteReq parses a ReadWriteRequest header.
 func parseReadWriteReq(t *testing.T, payload []byte) (group, offset, readSize, writeSize uint32, writeData []byte) {
 	t.Helper()
 	if len(payload) < 16 {
@@ -83,8 +76,7 @@ func parseReadWriteReq(t *testing.T, payload []byte) (group, offset, readSize, w
 	return group, offset, readSize, writeSize, payload[16:]
 }
 
-// handleLookupReq converts a GetHandle ReadWrite (0xF003, name as write
-// data) into the CmdRead shape the test handlers script.
+// handleLookupReq reshapes a 0xF003 lookup as CmdRead.
 func handleLookupReq(hdr ads.Header, payload []byte) (ads.Header, []byte, bool) {
 	if hdr.CmdId != ads.CmdReadWrite || len(payload) < 16 ||
 		binary.LittleEndian.Uint32(payload[0:4]) != ads.IGrpSymHndByName {
@@ -132,9 +124,7 @@ func TestReadMatching(t *testing.T) {
 }
 
 func TestStaleResponseDiscarded(t *testing.T) {
-	// The fake answers the first request with a mismatched InvokeId (a
-	// stale frame, as after a timeout). The client must discard it, keep
-	// waiting, time out — and still serve the next request correctly.
+	// Stale frames must be discarded, not delivered.
 	var reqs int
 	c := newFakeClient(t, 150*time.Millisecond, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
@@ -159,8 +149,7 @@ func TestStaleResponseDiscarded(t *testing.T) {
 		t.Fatalf("first read: err = %v, want ErrSyncTimeout", err)
 	}
 
-	// The stale frame from request 1 is still queued; this request must
-	// discard it and get its own answer.
+	// The queued stale frame is discarded here.
 	data, err := c.ReadByHandle(1, 4)
 	if err != nil {
 		t.Fatalf("second read: %v", err)
@@ -242,7 +231,7 @@ func TestOperationsAfterClose(t *testing.T) {
 }
 
 func TestHeaderErrorCode(t *testing.T) {
-	// Router errors arrive in the header ErrorCode (empty payload).
+	// Router errors arrive in the header ErrorCode.
 	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdRead:
@@ -260,7 +249,7 @@ func TestHeaderErrorCode(t *testing.T) {
 }
 
 func TestPayloadResultError(t *testing.T) {
-	// Server data errors arrive in the payload Result; the header stays 0.
+	// Data errors arrive in the payload Result.
 	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdRead:
@@ -292,12 +281,11 @@ func TestNextInvokeIdSkipsZero(t *testing.T) {
 }
 
 func TestStateFlagsMismatch(t *testing.T) {
-	// A matched frame that is not flagged as a response is a protocol
-	// error (ads.ErrSyncResInvalid).
+	// Non-response frames are protocol errors.
 	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdRead:
-			// A misbehaving peer answering with the REQUEST flag set.
+			// A peer answering with the REQUEST flag set.
 			return &fakeResp{payload: readDataPayload([]byte{0}), stateRequest: true}
 		}
 		return nil
@@ -311,10 +299,7 @@ func TestStateFlagsMismatch(t *testing.T) {
 	}
 }
 
-// newClient wires conn into a fresh client and starts its readLoop — the
-// scripted-fake entry point the tests in this package build clients with
-// (production code reaches the same state via Dial/DialTimeout or the lazy
-// connectRouter).
+// newClient wires conn in and starts its readLoop.
 func newClient(conn net.Conn, timeout time.Duration) *Client {
 	c := NewClient()
 	c.timeout = timeout

@@ -9,7 +9,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// TestNotificationCycle: server-cycle push + DEL (0x06/0x07).
+// TestNotificationCycle: cycle push + DEL.
 func TestNotificationCycle(t *testing.T) {
 	c := connect(t)
 	h := symHandle(t, c)
@@ -33,7 +33,7 @@ func TestNotificationCycle(t *testing.T) {
 	}
 }
 
-// TestNotificationOnCha: on-change push; needs ALLOW_WRITE.
+// TestNotificationOnCha: on-change push.
 func TestNotificationOnCha(t *testing.T) {
 	writeGuard(t)
 	c := connect(t)

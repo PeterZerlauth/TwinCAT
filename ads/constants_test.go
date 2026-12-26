@@ -2,8 +2,7 @@ package ads
 
 import "testing"
 
-// TestConstantsMatchCHeader protects the port and command id constants
-// against typos by pinning them to the values in AdsDef.h / AmsHeader.h.
+// TestConstantsMatchCHeader pins ports and commands.
 func TestConstantsMatchCHeader(t *testing.T) {
 	consts := []struct {
 		name string
@@ -45,11 +44,7 @@ func TestConstantsMatchCHeader(t *testing.T) {
 	}
 }
 
-// TestDataTypesMatchADSDATATYPEID pins the symbol data type codes to the
-// official ADSDATATYPEID table (TwinCAT 2 ADS manual §4.7.1, TwinCAT 3
-// Tc2_Utilities and TwinCAT.Ads AdsDatatypeId — all identical). BOOL is
-// ADST_BIT = 0x21; there is no data type code 0x01. Regression guard for
-// the DTBool fix of 2026-12-21.
+// TestDataTypesMatchADSDATATYPEID pins ADS type codes.
 func TestDataTypesMatchADSDATATYPEID(t *testing.T) {
 	consts := []struct {
 		name string
@@ -79,8 +74,7 @@ func TestDataTypesMatchADSDATATYPEID(t *testing.T) {
 	}
 }
 
-// TestPrivateCmdIdsDoNotCollide ensures the private control-plane cmdIds
-// stay out of the standard ADS service space.
+// TestPrivateCmdIdsDoNotCollide avoids standard ids.
 func TestPrivateCmdIdsDoNotCollide(t *testing.T) {
 	standard := []uint16{0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09}
 	private := []uint16{CmdOpenPort, CmdClosePort, CmdRegisterPort}

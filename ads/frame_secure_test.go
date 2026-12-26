@@ -6,9 +6,7 @@ import (
 	"testing"
 )
 
-// TestEncodeFrameSecureRoundTrip verifies that a secure (headerless) frame
-// survives an encode/decode cycle and that the frame carries NO 6-byte
-// TcpHeader (length is exactly HeaderSize + payload).
+// TestEncodeFrameSecureRoundTrip: no TcpHeader.
 func TestEncodeFrameSecureRoundTrip(t *testing.T) {
 	payload := []byte("hello secure ads payload")
 	h := Header{
@@ -49,24 +47,20 @@ func TestEncodeFrameSecureRoundTrip(t *testing.T) {
 	}
 }
 
-// TestDecodeFrameSecureTooLarge verifies that a frame declaring a payload
-// larger than MaxFrameSize is rejected with ErrFrameTooLarge without
-// allocating the oversized payload.
+// TestDecodeFrameSecureTooLarge: ErrFrameTooLarge.
 func TestDecodeFrameSecureTooLarge(t *testing.T) {
 	h := Header{
 		Length: MaxFrameSize + 1,
 		CmdId:  0xF005,
 	}
-	// Only the header is needed: DecodeFrameSecure rejects before reading
-	// the payload, so an empty reader still triggers the guard.
+	// The size guard fires before any payload read.
 	_, _, err := DecodeFrameSecure(bytes.NewReader(h.Encode()))
 	if !errors.Is(err, ErrFrameTooLarge) {
 		t.Errorf("err = %v, want ErrFrameTooLarge", err)
 	}
 }
 
-// TestDecodeFrameSecureShortRead verifies that a frame whose payload is
-// truncated returns a read error rather than panicking or short-reading.
+// TestDecodeFrameSecureShortRead: errors, no panic.
 func TestDecodeFrameSecureShortRead(t *testing.T) {
 	payload := []byte("truncated payload data that will not fully arrive")
 	h := Header{
@@ -81,8 +75,7 @@ func TestDecodeFrameSecureShortRead(t *testing.T) {
 	}
 }
 
-// TestDecodeFrameSecureEmptyPayload verifies a zero-length payload decodes
-// cleanly (header only).
+// TestDecodeFrameSecureEmptyPayload: zero length OK.
 func TestDecodeFrameSecureEmptyPayload(t *testing.T) {
 	h := Header{
 		Length:   0,

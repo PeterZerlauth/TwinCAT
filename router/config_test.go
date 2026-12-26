@@ -19,8 +19,7 @@ const validConfig = `{
   }
 }`
 
-// TestParseConfigValid checks the documented config shape parses and
-// validates.
+// TestParseConfigValid: the documented config parses.
 func TestParseConfigValid(t *testing.T) {
 	cfg, err := ParseConfig([]byte(validConfig))
 	if err != nil {
@@ -41,7 +40,7 @@ func TestParseConfigValid(t *testing.T) {
 	}
 }
 
-// TestParseConfigDefaults checks TcpPort defaults to 48898 when omitted.
+// TestParseConfigDefaults: TcpPort defaults to 48898.
 func TestParseConfigDefaults(t *testing.T) {
 	cfg, err := ParseConfig([]byte(`{"AmsRouter": {"NetId": "1.2.3.4.5.6"}}`))
 	if err != nil {
@@ -52,7 +51,7 @@ func TestParseConfigDefaults(t *testing.T) {
 	}
 }
 
-// TestParseConfigInvalid checks every validation rule from R7.
+// TestParseConfigInvalid: every R7 validation rule.
 func TestParseConfigInvalid(t *testing.T) {
 	cases := []struct {
 		name string
@@ -81,10 +80,8 @@ func TestParseConfigInvalid(t *testing.T) {
 	}
 }
 
-// TestLoadRoutes checks that configured remote connections populate the
-// route table with normalized gateways. Dial failures are tolerated (the
-// dispatcher re-dials on first use), so the addresses point at a closed
-// local port.
+// TestLoadRoutes: config connections become routes.
+// Dial failure is tolerated; re-dial on first use.
 func TestLoadRoutes(t *testing.T) {
 	cfg, err := ParseConfig([]byte(`{
       "AmsRouter": {
@@ -115,9 +112,7 @@ func TestLoadRoutes(t *testing.T) {
 	}
 }
 
-// TestNormalizeGateway checks the default-port append behaviour, including
-// bare and bracketed IPv6 literals: the old strings.Contains(":") check
-// misclassified "fe80::1" as already carrying a port.
+// TestNormalizeGateway: default port, bare and IPv6.
 func TestNormalizeGateway(t *testing.T) {
 	tests := []struct{ in, want string }{
 		{"host", "host:48898"},

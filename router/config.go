@@ -9,24 +9,20 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// DefaultTcpPort is the AMS/TCP router port (AdsDef.h: 0xBF02).
+// DefaultTcpPort is the default AMS/TCP router port.
 const DefaultTcpPort = ads.DefaultRouterPort
 
-// DefaultTlsPort is the AMS/TCP TLS router port for Secure ADS inbound
-// connections (SECURE_ADS_SPEC.md §12; TwinCAT uses 8016).
+// DefaultTlsPort is the default Secure ADS TLS port.
 const DefaultTlsPort = 8016
 
-// TlsUserConfig is one inbound-authorized credential pair
-// (SECURE_ADS_SPEC.md §12.2 Servers[].AllowedUsers). Plaintext storage is
-// documented and user-accepted (§4.2, §13 S4).
+// TlsUserConfig is one inbound credential pair.
 type TlsUserConfig struct {
 	Username string `json:"Username"`
 	Password string `json:"Password"`
 }
 
-// TlsConnConfig is the on-disk TLS configuration for an outbound route or
-// the inbound listener (SECURE_ADS_SPEC.md §12). It mirrors router.TlsConfig
-// but is the JSON-facing shape; ToRuntime converts it.
+// TlsConnConfig is the on-disk TLS config; ToRuntime
+// converts it to the runtime TlsConfig.
 type TlsConnConfig struct {
 	Mode         string          `json:"Mode"`         // "SelfSigned" or "SharedCA"
 	Fingerprint  string          `json:"Fingerprint"`  // SelfSigned: expected SHA-256 (hex)
@@ -40,8 +36,8 @@ type TlsConnConfig struct {
 	AllowedUsers []TlsUserConfig `json:"AllowedUsers"` // inbound-accepted credentials
 }
 
-// ToRuntime converts the on-disk config to the runtime *TlsConfig, or nil
-// when no TLS is configured (Mode empty).
+// ToRuntime converts the config to a runtime TlsConfig,
+// or nil when Mode is empty.
 func (t *TlsConnConfig) ToRuntime() *TlsConfig {
 	if t == nil || t.Mode == "" {
 		return nil
@@ -66,8 +62,7 @@ func (t *TlsConnConfig) ToRuntime() *TlsConfig {
 	return rt
 }
 
-// RemoteConn is one entry of the router's route table: a remote system
-// reachable over TCP_IP.
+// RemoteConn is one entry of the router's route table.
 type RemoteConn struct {
 	Name    string         `json:"Name"`          // label
 	Address string         `json:"Address"`       // hostname (DNS) or IPv4 dotted-decimal
@@ -76,7 +71,7 @@ type RemoteConn struct {
 	Tls     *TlsConnConfig `json:"Tls,omitempty"` // Secure ADS: TLS for this route
 }
 
-// RouterConfig is the on-disk shape of the router's JSON config file.
+// RouterConfig is the on-disk router JSON config shape.
 type RouterConfig struct {
 	AmsRouter struct {
 		Name              string         `json:"Name"`
@@ -97,11 +92,7 @@ func LoadConfig(path string) (*RouterConfig, error) {
 	return ParseConfig(data)
 }
 
-// ParseConfig unmarshals and validates router config JSON.
-//
-// Validation: the router NetId parses strictly; every remote connection
-// needs an Address and a strictly-parsing NetId, Type must be "TCP_IP",
-// and duplicate remote NetIds are rejected. TcpPort defaults to 48898.
+// ParseConfig unmarshals and validates config JSON.
 func ParseConfig(data []byte) (*RouterConfig, error) {
 	var cfg RouterConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
@@ -166,24 +157,23 @@ func (c *RouterConfig) validate() error {
 	return nil
 }
 
-// NetId parses the router's own NetId (already validated by ParseConfig).
+// NetId parses the router's own NetId.
 func (c *RouterConfig) NetId() (ads.NetId, error) {
 	return ads.ParseNetId(c.AmsRouter.NetId)
 }
 
-// ListenAddr returns the TCP listen address ("host:port" form for net.Listen).
+// ListenAddr returns the TCP listen address.
 func (c *RouterConfig) ListenAddr() string {
 	return fmt.Sprintf(":%d", c.AmsRouter.TcpPort)
 }
 
-// TlsListenAddr returns the Secure ADS TLS listen address (":" + TlsPort).
+// TlsListenAddr returns the TLS listen address.
 func (c *RouterConfig) TlsListenAddr() string {
 	return fmt.Sprintf(":%d", c.AmsRouter.TlsPort)
 }
 
-// LoadRoutes registers every configured RemoteConnections entry as a route.
-// Entries with a Tls block become Secure ADS routes (AddRouteWithTLS). Dial
-// failures are not fatal: routes re-dial on first use (see AddRoute).
+// LoadRoutes registers every configured route.
+// Dial failures are not fatal; routes re-dial on use.
 func (c *RouterConfig) LoadRoutes(r *Router) {
 	for _, rc := range c.AmsRouter.RemoteConnections {
 		netId, err := ads.ParseNetId(rc.NetId)

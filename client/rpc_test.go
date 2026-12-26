@@ -9,14 +9,9 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// The tests below drive Client.InvokeRpcMethod against a scripted fake
-// router (the client_test.go harness): the handler answers the 0xF00E
-// method-info query and the 0xF00D invocation, and inspects the exact
-// request payloads the client sent.
+// RPC method invocation tests on the scripted fake.
 
-// rpcInfoData builds a 0xF00E response body: {retDataType, retSize,
-// inCount, per in (dataType, size), outCount, per out (dataType, size)},
-// all u32 little-endian — the server's declaration wire format (server/rpc.go).
+// rpcInfoData builds a 0xF00E method-info response.
 func rpcInfoData(retDT, retSize uint32, in, out []rpcParamInfo) []byte {
 	var b []byte
 	b = appendU32(b, retDT)
@@ -34,16 +29,14 @@ func rpcInfoData(retDT, retSize uint32, in, out []rpcParamInfo) []byte {
 	return b
 }
 
-// rpcErrPayload builds an 8-byte error response payload ({result, length=0}),
-// the shape the server's read-error responses carry.
+// rpcErrPayload builds an 8-byte error payload.
 func rpcErrPayload(code uint32) []byte {
 	p := make([]byte, 8)
 	binary.LittleEndian.PutUint32(p[0:4], code)
 	return p
 }
 
-// rpcTestClient connects a fake-routed client to the test target; the
-// handler answers the RPC queries (the fake's PortConnect opened the port).
+// rpcTestClient connects a fake-routed client.
 func rpcTestClient(t *testing.T, handle func(ads.Header, []byte) *fakeResp) *Client {
 	t.Helper()
 	c := newFakeClient(t, time.Second, handle)
@@ -79,7 +72,7 @@ func TestInvokeRpcMethodSum(t *testing.T) {
 				t.Errorf("call readSize = 0")
 			}
 			if callReqs == 1 {
-				// First call (3, 4): {path\0 method\0 count=2 (4, 3LE) (4, 4LE)}
+				// First call: (3, 4) args, count=2.
 				want := "MAIN.calc\x00Sum\x00"
 				want += string([]byte{2, 0, 0, 0})
 				want += string([]byte{4, 0, 0, 0, 3, 0, 0, 0})
@@ -106,7 +99,7 @@ func TestInvokeRpcMethodSum(t *testing.T) {
 		t.Errorf("out = %v, want empty", out)
 	}
 
-	// The second call must reuse the cached declaration: no new info query.
+	// The second call must reuse the cached info.
 	if _, _, err := c.InvokeRpcMethod("MAIN.calc", "Sum", int32(10), int32(20)); err != nil {
 		t.Fatalf("second InvokeRpcMethod: %v", err)
 	}
@@ -128,8 +121,7 @@ func TestInvokeRpcMethodStringsAndOuts(t *testing.T) {
 				[]rpcParamInfo{{ads.DTWord, 2}, {ads.DTBool, 1}}))}
 		case ads.CmdReadWrite:
 			_, _, _, _, writeData := parseReadWriteReq(t, payload)
-			// The arguments must carry the STRING buffer and the raw BIGTYPE
-			// image exactly as RpcEncodeParam produces them.
+			// Args carry the STRING buffer and BIGTYPE image.
 			argLabel, _ := ads.RpcEncodeParam(ads.DTString, 8, "ab")
 			argData, _ := ads.RpcEncodeParam(ads.DTBigType, 4, []byte{1, 2, 3, 4})
 			want := append([]byte("MAIN.calc\x00Format\x00"), 2, 0, 0, 0)
@@ -140,7 +132,7 @@ func TestInvokeRpcMethodStringsAndOuts(t *testing.T) {
 			if string(writeData) != string(want) {
 				t.Errorf("call writeData = %x, want %x", writeData, want)
 			}
-			// {retLen=16, "ab=10" WSTRING buffer, outCount=2, (2, 10), (1, false)}
+			// retLen=16, WSTRING "ab=10", 2 outs.
 			retBuf := make([]byte, 16)
 			for i, r := range "ab=10" { // UTF-16LE with NUL terminator
 				retBuf[2*i] = byte(r)
@@ -209,7 +201,7 @@ func TestInvokeRpcMethodUnknownMethod(t *testing.T) {
 	if !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Fatalf("error = %v, want ErrSymbolNotFound", err)
 	}
-	// The failed query must not be cached: a second call queries again.
+	// A failed query is not cached.
 	if _, _, err := c.InvokeRpcMethod("MAIN.calc", "Nope"); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Fatalf("second error = %v, want ErrSymbolNotFound", err)
 	}
@@ -282,7 +274,7 @@ func TestInvokeRpcMethodTruncatedResponse(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(rpcInfoData(
 				ads.DTDInt, 4, []rpcParamInfo{{ads.DTDInt, 4}}, nil))}
 		case ads.CmdReadWrite:
-			// retLen claims 4 bytes but only 2 follow, then nothing else.
+			// retLen claims 4 bytes but only 2 follow.
 			return &fakeResp{payload: readDataPayload([]byte{4, 0, 0, 0, 1, 2})}
 		}
 		return nil
@@ -307,8 +299,7 @@ func TestInvokeRpcMethodBadDeclaration(t *testing.T) {
 	}
 }
 
-// u32Bytes builds a little-endian u32 (test-local alias; client_test.go's
-// helper lives in the server package).
+// u32Bytes builds a little-endian u32.
 func u32Bytes(v uint32) []byte {
 	b := make([]byte, 4)
 	binary.LittleEndian.PutUint32(b, v)

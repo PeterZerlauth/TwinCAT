@@ -56,9 +56,7 @@ func TestParseNulString(t *testing.T) {
 	}
 }
 
-// TestParseNulStringKeepsEmbeddedNUL documents the length-delimited
-// semantics: NUL bytes inside the declared length are preserved (C++
-// parity); only the terminator after the declared length is consumed.
+// TestParseNulStringKeepsEmbeddedNUL keeps NULs.
 func TestParseNulStringKeepsEmbeddedNUL(t *testing.T) {
 	s, rest, err := parseNulString([]byte("a\x00b\x00after"), 3)
 	if err != nil {

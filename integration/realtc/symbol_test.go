@@ -73,7 +73,7 @@ func TestDataTypes(t *testing.T) {
 	t.Logf("%d data types", len(dts))
 }
 
-// TestDownloadSymbols: 0xF00A; opt-in, rewrites the table.
+// TestDownloadSymbols: 0xF00A; opt-in.
 func TestDownloadSymbols(t *testing.T) {
 	if !envSet("REALTC_ALLOW_DOWNLOAD") {
 		t.Skip("set REALTC_ALLOW_DOWNLOAD=1 to run")

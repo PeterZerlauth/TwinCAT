@@ -10,9 +10,8 @@ const (
 	maxShift = 16 // 64 KiB
 )
 
-// Pool recycles power-of-two buffers. Safe for concurrent use.
-// Larger requests fall through to the Go heap.
-// Freeing twice, or freeing a sub-slice, corrupts the pool.
+// Pool recycles power-of-two buffers; safe for
+// concurrent use. Larger requests hit the heap.
 type Pool struct {
 	limit   int
 	classes [maxShift - minShift + 1]struct {
@@ -21,7 +20,7 @@ type Pool struct {
 	}
 }
 
-// NewPool keeps at most limit idle buffers per size class.
+// NewPool caps idle buffers per size class.
 func NewPool(limit int) *Pool { return &Pool{limit: limit} }
 
 func class(n int) int {

@@ -8,8 +8,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// arrayImage is the wire image of ARRAY[0..2] OF DINT {7, 8, 9}: three
-// contiguous little-endian DINTs.
+// arrayImage is the wire image of three DINTs.
 var arrayImage = []byte{
 	7, 0, 0, 0,
 	8, 0, 0, 0,
@@ -18,7 +17,7 @@ var arrayImage = []byte{
 
 func TestAddArraySymbol(t *testing.T) {
 	s := testServer(t)
-	// testServer seeds five symbols, so the array lands on handle 6.
+	// The array lands on handle 6.
 	if err := s.AddArraySymbol("MAIN.arrDInt", ads.DTDInt, []any{int32(7), int32(8), int32(9)}); err != nil {
 		t.Fatalf("AddArraySymbol: %v", err)
 	}
@@ -39,8 +38,7 @@ func TestAddArraySymbol(t *testing.T) {
 		t.Errorf("Value = %x, want %x", sym.Value, arrayImage)
 	}
 
-	// The wire sees an ordinary BIGTYPE symbol: read and write the whole
-	// image by handle.
+	// The wire sees an ordinary BIGTYPE symbol.
 	_, resp := call(t, s, ads.CmdRead, readPayload(ads.IGrpSymValByHnd, 6, 12))
 	data := rpcRespData(t, resp)
 	if !bytes.Equal(data, arrayImage) {
@@ -84,7 +82,7 @@ func TestAddReadOnlyArraySymbol(t *testing.T) {
 	if sym.Flags&ads.SymFlagReadOnly == 0 {
 		t.Errorf("Flags = 0x%X, want the read-only flag", sym.Flags)
 	}
-	// Writes are rejected with ACCESS_DENIED, like any read-only symbol.
+	// Writes are rejected with ACCESS_DENIED.
 	_, resp := call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 6, 4, 9, 0, 0, 0))
 	if code := rpcResult(t, resp); code != ads.ErrAccessDenied.Code {
 		t.Errorf("write result = 0x%X, want ErrAccessDenied", code)

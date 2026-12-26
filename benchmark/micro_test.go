@@ -1,18 +1,7 @@
 //go:build benchmark
 
-// In-process testing.B microbenchmarks for the ADS stack's hot paths: frame
-// encode/decode, symbol-table lookup, the server's frame handler, and a full
-// router-dispatch round trip. They measure micro-level regressions in a
-// single process (no C++, no exec, no CSV); the cross-client throughput and
-// latency sweep lives in main.go/sweep.go instead.
-//
-// They live behind the "benchmark" build tag so the default `go test ./...`
-// gate never compiles or runs them. Run them with:
-//
-//	go test -tags benchmark -run '^$' -bench . -benchmem ./benchmark/
-//
-// or as an opt-in CI job. -race is deliberately off for benchmark runs (the
-// roadmap keeps correctness gating separate from performance measurement).
+// In-process ADS microbenchmarks (tag: benchmark).
+// Run: go test -tags benchmark ./benchmark.
 package main
 
 import (
@@ -32,13 +21,11 @@ const (
 	microServerPort = 851
 	microServerName = "MICROSERVER"
 
-	// microSymCount is the table size the lookup benchmarks run against —
-	// large enough that a linear scan would dominate, small enough to stay
-	// fast under -benchmem.
+	// microSymCount is the lookup table's size.
 	microSymCount = 1000
 )
 
-// microNetID parses the fixture NetId, failing the benchmark on error.
+// microNetID parses the fixture NetId.
 func microNetID(t testing.TB) ads.NetId {
 	t.Helper()
 	id, err := ads.ParseNetId(microNetIDStr)
@@ -48,9 +35,8 @@ func microNetID(t testing.TB) ads.NetId {
 	return id
 }
 
-// newMicroServer builds a server whose table holds microSymCount writable
-// DINT symbols named MICRO.d0..MICRO.dN-1. Handles are the 1-based insertion
-// index, so MICRO.d0 is handle 1. It returns the server and that handle.
+// newMicroServer builds a table of writable DINT
+// symbols and returns the server and first handle.
 func newMicroServer(t testing.TB) (*server.Server, uint32) {
 	t.Helper()
 	s := server.NewServer(microServerName, microServerPort)
@@ -68,18 +54,15 @@ func newMicroServer(t testing.TB) (*server.Server, uint32) {
 	return s, sym.Handle
 }
 
-// microAddr is a fixed source address for handler calls (the handler does not
-// validate it for read/write paths).
+// microAddr is a fixed source address for handlers.
 func microAddr() ads.Addr {
 	return ads.Addr{NetId: ads.NetId{10, 100, 168, 192, 1, 1}, Port: 30000}
 }
 
-// ---------------------------------------------------------------------------
-// Frame encode / decode.
-// ---------------------------------------------------------------------------
+// ---- Frame encode / decode ----
 
-// BenchmarkFrameEncode measures building one complete wire frame
-// (TcpHeader + AoE header + payload) for a 1 KiB write payload.
+// BenchmarkFrameEncode encodes one full 1 KiB
+// write wire frame.
 func BenchmarkFrameEncode(b *testing.B) {
 	hdr := ads.Header{
 		TargetNetId: microNetID(b),
@@ -100,8 +83,7 @@ func BenchmarkFrameEncode(b *testing.B) {
 	}
 }
 
-// BenchmarkFrameDecode measures parsing one complete wire frame back into a
-// header and payload (1 KiB write payload).
+// BenchmarkFrameDecode parses a full 1 KiB frame.
 func BenchmarkFrameDecode(b *testing.B) {
 	hdr := ads.Header{
 		TargetNetId: microNetID(b),
@@ -125,11 +107,9 @@ func BenchmarkFrameDecode(b *testing.B) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Symbol-table lookup.
-// ---------------------------------------------------------------------------
+// ---- Symbol-table lookup ----
 
-// BenchmarkSymbolGetByName measures a name lookup in the micro table.
+// BenchmarkSymbolGetByName looks up by name.
 func BenchmarkSymbolGetByName(b *testing.B) {
 	s := server.NewServer(microServerName+"-lookup", microServerPort)
 	fillMicroTable(b, s.Table())
@@ -147,7 +127,7 @@ func BenchmarkSymbolGetByName(b *testing.B) {
 	}
 }
 
-// BenchmarkSymbolGetByHandle measures a handle lookup in the micro table.
+// BenchmarkSymbolGetByHandle looks up by handle.
 func BenchmarkSymbolGetByHandle(b *testing.B) {
 	s := server.NewServer(microServerName+"-lookup", microServerPort)
 	fillMicroTable(b, s.Table())
@@ -164,8 +144,7 @@ func BenchmarkSymbolGetByHandle(b *testing.B) {
 	}
 }
 
-// BenchmarkSymbolInfoByName measures the 0xF009 path: serialise one symbol's
-// info entry by name.
+// BenchmarkSymbolInfoByName serialises 0xF009 info.
 func BenchmarkSymbolInfoByName(b *testing.B) {
 	s := server.NewServer(microServerName+"-info", microServerPort)
 	fillMicroTable(b, s.Table())
@@ -181,8 +160,7 @@ func BenchmarkSymbolInfoByName(b *testing.B) {
 	}
 }
 
-// BenchmarkSymbolUploadBlob measures serialising the whole table to the
-// 0xF00B upload blob.
+// BenchmarkSymbolUploadBlob builds the 0xF00B blob.
 func BenchmarkSymbolUploadBlob(b *testing.B) {
 	s := server.NewServer(microServerName+"-blob", microServerPort)
 	fillMicroTable(b, s.Table())
@@ -197,7 +175,7 @@ func BenchmarkSymbolUploadBlob(b *testing.B) {
 	}
 }
 
-// fillMicroTable populates tbl with microSymCount writable DINT symbols.
+// fillMicroTable fills tbl with DINT symbols.
 func fillMicroTable(b testing.TB, tbl *server.SymbolTable) {
 	b.Helper()
 	for i := 0; i < microSymCount; i++ {
@@ -208,13 +186,10 @@ func fillMicroTable(b testing.TB, tbl *server.SymbolTable) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Server frame handler (in-process, no transport).
-// ---------------------------------------------------------------------------
+// ---- Server frame handler (in-process) ----
 
-// BenchmarkHandlerReadByHandle measures the server's CmdRead path for a
-// 4-byte DINT read by handle (the AoE parse, table lookup and response
-// build, without any socket).
+// BenchmarkHandlerReadByHandle measures the server's
+// CmdRead path, 4-byte DINT by handle, no socket.
 func BenchmarkHandlerReadByHandle(b *testing.B) {
 	s, handle := newMicroServer(b)
 	netID := microNetID(b)
@@ -244,8 +219,8 @@ func BenchmarkHandlerReadByHandle(b *testing.B) {
 	}
 }
 
-// BenchmarkHandlerReadWrite measures the server's CmdReadWrite path for a
-// 4-byte DINT read-write by handle.
+// BenchmarkHandlerReadWrite measures the server's
+// CmdReadWrite path.
 func BenchmarkHandlerReadWrite(b *testing.B) {
 	s, handle := newMicroServer(b)
 	netID := microNetID(b)
@@ -277,7 +252,7 @@ func BenchmarkHandlerReadWrite(b *testing.B) {
 	}
 }
 
-// BenchmarkHandlerReadState measures the server's CmdReadState path.
+// BenchmarkHandlerReadState: server CmdReadState.
 func BenchmarkHandlerReadState(b *testing.B) {
 	s, _ := newMicroServer(b)
 	netID := microNetID(b)
@@ -301,14 +276,10 @@ func BenchmarkHandlerReadState(b *testing.B) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Router dispatch (full loopback round trip, single process).
-// ---------------------------------------------------------------------------
+// ---- Router dispatch (loopback round trip) ----
 
-// BenchmarkRouterDispatchRead measures a complete client→router→server→router
-// →client round trip for a 4-byte read by handle, with the router and server
-// running in this process. It captures the dispatch + forwarding overhead the
-// pure-handler benchmarks above exclude.
+// BenchmarkRouterDispatchRead measures a full
+// client→router→server→client round trip.
 func BenchmarkRouterDispatchRead(b *testing.B) {
 	netID := microNetID(b)
 	r := router.NewRouterWithNetId(netID, "127.0.0.1:0")

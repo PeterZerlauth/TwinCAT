@@ -67,9 +67,8 @@ func TestFramePayloadBoundaries(t *testing.T) {
 	}
 }
 
-// TestDecodeFrameSkipsMismatchedAoELength concatenates a frame whose AoE
-// length disagrees with the TCP framing length followed by a good frame;
-// the reader must skip the bad one and return the good one.
+// DecodeFrame skips a frame whose AoE length lies.
+// The next good frame is returned.
 func TestDecodeFrameSkipsMismatchedAoELength(t *testing.T) {
 	bad := goldenHeaderStruct()
 	bad.Length = 999 // lies about the payload length
@@ -93,10 +92,9 @@ func TestDecodeFrameSkipsMismatchedAoELength(t *testing.T) {
 	}
 }
 
-// TestDecodeFrameSkipsShortFrame feeds a frame too short to hold the AoE
-// header, followed by a good frame.
+// TestDecodeFrameSkipsShortFrame skips short frames.
 func TestDecodeFrameSkipsShortFrame(t *testing.T) {
-	// Declared length 10 (< 32): skip it, then parse the good frame.
+	// Declared length 10 (< 32): skipped.
 	short := []byte{0x00, 0x00, 0x0a, 0x00, 0x00, 0x00}
 	short = append(short, bytes.Repeat([]byte{0xEE}, 10)...)
 
@@ -134,10 +132,7 @@ func TestDecodeFrameEmptyReader(t *testing.T) {
 	}
 }
 
-// TestDecodeFrameRejectsOversizedFrame feeds a frame whose TCP framing
-// length declares more than MaxFrameSize payload bytes. The decoder must
-// reject it with ErrFrameTooLarge before allocating or skipping anything —
-// the stream here is empty apart from the headers, so any skip would fail.
+// DecodeFrame rejects payloads over MaxFrameSize.
 func TestDecodeFrameRejectsOversizedFrame(t *testing.T) {
 	b := EncodeTcpHeader(MaxFrameSize + 1)
 	b = append(b, goldenHeader...)
@@ -148,10 +143,7 @@ func TestDecodeFrameRejectsOversizedFrame(t *testing.T) {
 	}
 }
 
-// TestDecodeFrameMaxSizeAccepted checks the boundary: a frame declaring
-// exactly MaxFrameSize payload bytes passes the size gate and reaches the
-// payload read. The stream is truncated, so the decode then fails on the
-// short read — but never with ErrFrameTooLarge.
+// DecodeFrame accepts exactly MaxFrameSize, not more.
 func TestDecodeFrameMaxSizeAccepted(t *testing.T) {
 	h := goldenHeaderStruct()
 	h.Length = MaxFrameSize

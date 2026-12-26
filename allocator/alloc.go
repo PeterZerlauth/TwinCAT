@@ -1,8 +1,5 @@
-// Package zalloc provides Zig-style explicit allocators and
-// reference-counted buffers for zero-copy sharing.
-//
-// As in Zig, the contents of a new allocation are undefined: reused memory
-// is not zeroed. Never touch a slice after freeing it.
+// Package zalloc provides Zig-style explicit
+// allocators and refcounted buffers.
 package zalloc
 
 import (
@@ -12,17 +9,17 @@ import (
 
 var ErrOutOfMemory = errors.New("zalloc: out of memory")
 
-// Allocator mirrors std.mem.Allocator. n must not be negative.
+// Allocator mirrors std.mem.Allocator.
 type Allocator interface {
 	// Alloc returns a slice of length n.
 	Alloc(n int) ([]byte, error)
-	// Resize grows or shrinks b without moving it. It reports false if it cannot.
+	// Resize grows or shrinks b in place if it can.
 	Resize(b []byte, n int) ([]byte, bool)
-	// Free releases b, which must be a slice returned by Alloc or Resize.
+	// Free releases a slice from Alloc or Resize.
 	Free(b []byte)
 }
 
-// Heap allocates from the Go heap; the GC does the freeing.
+// Heap allocates from the Go heap.
 type Heap struct{}
 
 func (Heap) Alloc(n int) ([]byte, error) { return make([]byte, n), nil }
@@ -34,9 +31,8 @@ func (Heap) Resize(b []byte, n int) ([]byte, bool) {
 	return b, false
 }
 
-// FixedBuffer bump-allocates from a caller-supplied slice.
-// Only the most recent allocation can be freed or resized in place.
-// Not safe for concurrent use.
+// FixedBuffer bump-allocates from a fixed slice.
+// Only the last allocation can be freed or resized.
 type FixedBuffer struct {
 	buf       []byte
 	last, end int

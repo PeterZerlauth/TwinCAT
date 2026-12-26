@@ -14,35 +14,28 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// API-surface tests (roadmap M4): every public client method gets at least
-// one scripted-router test, plus the error paths the happy-path tests in
-// client_test.go do not reach. The pipe fake (newFakeClient) drives the
-// payload-level tests; the TCP fake (startTCPRouter) drives the dial family,
-// which needs a real socket because Dial connects before anything else.
+// API-surface tests for the public client methods.
 
-// --- fake payload builders -------------------------------------------------
+// --- fake payload builders
 
-// okResult4 is a zero-result payload for the commands whose response is
-// just {result u32} (write, write-control).
+// okResult4 is a zero-result payload.
 func okResult4() []byte { return make([]byte, 4) }
 
-// writeErrPayload is a {result u32} payload carrying an error code.
+// writeErrPayload is an error-coded result payload.
 func writeErrPayload(result uint32) []byte {
 	b := make([]byte, 4)
 	binary.LittleEndian.PutUint32(b[0:4], result)
 	return b
 }
 
-// readErrPayload is a read-shaped {result u32, length u32} payload carrying
-// an error code (ParseReadResponse needs >= 8 bytes).
+// readErrPayload is an error-coded read payload.
 func readErrPayload(result uint32) []byte {
 	b := make([]byte, 8)
 	binary.LittleEndian.PutUint32(b[0:4], result)
 	return b
 }
 
-// stateRespPayload is a CmdReadState success payload {result, adsState,
-// devState} (8 bytes).
+// stateRespPayload builds a CmdReadState reply.
 func stateRespPayload(adsState, devState uint16) []byte {
 	b := make([]byte, 8)
 	binary.LittleEndian.PutUint32(b[0:4], 0)
@@ -51,8 +44,7 @@ func stateRespPayload(adsState, devState uint16) []byte {
 	return b
 }
 
-// deviceInfoRespPayload is a CmdReadDeviceInfo payload {result, version,
-// revision, build, name[16]} (24 bytes), NUL-padded name.
+// deviceInfoRespPayload builds a device-info reply.
 func deviceInfoRespPayload(name string, version, revision uint8, build uint16) []byte {
 	b := make([]byte, 24)
 	binary.LittleEndian.PutUint32(b[0:4], 0)
@@ -63,10 +55,8 @@ func deviceInfoRespPayload(name string, version, revision uint8, build uint16) [
 	return b
 }
 
-// symEntryBlob encodes one AdsSymbolEntry the way the server does
-// (symboltable.go): a 30-byte header {entryLength, iGroup, iOffset, size,
-// dataType, flags, nameLen, typeLen, commentLen} followed by the three
-// strings, each length bytes plus a NUL.
+// symEntryBlob encodes one AdsSymbolEntry blob.
+// 30-byte header plus NUL-terminated strings.
 func symEntryBlob(name, typeName string, ioffset, size, dataType uint32) []byte {
 	nameN := len(name) + 1
 	typeN := len(typeName) + 1
@@ -89,14 +79,10 @@ func symEntryBlob(name, typeName string, ioffset, size, dataType uint32) []byte 
 	return b
 }
 
-// --- fakes -----------------------------------------------------------------
+// --- fakes
 
-// startTCPRouter runs a minimal AMS-router fake on addr and returns the
-// listen address. It answers the raw PortConnect handshake and stays
-// silent for everything else — enough for the dial family. When silent is
-// true it answers nothing at all, so Dial/DialTimeout time out. Skips the
-// test when addr cannot be bound (e.g. 127.0.0.1:48898 taken by a real
-// router).
+// startTCPRouter runs a minimal router fake on addr.
+// Silent mode answers nothing (timeout tests).
 func startTCPRouter(t *testing.T, addr string, port uint16, silent bool) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", addr)
@@ -139,9 +125,7 @@ func startTCPRouter(t *testing.T, addr string, port uint16, silent bool) string 
 	return ln.Addr().String()
 }
 
-// newOpenFakeClient returns a pipe-fake client whose port is already open
-// (the fake's PortConnect handshake) and whose target device is bound:
-// data-command tests all start from here.
+// newOpenFakeClient returns a connected fake client.
 func newOpenFakeClient(t *testing.T, handle func(ads.Header, []byte) *fakeResp) *Client {
 	t.Helper()
 	c := newFakeClient(t, time.Second, handle)
@@ -158,7 +142,7 @@ func u32LE(v uint32) []byte {
 	return b
 }
 
-// --- dial family -----------------------------------------------------------
+// --- dial family
 
 func TestDialAndDialTimeout(t *testing.T) {
 	addr := startTCPRouter(t, "127.0.0.1:0", 30001, false)
@@ -182,7 +166,7 @@ func TestDialAndDialTimeout(t *testing.T) {
 		t.Errorf("DialTimeout LocalAddr port = %d, want 30001", got.Port)
 	}
 
-	// Connection refused: grab an ephemeral port and close the listener.
+	// Connection refused: close the listener.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -203,9 +187,7 @@ func TestDialAndDialTimeout(t *testing.T) {
 }
 
 func TestNewClient(t *testing.T) {
-	// NewClient returns a ready struct without dialling: no router
-	// connection exists until Connect runs, and closing a client that
-	// never dialled is a no-op, not a panic.
+	// NewClient returns a struct without dialling.
 	idle := NewClient()
 	if got := idle.LocalAddr(); got.Port != 0 || got.NetId != (ads.NetId{}) {
 		t.Errorf("LocalAddr before Connect = %+v, want the zero value", got)
@@ -214,11 +196,8 @@ func TestNewClient(t *testing.T) {
 		t.Errorf("Close without dial: %v", err)
 	}
 
-	// The first Connect dials the conventional router address
-	// (127.0.0.1:48898), opens the client port and binds the target. An
-	// empty NetId binds the router's own NetId — learned from the
-	// PortConnect response, where local servers register. startTCPRouter
-	// skips when something else holds that port.
+	// Connect dials the router and binds the target.
+	// An empty NetId binds the router's own NetId.
 	startTCPRouter(t, "127.0.0.1:48898", 30001, false)
 	c := NewClient()
 	defer c.Close()
@@ -231,11 +210,10 @@ func TestNewClient(t *testing.T) {
 	}
 }
 
-// --- connect -----------------------------------------------------------------
+// --- connect
 
 func TestConnectBindsTarget(t *testing.T) {
-	// Every device request addresses the device bound with Connect: the
-	// fake sees the NetId and port Connect was given.
+	// Every request addresses the device from Connect.
 	want := mustTestNetId(t)
 	var seenNetId ads.NetId
 	var seenPort uint16
@@ -273,7 +251,7 @@ func TestConnectBadNetId(t *testing.T) {
 }
 
 func TestOperationsRequireConnect(t *testing.T) {
-	// Without Connect every device operation fails with ads.ErrNotConnected.
+	// Without Connect, device operations fail.
 	c := newFakeClient(t, time.Second, silentHandler)
 	if _, err := c.ReadByHandle(1, 4); !errors.Is(err, ads.ErrNotConnected) {
 		t.Errorf("ReadByHandle unconnected: err = %v, want ads.ErrNotConnected", err)
@@ -315,8 +293,7 @@ func TestOperationsRequireConnect(t *testing.T) {
 }
 
 func TestConnectClearsOldTargetState(t *testing.T) {
-	// Re-Connecting to another device drops everything that belongs to
-	// the old target: cached handles and live notifications.
+	// Re-Connecting drops the old target's caches.
 	var handleReqs int
 	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
@@ -342,8 +319,7 @@ func TestConnectClearsOldTargetState(t *testing.T) {
 		t.Fatalf("handle lookups sent = %d, want 1 (second must hit the cache)", handleReqs)
 	}
 
-	// A live notification belongs to the old target: re-Connecting closes
-	// its channel and empties the registry.
+	// A live notification belongs to the old target.
 	ch := make(chan ads.Sample, notifyChanBuf)
 	c.notifyMu.Lock()
 	c.notifies[7] = ch
@@ -366,7 +342,7 @@ func TestConnectClearsOldTargetState(t *testing.T) {
 	if n != 0 {
 		t.Errorf("registry holds %d entries after re-Connect, want 0", n)
 	}
-	// The handle cache is gone too: the next lookup goes to the wire.
+	// The handle cache is cleared too.
 	if h, err := c.GetHandle("MAIN.a"); err != nil || h != 7 {
 		t.Fatalf("GetHandle after re-Connect: h = %d, err = %v", h, err)
 	}
@@ -385,7 +361,7 @@ func TestConnectAfterClose(t *testing.T) {
 	}
 }
 
-// --- device info -----------------------------------------------------------
+// --- device info
 
 func TestDeviceInfoAPI(t *testing.T) {
 	c := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
@@ -427,7 +403,7 @@ func TestDeviceInfoAPI(t *testing.T) {
 	}
 }
 
-// --- state -----------------------------------------------------------------
+// --- state
 
 func TestStateAPI(t *testing.T) {
 	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
@@ -489,8 +465,7 @@ func TestStateAPI(t *testing.T) {
 }
 
 func TestSetStateWithData(t *testing.T) {
-	// The variadic data buffer rides along after the 8-byte write-control
-	// header {adsState, devState, dataLen} (AdsSyncWriteControlReqEx).
+	// The data buffer rides after the 8-byte header.
 	var got []byte
 	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWriteControl {
@@ -513,7 +488,7 @@ func TestSetStateWithData(t *testing.T) {
 		t.Errorf("write-control payload = %v, want {StateInit, 0, %d} + data", got, len(data))
 	}
 
-	// Without data the wire shape stays the 8-byte header with dataLen=0.
+	// Without data: 8-byte header, dataLen=0.
 	got = nil
 	if err := c.SetState(State{AdsState: ads.StateStop}); err != nil {
 		t.Fatalf("SetState without data: %v", err)
@@ -534,10 +509,10 @@ func TestSetStateWithData(t *testing.T) {
 	}
 }
 
-// --- timeout -----------------------------------------------------------------
+// --- timeout
 
 func TestTimeoutAPI(t *testing.T) {
-	// Timeout reports the deadline in effect; SetTimeout replaces it.
+	// Timeout returns the deadline; SetTimeout sets it.
 	c := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdReadState {
 			return &fakeResp{payload: stateRespPayload(ads.StateRun, 0), delay: 50 * time.Millisecond}
@@ -553,13 +528,12 @@ func TestTimeoutAPI(t *testing.T) {
 	if c.Timeout() != 500*time.Millisecond {
 		t.Errorf("Timeout after SetTimeout = %s, want 500ms", c.Timeout())
 	}
-	// The new deadline governs subsequent requests: the 50ms-delayed
-	// response still arrives within it.
+	// The new deadline governs later requests.
 	if _, err := c.GetState(); err != nil {
 		t.Fatalf("GetState within the new deadline: %v", err)
 	}
 
-	// Non-positive timeouts are rejected and leave the old value in place.
+	// Non-positive timeouts are rejected.
 	if err := c.SetTimeout(0); err == nil {
 		t.Error("SetTimeout(0) should fail")
 	}
@@ -570,8 +544,7 @@ func TestTimeoutAPI(t *testing.T) {
 		t.Errorf("Timeout after rejected SetTimeout = %s, want 500ms", c.Timeout())
 	}
 
-	// A response slower than the shortened deadline fails with
-	// ErrSyncTimeout (the request keeps its own deadline once started).
+	// A response slower than the deadline times out.
 	c2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdReadState {
 			return &fakeResp{payload: stateRespPayload(ads.StateRun, 0), delay: 300 * time.Millisecond}
@@ -585,7 +558,7 @@ func TestTimeoutAPI(t *testing.T) {
 		t.Errorf("GetState past the deadline = %v, want ErrSyncTimeout", err)
 	}
 
-	// After Close the timeout is frozen: SetTimeout reports ads.ErrClosed.
+	// After Close, SetTimeout reports ErrClosed.
 	if err := c.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -594,7 +567,7 @@ func TestTimeoutAPI(t *testing.T) {
 	}
 }
 
-// --- handle resolution and caching -----------------------------------------
+// --- handle resolution and caching
 
 func TestHandleAPI(t *testing.T) {
 	var hits int32
@@ -638,13 +611,12 @@ func TestHandleAPI(t *testing.T) {
 		t.Errorf("GetHandle(\"\") hit the wire (%d hits)", hits)
 	}
 
-	// Unknown name: error, and the failure invalidates that name only.
+	// An unknown name invalidates only that name.
 	if _, err := c.GetHandle("MAIN.bad"); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("GetHandle unknown = %v, want ErrSymbolNotFound", err)
 	}
 
-	// ReleaseHandle: write {group 0xF006, data = handle}, then the cache
-	// forgets the name and the next lookup goes to the wire again.
+	// ReleaseHandle clears the cache entry.
 	rel := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdRead:
@@ -675,7 +647,7 @@ func TestHandleAPI(t *testing.T) {
 	}
 }
 
-// --- symbol listing --------------------------------------------------------
+// --- symbol listing
 
 func TestListSymbolsAPI(t *testing.T) {
 	blob := append(symEntryBlob("MAIN.a", "DINT", 1, 4, ads.DTDInt),
@@ -717,7 +689,7 @@ func TestListSymbolsAPI(t *testing.T) {
 		t.Errorf("entry 1 = %+v", entries[1])
 	}
 
-	// The listing populated the caches: GetHandle needs no wire hit.
+	// The listing populated the caches.
 	if h, err := c.GetHandle("MAIN.a"); err != nil || h != 1 {
 		t.Fatalf("cached GetHandle = %d, %v", h, err)
 	}
@@ -772,7 +744,7 @@ func TestListSymbolsAPI(t *testing.T) {
 	}
 }
 
-// --- symbol info and typed I/O ---------------------------------------------
+// --- symbol info and typed I/O
 
 func TestSymbolInfoAndTypedIO(t *testing.T) {
 	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt)
@@ -819,7 +791,7 @@ func TestSymbolInfoAndTypedIO(t *testing.T) {
 		t.Errorf("SymbolInfo wire hits = %d, want 1", infoHits)
 	}
 
-	// Read uses the cached info: one handle read, no second info fetch.
+	// Read uses the cached info.
 	v, err := c.Read("MAIN.n")
 	if err != nil {
 		t.Fatalf("Read: %v", err)
@@ -839,7 +811,7 @@ func TestSymbolInfoAndTypedIO(t *testing.T) {
 		t.Errorf("Write wire hits = %d, want 1", writeHits)
 	}
 
-	// Wrong Go type for the symbol's data type: encode error, no write.
+	// A wrong Go type fails before the wire.
 	if err := c.Write("MAIN.n", "not an int"); err == nil {
 		t.Error("Write with a string for DINT should fail")
 	}
@@ -868,11 +840,10 @@ func TestSymbolInfoAndTypedIO(t *testing.T) {
 	}
 }
 
-// --- data type discovery -------------------------------------------------------
+// --- data type discovery
 
 func TestDataTypeAPI(t *testing.T) {
-	// Three symbols, two distinct types plus a duplicate: DataTypes must
-	// report the sorted, deduplicated codes (DINT 0x03 < STRING 0x1E).
+	// DataTypes reports sorted, deduplicated codes.
 	blob := append(symEntryBlob("MAIN.a", "DINT", 1, 4, ads.DTDInt),
 		append(symEntryBlob("MAIN.b", "STRING", 2, 7, ads.DTString),
 			symEntryBlob("MAIN.c", "DINT", 3, 4, ads.DTDInt)...)...)
@@ -934,7 +905,7 @@ func TestDataTypeAPI(t *testing.T) {
 	}
 }
 
-// --- PLC string typed I/O ------------------------------------------------------
+// --- PLC string typed I/O
 
 func TestStringTypedIO(t *testing.T) {
 	greeting := []byte("hello\x00\x00") // "hello" + NUL + padding
@@ -1008,7 +979,7 @@ func TestStringTypedIO(t *testing.T) {
 		t.Errorf("Read WSTRING = %#v, want \"hi\"", v)
 	}
 
-	// Write encodes into the symbol's fixed buffer, exact size.
+	// Write encodes into the fixed buffer.
 	if err := c.Write("MAIN.greeting", "bye"); err != nil {
 		t.Fatalf("Write STRING: %v", err)
 	}
@@ -1019,11 +990,11 @@ func TestStringTypedIO(t *testing.T) {
 		t.Errorf("Write wire hits = %d, want 2", writeHits)
 	}
 
-	// Text longer than the declared buffer: encode error, no write.
+	// Over-long text fails before the wire.
 	if err := c.Write("MAIN.greeting", "toolong!"); err == nil {
 		t.Error("Write of an over-long STRING should fail")
 	}
-	// Wrong Go type for a string symbol: type-assert error, no write.
+	// A wrong Go type fails before the wire.
 	if err := c.Write("MAIN.name", int32(1)); err == nil {
 		t.Error("Write of an int to a WSTRING should fail")
 	}
@@ -1032,11 +1003,8 @@ func TestStringTypedIO(t *testing.T) {
 	}
 }
 
-// TestBigTypeTypedIO drives BIGTYPE (struct/array/user-defined) symbols
-// through the typed Read/Write: the read returns the raw []byte memory
-// image, the write passes []byte through with an exact-size check against
-// the declared symbol size (wrong length or wrong Go type fail before the
-// wire).
+// TestBigTypeTypedIO drives BIGTYPE Read/Write.
+// Reads return raw images; writes pass []byte.
 func TestBigTypeTypedIO(t *testing.T) {
 	value := []byte{0x01, 0x02, 0x03, 0x04}
 	entry := symEntryBlob("MAIN.pt", "BIGTYPE", 1, 4, ads.DTBigType)
@@ -1093,8 +1061,7 @@ func TestBigTypeTypedIO(t *testing.T) {
 		t.Errorf("Write wire hits = %d, want 1", writeHits)
 	}
 
-	// Wrong length for the declared symbol size, and wrong Go type:
-	// both fail before the wire.
+	// Wrong length or type fails before the wire.
 	if err := c.Write("MAIN.pt", []byte{1, 2}); err == nil {
 		t.Error("Write of a short BIGTYPE image should fail")
 	}
@@ -1106,7 +1073,7 @@ func TestBigTypeTypedIO(t *testing.T) {
 	}
 }
 
-// --- symbol download ---------------------------------------------------------
+// --- symbol download
 
 func TestDownloadSymbolsAPI(t *testing.T) {
 	entries := []ads.SymbolEntry{
@@ -1115,9 +1082,8 @@ func TestDownloadSymbolsAPI(t *testing.T) {
 	}
 	blob := ads.EncodeSymbolEntries(entries)
 
-	// The wire carries the encoded blob to IGrpSymDownload at offset 0,
-	// and a successful download clears the symbol caches (the next handle
-	// lookup goes back to the wire).
+	// The blob rides to IGrpSymDownload at offset 0.
+	// A success clears the symbol caches.
 	var hits int32
 	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
@@ -1151,7 +1117,7 @@ func TestDownloadSymbolsAPI(t *testing.T) {
 		t.Errorf("handle lookups on the wire = %d, want 2 (download cleared the cache)", hits)
 	}
 
-	// An empty download sends an empty blob and still clears the caches.
+	// An empty download still clears the caches.
 	empty := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWrite {
 			group, _, size, data := parseReadReq(t, payload)
@@ -1178,7 +1144,7 @@ func TestDownloadSymbolsAPI(t *testing.T) {
 	}
 }
 
-// --- read by name ----------------------------------------------------------
+// --- read by name
 
 func TestReadByNameAPI(t *testing.T) {
 	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
@@ -1237,7 +1203,7 @@ func TestReadByNameAPI(t *testing.T) {
 	}
 }
 
-// --- raw writes --------------------------------------------------------------
+// --- raw writes
 
 func TestWriteAPI(t *testing.T) {
 	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
@@ -1258,7 +1224,7 @@ func TestWriteAPI(t *testing.T) {
 		return nil
 	})
 
-	// Raw write, write by handle, write by name (resolves via 0xF003).
+	// Raw, by handle, and by name (via 0xF003).
 	if err := c.WriteRaw(ads.IGrpSymValByHnd, 5, []byte{1}); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -1269,7 +1235,7 @@ func TestWriteAPI(t *testing.T) {
 		t.Fatalf("WriteByName: %v", err)
 	}
 
-	// Write error result propagates (server-side rejection, e.g. read-only).
+	// A write error result propagates.
 	denied := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWrite {
 			return &fakeResp{payload: writeErrPayload(uint32(ads.ErrAccessDenied.Code))}
@@ -1280,8 +1246,7 @@ func TestWriteAPI(t *testing.T) {
 		t.Errorf("Write denied = %v, want ErrAccessDenied", err)
 	}
 
-	// WriteByName to an unknown symbol fails at the handle step, with no
-	// write on the wire.
+	// An unknown name fails at the handle step.
 	var writes int32
 	unknown := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
@@ -1301,11 +1266,10 @@ func TestWriteAPI(t *testing.T) {
 	}
 }
 
-// --- atomic read/write -------------------------------------------------------
+// --- atomic read/write
 
 func TestReadWriteAPI(t *testing.T) {
-	// Success path: one CmdReadWrite carries the 16-byte header plus the
-	// write data; the response is the value read back after the write.
+	// One CmdReadWrite carries header plus write data.
 	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdReadWrite {
 			return nil
@@ -1328,8 +1292,7 @@ func TestReadWriteAPI(t *testing.T) {
 		t.Errorf("read back = %v, want {9,9,9,9}", got)
 	}
 
-	// Raw form against another index group (0xF003: name as write data,
-	// handle as read data).
+	// Raw form: name as write data, handle as read.
 	raw := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdReadWrite {
 			return nil
@@ -1349,7 +1312,7 @@ func TestReadWriteAPI(t *testing.T) {
 		t.Errorf("handle read back = %v, want 7", hb)
 	}
 
-	// Error result propagates (read-only symbol, bad size, …).
+	// Error results propagate.
 	denied := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdReadWrite {
 			return &fakeResp{payload: readErrPayload(uint32(ads.ErrAccessDenied.Code))}
@@ -1360,8 +1323,7 @@ func TestReadWriteAPI(t *testing.T) {
 		t.Errorf("read/write denied = %v, want ErrAccessDenied", err)
 	}
 
-	// A response longer than the requested read size is a protocol
-	// violation, rejected like ReadRaw does.
+	// An overlong response is a protocol violation.
 	over := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdReadWrite {
 			return &fakeResp{payload: readDataPayload([]byte{1, 2, 3, 4, 5})}
@@ -1372,7 +1334,7 @@ func TestReadWriteAPI(t *testing.T) {
 		t.Errorf("overlong read = %v, want ErrInvalidSize", err)
 	}
 
-	// A short payload (< 8 bytes) fails in the response parser.
+	// A short payload fails to parse.
 	short := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdReadWrite {
 			return &fakeResp{payload: []byte{0x01, 0x02}}
@@ -1385,8 +1347,7 @@ func TestReadWriteAPI(t *testing.T) {
 }
 
 func TestReadWriteInvalidatesHandle(t *testing.T) {
-	// A by-handle not-found invalidates the cached handle, so the next
-	// lookup goes to the wire again (same stale-handle path as reads).
+	// A not-found invalidates the cached handle.
 	var handleHits int32
 	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
@@ -1397,8 +1358,7 @@ func TestReadWriteInvalidatesHandle(t *testing.T) {
 				return &fakeResp{payload: readDataPayload(u32LE(5))}
 			}
 		case ads.CmdReadWrite:
-			// Only the 0xF005 value read/write is scripted; GetHandle's
-			// 0xF003 lookup falls through to the CmdRead branch.
+			// Only 0xF005 is scripted here.
 			group, _, _, _, _ := parseReadWriteReq(t, payload)
 			if group == ads.IGrpSymValByHnd {
 				return &fakeResp{payload: readErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
@@ -1420,16 +1380,13 @@ func TestReadWriteInvalidatesHandle(t *testing.T) {
 	}
 }
 
-// --- error paths -----------------------------------------------------------
+// --- error paths
 
-// headerErr is a fakeResp reporting a router-level error in the header
-// (empty payload): the shape that makes c.request itself fail, before any
-// payload parsing.
+// headerErr is a router-level header error.
 func headerErr(code uint32) *fakeResp { return &fakeResp{code: code} }
 
 func TestReadErrorPaths(t *testing.T) {
-	// Header-level not-found on a by-handle read: the handle cache is
-	// invalidated (the stale-handle path).
+	// A header-level not-found clears the cache.
 	c := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
 			return headerErr(uint32(ads.ErrSymbolNotFound.Code))
@@ -1462,8 +1419,7 @@ func TestReadErrorPaths(t *testing.T) {
 		t.Errorf("Read oversized = %v, want ErrInvalidSize", err)
 	}
 
-	// ReadByName: a header-level not-found invalidates the cached name
-	// (GetHandle cached it first), so the next lookup goes to the wire.
+	// A not-found invalidates the cached name.
 	var lookups int32
 	nf := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
@@ -1505,8 +1461,7 @@ func TestReadErrorPaths(t *testing.T) {
 
 	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt)
 
-	// Read: the info fetch fails (also covers symInfoFor's error
-	// path and GetHandle's transport-error branch).
+	// The info fetch fails.
 	iErr := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
 			return headerErr(uint32(ads.ErrSymbolNotFound.Code))
@@ -1517,7 +1472,7 @@ func TestReadErrorPaths(t *testing.T) {
 		t.Errorf("Read info error = %v, want ErrSymbolNotFound", err)
 	}
 
-	// Read: the value read fails after a successful info fetch.
+	// The value read fails after a good info fetch.
 	vErr := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
 			return nil
@@ -1537,8 +1492,7 @@ func TestReadErrorPaths(t *testing.T) {
 		t.Errorf("Read value error = %v, want ErrDeviceError", err)
 	}
 
-	// Read on a client that never fetched the info: symInfoFor takes
-	// the uncached SymbolInfo path.
+	// No cached info: Read fetches it first.
 	unc := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
 			return nil
@@ -1564,8 +1518,7 @@ func TestReadErrorPaths(t *testing.T) {
 }
 
 func TestSymbolErrorPaths(t *testing.T) {
-	// GetHandle: short handle response (< 4 bytes of data) and a short
-	// payload (parse error).
+	// Short handle response and short payload.
 	sh := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
 			return &fakeResp{payload: readDataPayload([]byte{1, 2})}
@@ -1605,8 +1558,7 @@ func TestSymbolErrorPaths(t *testing.T) {
 		t.Error("ReleaseHandle with a short payload should fail")
 	}
 
-	// ReleaseHandle drops the reverse cache entry: after resolving
-	// MAIN.good→7 and releasing 7, the name must be re-resolved.
+	// Release drops the reverse cache entry.
 	var lookups int32
 	rl := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		switch hdr.CmdId {
@@ -1651,8 +1603,7 @@ func TestSymbolErrorPaths(t *testing.T) {
 		t.Error("ListSymbols with a short info payload should fail")
 	}
 
-	// ListSymbols: the blob fetch fails — transport, parse, result, and
-	// malformed entries.
+	// The blob fetch fails in several ways.
 	uploadInfo := func(blobSize uint32) []byte {
 		b := make([]byte, 8)
 		binary.LittleEndian.PutUint32(b[0:4], 1) // count
@@ -1692,8 +1643,7 @@ func TestSymbolErrorPaths(t *testing.T) {
 		}
 	}
 
-	// SymbolInfo: the info read fails — transport, parse, result,
-	// malformed.
+	// The info read fails in several ways.
 	for _, tc := range []struct {
 		name  string
 		info  func() *fakeResp
@@ -1732,7 +1682,7 @@ func TestSymbolErrorPaths(t *testing.T) {
 }
 
 func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
-	// Write: transport not-found (invalidates the handle cache entry).
+	// Write: transport not-found.
 	w1 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWrite {
 			return headerErr(uint32(ads.ErrSymbolNotFound.Code))
@@ -1743,8 +1693,7 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 		t.Errorf("WriteByHandle transport error = %v, want ErrSymbolNotFound", err)
 	}
 
-	// Write: short response (parse error) and a result not-found (also
-	// the invalidation branch).
+	// Write: short response and result error.
 	w2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWrite {
 			return &fakeResp{payload: []byte{1, 2}}
@@ -1808,7 +1757,7 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 }
 
 func TestRequestWriteFailure(t *testing.T) {
-	// A dead connection: the request fails at the write step itself.
+	// A dead connection fails the request.
 	cconn, sconn := net.Pipe()
 	_ = sconn.Close()
 	c := newClient(cconn, time.Second)
@@ -1822,9 +1771,8 @@ func TestRequestWriteFailure(t *testing.T) {
 }
 
 func TestReadLoopExitsOnCloseWhileBlocked(t *testing.T) {
-	// The response channel holds 16 frames; 17 unsolicited frames fill it
-	// and block readLoop on the send. Close must unblock it via closedCh
-	// (the client never blocks behind a stuck reader).
+	// Unsolicited frames fill the response channel.
+	// Close must unblock the stuck readLoop.
 	cconn, sconn := net.Pipe()
 	c := newClient(cconn, time.Second)
 	t.Cleanup(func() {
@@ -1876,8 +1824,7 @@ func TestSymbolInfoRaw(t *testing.T) {
 		t.Fatalf("SymbolInfoRaw blob parses to %+v, err %v", entries, err)
 	}
 
-	// No caching: every call is one wire hit, and a second call must not
-	// shortcut through the handle or info caches.
+	// No caching: every call hits the wire.
 	if _, err := c.SymbolInfoRaw("MAIN.n"); err != nil {
 		t.Fatalf("SymbolInfoRaw second call: %v", err)
 	}

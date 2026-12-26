@@ -5,10 +5,7 @@ import (
 	"testing"
 )
 
-// TestStartProcessRequestRoundTrip pins Encode/ParseStartProcessRequest to
-// each other, including the empty-string cases the reference always sends
-// with their terminators (main.cpp RunStartProcess: "empty strings (zero
-// terminators) always need to be present").
+// StartProcessRequest Encode/Parse round-trip.
 func TestStartProcessRequestRoundTrip(t *testing.T) {
 	cases := []StartProcessRequest{
 		{
@@ -32,9 +29,7 @@ func TestStartProcessRequestRoundTrip(t *testing.T) {
 	}
 }
 
-// TestStartProcessRequestEncoding pins the wire image: three LE lengths
-// followed by the NUL-terminated strings, so an empty request is exactly
-// the 15-byte all-terminator image.
+// StartProcessRequest wire image: LE lengths + NULs.
 func TestStartProcessRequestEncoding(t *testing.T) {
 	enc := StartProcessRequest{
 		Application: "ab",
@@ -57,9 +52,7 @@ func TestStartProcessRequestEncoding(t *testing.T) {
 	}
 }
 
-// TestParseStartProcessRequestErrors covers the rejections the server maps
-// to ADSERR_DEVICE_INVALIDPARAM: short payloads, length mismatches in both
-// directions, missing terminators and embedded NULs.
+// ParseStartProcessRequest rejects malformed input.
 func TestParseStartProcessRequestErrors(t *testing.T) {
 	good := StartProcessRequest{
 		Application: "app",

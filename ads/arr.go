@@ -2,24 +2,11 @@ package ads
 
 import "fmt"
 
-// Typed array support (phase 3, user priority 2026-12-23). Real TwinCAT
-// reports ARRAY symbols as BIGTYPE (0x41) — the wire image is a contiguous
-// little-endian concatenation of the fixed-size elements — and AdsLib
-// accesses individual elements through flattened names (MAIN.byByte[4],
-// third_party/ADS/example/example.cpp). EncodeArrayValue and
-// DecodeArrayValue are the typed whole-array codecs: they map a Go slice of
-// element values to and from that contiguous image, so ARRAY OF
-// <fixed-size type> symbols can be handled as []any instead of raw bytes.
-//
-// Only fixed-size element types are supported: STRING/WSTRING/BIGTYPE are
-// variable-size on the wire (their buffer size is per-symbol metadata that
-// the value alone does not carry), so arrays of those types are future
-// work. Element access one at a time stays available through flattened
-// name[i] symbols with the ordinary typed Read/Write.
+// Typed arrays: ARRAY symbols are BIGTYPE on the wire,
+// a contiguous image of fixed-size elements.
 
-// ArrayElemSize reports the wire size of one element of an array of
-// dataType. It returns false for VOID, STRING, WSTRING, BIGTYPE (no fixed
-// size) and for unknown data types.
+// ArrayElemSize reports an element's fixed wire size.
+// ok is false for variable-size or unknown types.
 func ArrayElemSize(dataType uint32) (int, bool) {
 	switch dataType {
 	case DTBool, DTSInt, DTByte:
@@ -35,13 +22,8 @@ func ArrayElemSize(dataType uint32) (int, bool) {
 	}
 }
 
-// EncodeArrayValue encodes values as a contiguous PLC array image: one
-// fixed-size element per value, little-endian, in declaration order — the
-// wire image a real TwinCAT runtime exposes for an ARRAY OF <fixed-size
-// type> symbol (reported as BIGTYPE). Each value must be the native Go
-// type its element data type maps to (see EncodeValue); variable-size
-// element types (STRING/WSTRING/BIGTYPE), VOID and unknown types are
-// rejected. An empty values slice encodes to an empty image.
+// EncodeArrayValue encodes []any as a PLC array image.
+// Inverse: DecodeArrayValue. Fixed-size types only.
 func EncodeArrayValue(dataType uint32, values []any) ([]byte, error) {
 	elemSize, ok := ArrayElemSize(dataType)
 	if !ok {
@@ -62,11 +44,8 @@ func EncodeArrayValue(dataType uint32, values []any) ([]byte, error) {
 	return out, nil
 }
 
-// DecodeArrayValue decodes a contiguous PLC array image into its element
-// values — the exact inverse of EncodeArrayValue. data must be a whole
-// number of fixed-size elements; the element count is len(data)/elemSize.
-// Each element decodes to the native Go type its data type maps to (see
-// DecodeValue); an empty image decodes to an empty slice.
+// DecodeArrayValue decodes a PLC array image.
+// Inverse of EncodeArrayValue; fixed-size types only.
 func DecodeArrayValue(dataType uint32, data []byte) ([]any, error) {
 	elemSize, ok := ArrayElemSize(dataType)
 	if !ok {

@@ -7,11 +7,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// Handler override hook tests (roadmap.md user suggestion, 2026-12-22):
-// a non-nil hook fully takes over the matching command; with the hook nil
-// the built-in index groups serve it. Every test drives the full
-// HandleFrame path, so the wire payloads (read data / read error /
-// result) are checked too, not just the internal read/write results.
+// Handler override hook tests.
 
 func TestHooksOnReadOverride(t *testing.T) {
 	s := testServer(t)
@@ -30,7 +26,7 @@ func TestHooksOnReadOverride(t *testing.T) {
 		case indexGroup == uint(ads.IGrpSymUpload):
 			return []byte{1, 2, 3, 4, 5, 6}, nil // longer than asked → clamped
 		case indexGroup == uint(ads.IGrpSymValByHnd):
-			// The escape hatch: serve a built-in group from the table.
+			// Serve a built-in group from the table.
 			sym, err := s.Table().GetByHandle(uint32(indexOffset))
 			if err != nil {
 				return nil, err
@@ -49,8 +45,7 @@ func TestHooksOnReadOverride(t *testing.T) {
 		return resp
 	}
 
-	// Custom group served by the hook; the request arguments reach the
-	// hook unchanged.
+	// Custom group: hook sees the request args.
 	payload := callRead(readPayload(0xFFFF, 7, 2))
 	if u32At(payload, 0) != 0 || u32At(payload, 4) != 2 ||
 		!bytes.Equal(payload[8:], []byte{0xAA, 0xBB}) {
@@ -61,8 +56,7 @@ func TestHooksOnReadOverride(t *testing.T) {
 			gotGroup, gotOffset, gotLength)
 	}
 
-	// The hook's data is clamped to the requested size like every
-	// built-in path (the C++ client rejects overlong read payloads).
+	// Hook data clamps to the requested size.
 	payload = callRead(readPayload(ads.IGrpSymUpload, 0, 3))
 	if u32At(payload, 4) != 3 || !bytes.Equal(payload[8:], []byte{1, 2, 3}) {
 		t.Errorf("clamped payload = %v, want length 3, data 010203", payload)
@@ -78,7 +72,7 @@ func TestHooksOnReadOverride(t *testing.T) {
 		t.Errorf("NoError payload = %v, want {0, 2, 0909}", payload)
 	}
 
-	// Table escape hatch: the hook serves a built-in group itself.
+	// The hook serves a built-in group itself.
 	s.OnRead = func(indexGroup, indexOffset uint, length int) ([]byte, error) {
 		sym, err := s.Table().GetByHandle(uint32(indexOffset))
 		if err != nil {
@@ -91,7 +85,7 @@ func TestHooksOnReadOverride(t *testing.T) {
 		t.Errorf("table-backed payload = %v, want nCounter 42", payload)
 	}
 
-	// Hook error: the 8-byte read-error shape carries the code.
+	// Hook error: 8-byte read-error shape.
 	s.OnRead = func(indexGroup, indexOffset uint, length int) ([]byte, error) {
 		return nil, symError(ads.ErrAccessDenied.Code, "hook denies")
 	}
@@ -104,7 +98,7 @@ func TestHooksOnReadOverride(t *testing.T) {
 
 func TestHooksOnReadNilBuiltin(t *testing.T) {
 	s := testServer(t)
-	// Hook nil → the built-in index groups serve the request as before.
+	// Hook nil: built-in groups serve the request.
 	_, payload := call(t, s, ads.CmdRead,
 		readPayload(ads.IGrpSymValByName, 0, 4, []byte("MAIN.nCounter")...))
 	if u32At(payload, 0) != 0 || !bytes.Equal(payload[8:], []byte{42, 0, 0, 0}) {
@@ -130,9 +124,7 @@ func TestHooksOnWriteOverride(t *testing.T) {
 		return nil // take over without writing: the built-in never runs
 	}
 
-	// Custom group: the hook accepts it and sees the data. (The write
-	// payload declares the data length in its 12-byte header, like every
-	// CmdWrite — parseWriteRequest rejects a size/data mismatch.)
+	// Custom group: the hook sees the data.
 	_, payload := call(t, s, ads.CmdWrite, readPayload(0xFFFF, 0, 3, 1, 2, 3))
 	if len(payload) != 4 || u32At(payload, 0) != 0 {
 		t.Errorf("custom-group write payload = %v, want {0}", payload)
@@ -148,8 +140,7 @@ func TestHooksOnWriteOverride(t *testing.T) {
 		t.Errorf("hook error payload = %v, want {AccessDenied}", payload)
 	}
 
-	// Takeover: while the hook is set the built-in write never runs —
-	// byFlag keeps its value even though the hook accepted the write.
+	// Takeover: byFlag keeps its value.
 	sym, err := s.table.Get("MAIN.byFlag")
 	if err != nil || !bytes.Equal(sym.Value, []byte{1}) {
 		t.Errorf("byFlag = %v, %v; want untouched {1}", sym, err)
@@ -192,7 +183,7 @@ func TestHooksOnReadWriteOverride(t *testing.T) {
 		t.Errorf("hook write data = %v, want {5}", gotWrite)
 	}
 
-	// Hook error: the 8-byte read-error shape carries the code.
+	// Hook error: 8-byte read-error shape.
 	_, payload = call(t, s, ads.CmdReadWrite, rwPayload(ads.IGrpSymValByHnd, 1, 4))
 	if len(payload) != 8 || u32At(payload, 0) != uint32(ads.ErrDeviceError.Code) {
 		t.Errorf("hook error payload = %v, want {DeviceError, 0}", payload)
@@ -209,10 +200,7 @@ func TestHooksOnReadWriteNilBuiltin(t *testing.T) {
 	}
 }
 
-// Symbolic (by-name) hook tests: the …BySymbol family serves the name-based
-// index groups (IGrpSymValByName 0xF004, name→handle 0xF003). The dispatch
-// hands the symbol name to these hooks; the raw index-group/offset hooks and
-// the built-in index groups are untouched (see TestHooksSymbolicRouting…).
+// Symbolic (by-name) hook tests.
 
 func TestHooksOnReadBySymbol(t *testing.T) {
 	s := testServer(t)
@@ -228,8 +216,7 @@ func TestHooksOnReadBySymbol(t *testing.T) {
 		return nil, symError(ads.ErrSymbolNotFound.Code, "no such symbol")
 	}
 
-	// Name-based read: the symbolic hook receives the symbol name, and its
-	// data goes out clamped to the requested length like every read path.
+	// Name-based read: hook gets the symbol name.
 	_, payload := call(t, s, ads.CmdRead,
 		readPayload(ads.IGrpSymValByName, 0, 4, []byte("MAIN.nCounter")...))
 	if u32At(payload, 0) != 0 || u32At(payload, 4) != 4 ||
@@ -240,7 +227,7 @@ func TestHooksOnReadBySymbol(t *testing.T) {
 		t.Errorf("hook args = (%q, %d), want (MAIN.nCounter, 4)", gotName, gotLength)
 	}
 
-	// The hook's error reaches the client as an 8-byte read-error.
+	// Hook error: 8-byte read-error.
 	_, payload = call(t, s, ads.CmdRead,
 		readPayload(ads.IGrpSymValByName, 0, 4, []byte("MAIN.nope")...))
 	if len(payload) != 8 || u32At(payload, 0) != uint32(ads.ErrSymbolNotFound.Code) {
@@ -262,9 +249,7 @@ func TestHooksOnWriteBySymbol(t *testing.T) {
 		return symError(ads.ErrSymbolNotFound.Code, "no such symbol")
 	}
 
-	// Name-based write: the dispatch splits the NUL-terminated name from the
-	// value and hands both to the symbolic hook. The built-in never runs, so
-	// nCounter keeps its original value.
+	// Name-based write: hook gets name and value.
 	data := append([]byte("MAIN.nCounter\x00"), 7, 0, 0, 0)
 	_, payload := call(t, s, ads.CmdWrite,
 		readPayload(ads.IGrpSymValByName, 0, uint32(len(data)), data...))
@@ -291,7 +276,7 @@ func TestHooksOnReadWriteBySymbol(t *testing.T) {
 		return nil, symError(ads.ErrSymbolNotFound.Code, "no such symbol")
 	}
 
-	// Name-based read/write: the symbolic hook receives the symbol name.
+	// Name-based read/write: hook gets the name.
 	_, payload := call(t, s, ads.CmdReadWrite,
 		rwPayload(ads.IGrpSymValByName, 0, 4, []byte("MAIN.nCounter")...))
 	if u32At(payload, 0) != 0 || u32At(payload, 4) != 4 ||
@@ -310,9 +295,7 @@ func TestHooksSymbolicRoutingSkipsRawHook(t *testing.T) {
 		rawCalled = true
 		return []byte{1, 1, 1, 1}, nil
 	}
-	// A name-based read routes to the symbolic hook (or the built-in), never
-	// to the raw index-group/offset hook: with only the raw hook set, the
-	// built-in serves the real value.
+	// Name-based reads skip the raw hook.
 	_, payload := call(t, s, ads.CmdRead,
 		readPayload(ads.IGrpSymValByName, 0, 4, []byte("MAIN.nCounter")...))
 	if rawCalled {

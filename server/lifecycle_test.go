@@ -11,11 +11,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/router"
 )
 
-// TestStartWithRouterLifecycle runs the S7 facade against an in-process
-// router: Start registers (the state flips CONFIG → RUN) and serves, Stop
-// closes the router conn and Start returns an error wrapping
-// net.ErrClosed. A Stop before any Start is consumed by the Start that
-// follows (the restart case), so it must not break the run.
+// TestStartWithRouterLifecycle runs the facade.
 func TestStartWithRouterLifecycle(t *testing.T) {
 	r := router.NewRouterWithNetId(ads.NetId{0x0A, 0x0B, 0x0C, 0x0D}, "127.0.0.1:0")
 	if err := r.Start(); err != nil {
@@ -49,12 +45,7 @@ func TestStartWithRouterLifecycle(t *testing.T) {
 	}
 }
 
-// TestStartStoppedDuringDial covers the signal-before-dial race: Stop
-// lands while Start is dialing (or between the dial and the serve phase).
-// Either interleaving must end Start with an error wrapping
-// net.ErrClosed — never serve into a stopped lifecycle, never leak the
-// conn. The fake router accepts the TCP conn but never answers, so the
-// only thing that can end Start is the Stop.
+// TestStartStoppedDuringDial: Stop during dial.
 func TestStartStoppedDuringDial(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -74,9 +65,7 @@ func TestStartStoppedDuringDial(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- s.StartWithRouter(ln.Addr().String()) }()
 
-	// The dial has landed (kernel-accepted); Stop now — whichever side
-	// of Start's post-dial stopped check it falls on, the outcome must
-	// be net.ErrClosed.
+	// The dial has landed; Stop now.
 	peer := <-accepted
 	defer peer.Close()
 	s.Stop()
@@ -91,11 +80,9 @@ func TestStartStoppedDuringDial(t *testing.T) {
 	}
 }
 
-// TestStartRouterDown verifies the startup no-hang guarantee at the
-// package level: with no router listening, StartWithRouter fails fast
-// with an error naming the router address (the dialTimeout bound).
+// TestStartRouterDown fails fast with no router.
 func TestStartRouterDown(t *testing.T) {
-	// A port that is definitely closed: listen, note the port, close.
+	// A port that is definitely closed.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

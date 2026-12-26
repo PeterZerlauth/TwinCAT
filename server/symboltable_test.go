@@ -42,7 +42,7 @@ func TestSymbolTableAddGet(t *testing.T) {
 		t.Errorf("read-only symbol: %+v", ro)
 	}
 
-	// Returned symbols are copies: mutating them must not affect the table.
+	// Returned symbols are copies.
 	got.Value[0] = 0xFF
 	again, _ := tbl.Get("MAIN.byByte")
 	if again.Value[0] != 0x2A {
@@ -91,10 +91,7 @@ func TestSymbolTableGetErrors(t *testing.T) {
 	}
 }
 
-// TestSymbolTableStrings pins the STRING/WSTRING support: the buffer the
-// caller supplies IS the symbol's wire size (no length header on the
-// wire), the exact-size write rule still applies, the upload blob carries
-// the PLC type names, and a download blob may define string symbols.
+// TestSymbolTableStrings pins STRING support.
 func TestSymbolTableStrings(t *testing.T) {
 	tbl := NewSymbolTable()
 	s, err := tbl.Add("MAIN.greeting", ads.DTString, []byte("hello\x00\x00"), true)
@@ -123,7 +120,7 @@ func TestSymbolTableStrings(t *testing.T) {
 		t.Errorf("value after Set = %v, want %q", got.Value, "bye\x00\x00\x00\x00")
 	}
 
-	// The upload blob reports the PLC type names and buffer sizes.
+	// The upload blob reports type names and sizes.
 	blob, err := tbl.UploadBlob()
 	if err != nil {
 		t.Fatalf("UploadBlob: %v", err)
@@ -139,7 +136,7 @@ func TestSymbolTableStrings(t *testing.T) {
 		t.Errorf("upload sizes = %d/%d, want 7/6", entries[0].Size, entries[1].Size)
 	}
 
-	// A download blob may define string symbols at their declared size.
+	// A download blob may define string symbols.
 	tbl2 := NewSymbolTable()
 	dl := ads.EncodeSymbolEntries([]ads.SymbolEntry{{
 		Name: "MAIN.dl", DataType: ads.DTString, Size: 5,
@@ -155,7 +152,7 @@ func TestSymbolTableStrings(t *testing.T) {
 		t.Errorf("downloaded value = %v, want 5 zero bytes", d.Value)
 	}
 
-	// A blob with an odd-sized WSTRING entry is rejected atomically.
+	// An odd-sized WSTRING entry is rejected.
 	bad := ads.EncodeSymbolEntries([]ads.SymbolEntry{
 		{Name: "ok", DataType: ads.DTByte, Size: 1},
 		{Name: "bad", DataType: ads.DTWString, Size: 3},
@@ -168,13 +165,7 @@ func TestSymbolTableStrings(t *testing.T) {
 	}
 }
 
-// TestSymbolTableBigType pins the BIGTYPE (struct/array/user-defined)
-// support: the value is the raw little-endian memory image and its length
-// IS the symbol's wire size (any length ≥ 0, like the strings — but with
-// no NUL/even-size constraint, the server never interprets the bytes). The
-// exact-size write rule still applies, the upload blob reports the BIGTYPE
-// type name and buffer size, and a download blob may define BIGTYPE
-// symbols at their declared size.
+// TestSymbolTableBigType pins BIGTYPE support.
 func TestSymbolTableBigType(t *testing.T) {
 	tbl := NewSymbolTable()
 	s, err := tbl.Add("MAIN.point", ads.DTBigType, []byte{0x01, 0x02, 0x03, 0x04}, true)
@@ -185,7 +176,7 @@ func TestSymbolTableBigType(t *testing.T) {
 		t.Errorf("BIGTYPE symbol = %+v, want 4-byte value, handle 1", s)
 	}
 
-	// An empty BIGTYPE (zero-sized struct) is a valid definition.
+	// An empty BIGTYPE is valid.
 	if _, err := tbl.Add("MAIN.empty", ads.DTBigType, nil, true); err != nil {
 		t.Errorf("Add empty BIGTYPE: %v", err)
 	}
@@ -217,7 +208,7 @@ func TestSymbolTableBigType(t *testing.T) {
 		t.Errorf("Set read-only: %v, want ErrAccessDenied", err)
 	}
 
-	// The upload blob reports the BIGTYPE type name and buffer sizes.
+	// The upload blob reports BIGTYPE names/sizes.
 	blob, err := tbl.UploadBlob()
 	if err != nil {
 		t.Fatalf("UploadBlob: %v", err)
@@ -239,7 +230,7 @@ func TestSymbolTableBigType(t *testing.T) {
 			entries[0].Size, entries[1].Size, entries[2].Size)
 	}
 
-	// A download blob may define BIGTYPE symbols at their declared size.
+	// A download blob may define BIGTYPE symbols.
 	tbl2 := NewSymbolTable()
 	dl := ads.EncodeSymbolEntries([]ads.SymbolEntry{{
 		Name: "MAIN.dl", DataType: ads.DTBigType, Size: 6,
@@ -256,9 +247,7 @@ func TestSymbolTableBigType(t *testing.T) {
 	}
 }
 
-// TestSymbolTableRelease pins the stable-handle decision: releasing a
-// handle is a no-op for known handles (the symbol stays reachable) and
-// fails for unknown ones.
+// TestSymbolTableRelease pins stable handles.
 func TestSymbolTableRelease(t *testing.T) {
 	tbl := NewSymbolTable()
 	if _, err := tbl.Add("a", ads.DTByte, []byte{1}, true); err != nil {
@@ -335,11 +324,7 @@ func TestSymbolTableReadWrite(t *testing.T) {
 	}
 }
 
-// TestSymbolTableUploadBlobRoundTrip is the contract test for the blob
-// format: what UploadBlob produces must parse back through
-// ads.ParseSymbolEntries (the single source of truth for the format) with
-// every field intact, including the (IGrpSymValByHnd, handle) value-access
-// pair the runtime handler must accept.
+// TestSymbolTableUploadBlobRoundTrip checks the blob.
 func TestSymbolTableUploadBlobRoundTrip(t *testing.T) {
 	tbl := NewSymbolTable()
 	want := []struct {
@@ -440,8 +425,7 @@ func TestSymbolTableInfoByName(t *testing.T) {
 	}
 }
 
-// TestSymbolTableConcurrent hammers the table from several goroutines so
-// the race detector can confirm the mutex discipline.
+// TestSymbolTableConcurrent hammers the table.
 func TestSymbolTableConcurrent(t *testing.T) {
 	tbl := NewSymbolTable()
 	if _, err := tbl.Add("counter", ads.DTDWord, []byte{0, 0, 0, 0}, true); err != nil {
@@ -463,13 +447,7 @@ func TestSymbolTableConcurrent(t *testing.T) {
 	wg.Wait()
 }
 
-// TestSymbolTableTypeName verifies the optional TypeName extension: a symbol
-// added via AddWithTypeName reports its custom PLC type name (e.g. an enum
-// name such as "E_Gear") in its wire entries, while plain Add keeps deriving
-// the built-in type name from the data-type code. TwinCAT enum declarations
-// carry compile-time attributes ({attribute 'qualified_only'},
-// {attribute 'strict'}) that never cross the wire; the base type code plus
-// the enum's type name is exactly what a real target reports.
+// TestSymbolTableTypeName verifies custom type names.
 func TestSymbolTableTypeName(t *testing.T) {
 	tbl := NewSymbolTable()
 	if _, err := tbl.AddWithTypeName("MAIN.gear", ads.DTDInt, "E_Gear", []byte{1, 0, 0, 0}, true); err != nil {
@@ -513,9 +491,7 @@ func TestSymbolTableTypeName(t *testing.T) {
 	}
 }
 
-// TestSymbolTableDownloadTypeName verifies an upload→download round trip
-// preserves wire type names: an enum symbol stays an enum symbol on the
-// receiving table.
+// TestSymbolTableDownloadTypeName round-trips names.
 func TestSymbolTableDownloadTypeName(t *testing.T) {
 	src := NewSymbolTable()
 	if _, err := src.AddWithTypeName("MAIN.gear", ads.DTDInt, "E_Gear", []byte{1, 0, 0, 0}, true); err != nil {

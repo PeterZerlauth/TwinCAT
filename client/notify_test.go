@@ -11,28 +11,16 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// The tests below drive the device-notification API (notify.go) against the
-// scripted fake router of client_test.go, extended by newPushFake: the fake
-// can also emit server→client CmdDevNote push frames, so tests exercise the
-// readLoop's cmdId-first classification and the hNotify demultiplexing.
+// Device-notification tests on the fake router.
 
-// newPushFake is newFakeClient's engine plus a push writer: it returns the
-// Client and a func that writes one CmdDevNote push frame in the shape the
-// real router's deliverPush produces (router NetId as source, the client's
-// claimed port as target, StateFlagRequest). The push writer runs on the
-// caller's goroutine while responses are written from the fake's reader
-// goroutine; net.Pipe serializes concurrent writes, and frames arrive (and
-// are processed) in write order.
-//
-// The fake answers the PortConnect handshake (raw bytes, before any frame)
-// and then runs the DecodeFrame response loop.
+// newPushFake is a fake router with a push writer.
+// It emits CmdDevNote frames like the real router.
 func newPushFake(t *testing.T, timeout time.Duration, handle func(ads.Header, []byte) *fakeResp) (*Client, func(invokeId uint32, payload []byte)) {
 	t.Helper()
 	cconn, sconn := net.Pipe()
 	routNetId := mustTestNetId(t)
 
-	// Built without newClient: the readLoop must start only after the
-	// PortConnect handshake, which reads raw bytes off the conn.
+	// The readLoop starts after the PortConnect handshake.
 	c := NewClient()
 	c.timeout = timeout
 	c.conn = cconn
@@ -108,9 +96,7 @@ func newPushFake(t *testing.T, timeout time.Duration, handle func(ads.Header, []
 	return c, push
 }
 
-// symInfoBlob hand-builds one symbol entry blob (30-byte header plus
-// NUL-terminated name, type and comment), the format the server's symbol
-// upload serves and ads.ParseSymbolEntries walks.
+// symInfoBlob hand-builds one symbol entry blob.
 func symInfoBlob(name string, handle, size, dataType uint32) []byte {
 	const typ = "DINT"
 	var b []byte
@@ -141,8 +127,8 @@ func symInfoBlob(name string, handle, size, dataType uint32) []byte {
 	return b
 }
 
-// addDevNoteResp builds the ADD response payload: 8 bytes
-// {Result, hNotify} on success (server/notification.go wire contract).
+// addDevNoteResp builds an ADD response payload.
+// 8 bytes: {Result, hNotify}.
 func addDevNoteResp(result, hNotify uint32) []byte {
 	p := make([]byte, 8)
 	binary.LittleEndian.PutUint32(p[0:4], result)
@@ -150,30 +136,26 @@ func addDevNoteResp(result, hNotify uint32) []byte {
 	return p
 }
 
-// resultPayload builds the 4-byte {Result} response shape (DEL, and ADD
-// failures).
+// resultPayload builds a 4-byte {Result} response.
 func resultPayload(result uint32) []byte {
 	p := make([]byte, 4)
 	binary.LittleEndian.PutUint32(p[0:4], result)
 	return p
 }
 
-// failedReadPayload builds a CmdRead failure payload: {result, length=0}
-// with no data (ParseReadResponse accepts it, Result carries the error).
+// failedReadPayload builds a CmdRead failure payload.
 func failedReadPayload(result uint32) []byte {
 	p := make([]byte, 8)
 	binary.LittleEndian.PutUint32(p[0:4], result)
 	return p
 }
 
-// toFiletime converts a time to the wire's FILETIME (100ns ticks since
-// 1601-01-01).
+// toFiletime converts a time to wire FILETIME.
 func toFiletime(ts time.Time) uint64 {
 	return uint64(ts.UnixNano()/100) + ads.FiletimeEpoch
 }
 
-// pushSample builds a one-stamp, one-sample push payload for the given
-// notification handle and value.
+// pushSample builds a single-sample push payload.
 func pushSample(handle uint32, value []byte) []byte {
 	return ads.EncodeDevNotePush([]ads.DevNoteStamp{{
 		Timestamp: toFiletime(time.Date(2026, 12, 22, 10, 30, 0, 0, time.UTC)),
@@ -181,10 +163,8 @@ func pushSample(handle uint32, value []byte) []byte {
 	}})
 }
 
-// notifyHandler scripts the round-trips Notifications makes for a healthy
-// registration: GetHandle → handle 1, SymbolInfo → a 4-byte DINT entry for
-// name, ADD → addResp. Every ADD payload is checked against want inside the
-// handler (t.Errorf is goroutine-safe; t.Fatalf is not).
+// notifyHandler scripts a healthy ADD round-trip.
+// It checks every ADD payload against want.
 func notifyHandler(t *testing.T, name string, want ads.AddDevNoteRequest, addResp []byte) func(hdr ads.Header, payload []byte) *fakeResp {
 	t.Helper()
 	return func(hdr ads.Header, payload []byte) *fakeResp {
@@ -226,7 +206,7 @@ func notifyHandler(t *testing.T, name string, want ads.AddDevNoteRequest, addRes
 	}
 }
 
-// recvSample receives one sample from ch, failing the test on timeout.
+// recvSample gets one sample or fails the test.
 func recvSample(t *testing.T, ch <-chan ads.Sample) ads.Sample {
 	t.Helper()
 	select {
@@ -259,8 +239,7 @@ func TestNotificationsCycleDelivery(t *testing.T) {
 		t.Fatalf("handle = %d, want 77", h)
 	}
 
-	// A sample for the registered handle arrives with its value and
-	// timestamp.
+	// The registered handle's sample arrives.
 	value := []byte{42, 0, 0, 0}
 	push(0xdead, pushSample(77, value))
 	s := recvSample(t, ch)
@@ -275,8 +254,7 @@ func TestNotificationsCycleDelivery(t *testing.T) {
 		t.Errorf("sample timestamp = %v, want %v", s.Timestamp, wantTS)
 	}
 
-	// A malformed push is dropped; the reader stays alive and the next
-	// valid push is still delivered.
+	// A malformed push is dropped; the reader stays.
 	push(0xdead, []byte{1, 2, 3})
 	push(0xdead, pushSample(77, []byte{43, 0, 0, 0}))
 	s = recvSample(t, ch)
@@ -284,8 +262,7 @@ func TestNotificationsCycleDelivery(t *testing.T) {
 		t.Errorf("sample value after malformed push = %v, want 43", s.Value)
 	}
 
-	// A sample for an unknown handle is dropped; the next known sample
-	// still arrives (frames are processed in write order).
+	// An unknown-handle sample is dropped.
 	push(0xdead, pushSample(999, []byte{9, 9, 9, 9}))
 	push(0xdead, pushSample(77, []byte{44, 0, 0, 0}))
 	s = recvSample(t, ch)
@@ -295,8 +272,7 @@ func TestNotificationsCycleDelivery(t *testing.T) {
 }
 
 func TestNotificationsOnCha(t *testing.T) {
-	// ONCHA mode sends CycleTime = 0 (the field is a change filter the
-	// client does not use); the server ignores it in this mode.
+	// ONCHA sends CycleTime = 0, unused by the server.
 	want := ads.AddDevNoteRequest{
 		IGroup:    ads.IGrpSymValByHnd,
 		IOffset:   1,
@@ -318,7 +294,7 @@ func TestNotificationsOnCha(t *testing.T) {
 		t.Errorf("sample value = %v, want 1", s.Value)
 	}
 
-	// A negative cycle time is rejected before any request goes out.
+	// A negative cycle time fails before the wire.
 	if _, _, err := c.Notifications("MAIN.byFlag", ads.TransServerOnCha, -time.Second); err == nil {
 		t.Fatal("negative cycle time: err = nil, want error")
 	}
@@ -377,8 +353,7 @@ func TestNotificationsErrors(t *testing.T) {
 	})
 
 	t.Run("AddHeaderError", func(t *testing.T) {
-		// The router rejects the ADD at the header level (ErrorCode);
-		// request returns it before the payload is parsed.
+		// The router rejects ADD at the header level.
 		c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 			switch hdr.CmdId {
 			case ads.CmdRead:
@@ -477,8 +452,7 @@ func TestDelNotification(t *testing.T) {
 		t.Errorf("registry holds %d entries after DelNotification, want 0", n)
 	}
 
-	// An unknown handle answers ErrNotifyHandleInvalid — and its channel
-	// comes down too (the server has no such notification either).
+	// An unknown handle fails and closes its channel.
 	c2 := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdDelDevNote:
@@ -532,7 +506,7 @@ func TestNotificationsClose(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	// Close closes every live channel: a ranging consumer ends.
+	// Close closes every live channel.
 	select {
 	case _, ok := <-ch:
 		if ok {
@@ -548,11 +522,8 @@ func TestNotificationsClose(t *testing.T) {
 }
 
 func TestDeliverSampleOverflow(t *testing.T) {
-	// White-box: register a channel directly and overflow it. The ring
-	// policy drops the oldest undelivered sample, so after more than
-	// notifyChanBuf deliveries exactly the newest notifyChanBuf samples
-	// remain, in order. The fake's PortConnect already opened the port;
-	// the silent handler keeps deliverSample off the wire.
+	// Overflowing drops the oldest undelivered samples.
+	// Newest notifyChanBuf samples remain, in order.
 	c := newFakeClient(t, time.Second, func(ads.Header, []byte) *fakeResp { return nil })
 	ch := make(chan ads.Sample, notifyChanBuf)
 	c.notifyMu.Lock()
@@ -580,16 +551,13 @@ func TestDeliverSampleOverflow(t *testing.T) {
 	default:
 	}
 
-	// Samples for unknown handles are dropped without panicking.
+	// Unknown-handle samples are dropped, not fatal.
 	c.deliverSample(ads.Sample{Handle: 2, Value: []byte{1}})
 }
 
 func TestPushDoesNotDisturbRequest(t *testing.T) {
-	// A push whose InvokeId collides with the pending request's must not
-	// be delivered to the waiter: the readLoop classifies 0x08 by cmdId
-	// first (AmsConnection.cpp:426-429). The handler holds the response
-	// back until the test has emitted the colliding push, so a misrouted
-	// push would corrupt (or at least delay) the waiter.
+	// A colliding push must not reach the request waiter.
+	// The readLoop classifies 0x08 by cmdId first.
 	invokeCh := make(chan uint32, 1)
 	c, push := newPushFake(t, 2*time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
@@ -618,8 +586,7 @@ func TestPushDoesNotDisturbRequest(t *testing.T) {
 		resultCh <- readResult{data, err}
 	}()
 
-	// Emit the push with the pending request's InvokeId while the request
-	// is in flight.
+	// Emit the colliding push mid-request.
 	invokeId := <-invokeCh
 	push(invokeId, pushSample(1, []byte{7, 7, 7, 7}))
 
@@ -635,7 +602,7 @@ func TestPushDoesNotDisturbRequest(t *testing.T) {
 		t.Fatal("ReadByHandle did not complete with a colliding push in flight")
 	}
 
-	// The push itself was still delivered to its notification channel.
+	// The push still reached its notification channel.
 	s := recvSample(t, ch)
 	if string(s.Value) != "\x07\x07\x07\x07" {
 		t.Errorf("sample value = %v, want 7s", s.Value)

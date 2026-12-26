@@ -8,9 +8,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// rpcTestServer returns testServer plus the BIGTYPE symbol MAIN.calc the
-// RPC tests attach their methods to (a real runtime resolves the symbol
-// path first, so the table entry is the object's stand-in).
+// rpcTestServer adds the MAIN.calc BIGTYPE symbol.
 func rpcTestServer(t *testing.T) *Server {
 	t.Helper()
 	s := testServer(t)
@@ -20,9 +18,7 @@ func rpcTestServer(t *testing.T) *Server {
 	return s
 }
 
-// rpcCallData builds a 0xF00D write data block: NUL-terminated symbol path,
-// NUL-terminated method name, u32 argument count, then per argument a u32
-// length and the encoded bytes.
+// rpcCallData builds a 0xF00D write data block.
 func rpcCallData(path, method string, args ...[]byte) []byte {
 	var b []byte
 	b = append(b, path...)
@@ -37,7 +33,7 @@ func rpcCallData(path, method string, args ...[]byte) []byte {
 	return b
 }
 
-// rpcResult reads the Result code of a READ/READ_WRITE response payload.
+// rpcResult reads the Result code of a response.
 func rpcResult(t *testing.T, resp []byte) uint32 {
 	t.Helper()
 	if len(resp) < 4 {
@@ -46,8 +42,7 @@ func rpcResult(t *testing.T, resp []byte) uint32 {
 	return u32At(resp, 0)
 }
 
-// rpcRespData extracts the read data of a successful READ_WRITE response
-// ({Result=0, ReadLength, data}).
+// rpcRespData extracts the read data of a response.
 func rpcRespData(t *testing.T, resp []byte) []byte {
 	t.Helper()
 	if code := rpcResult(t, resp); code != 0 {
@@ -277,8 +272,7 @@ func TestRpcCallErrors(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 	arg, _ := ads.RpcEncodeParam(ads.DTDInt, 0, int32(1))
-	// A write data block cut into the middle of an argument value: the
-	// declared argument length no longer fits the payload.
+	// A truncated argument's length no longer fits.
 	truncArg := rpcCallData("MAIN.calc", "Sum", arg)
 	truncArg = truncArg[:len(truncArg)-3]
 
@@ -381,7 +375,7 @@ func TestRpcMethodInfo(t *testing.T) {
 	_, resp := call(t, s, ads.CmdRead, readPayload(ads.IGrpRpcMethodInfo, 0, 1<<16, tail...))
 
 	data := rpcRespData(t, resp)
-	// {retDT, retSize, inCount=2, (DTInt,4), (DTInt,4), outCount=0}
+	// {retDT, retSize, inCount, outs..., outCount}
 	want := []byte{}
 	want = appendU32(want, ads.DTDInt)
 	want = appendU32(want, 4)

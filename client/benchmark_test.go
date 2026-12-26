@@ -7,8 +7,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// BenchmarkClientReleaseHandle measures allocation rate for ReleaseHandle operations.
-// ReleaseHandle builds its 4-byte write data with make([]byte, 4) (symbol.go).
+// BenchmarkClientReleaseHandle measures allocations.
 func BenchmarkClientReleaseHandle(b *testing.B) {
 	handle := uint32(1)
 	data := make([]byte, 4)
@@ -16,7 +15,6 @@ func BenchmarkClientReleaseHandle(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		d := make([]byte, 4)
 		copy(d, data)
-		// Build payload with the write-data buffer bytes
 		p := readPayload(ads.IGrpSymReleaseHnd, 0, 4, d[0], d[1], d[2], d[3])
 		c, err := Dial("127.0.0.1")
 		if err != nil {
@@ -30,9 +28,7 @@ func BenchmarkClientReleaseHandle(b *testing.B) {
 	}
 }
 
-// readPayload builds a CmdRead request payload: the 12-byte
-// AoERequestHeader plus an optional tail (the symbol name for the
-// name-based index groups).
+// readPayload builds a CmdRead request payload.
 func readPayload(igrp, iofs, size uint32, tail ...byte) []byte {
 	p := make([]byte, 12, 12+len(tail))
 	binary.LittleEndian.PutUint32(p[0:4], igrp)
@@ -41,7 +37,7 @@ func readPayload(igrp, iofs, size uint32, tail ...byte) []byte {
 	return append(p, tail...)
 }
 
-// BenchmarkClientReadByName measures allocation rate for ReadByName operations.
+// BenchmarkClientReadByName measures allocations.
 func BenchmarkClientReadByName(b *testing.B) {
 	name := []byte("MAIN.nCounter")
 	payload := readPayload(ads.IGrpSymValByName, 0, 4, name...)
@@ -58,7 +54,7 @@ func BenchmarkClientReadByName(b *testing.B) {
 	}
 }
 
-// BenchmarkClientWriteByHandle measures allocation rate for WriteByHandle operations.
+// BenchmarkClientWriteByHandle measures allocations.
 func BenchmarkClientWriteByHandle(b *testing.B) {
 	data := []byte{42, 0, 0, 0}
 	payload := readPayload(ads.IGrpSymValByHnd, 1, 4, data...)

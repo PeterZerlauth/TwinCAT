@@ -1,7 +1,5 @@
-// End-to-end array tests: the Go client reads and writes fixed-size array
-// symbols the Go server registered as BIGTYPE images — whole-array typed
-// IO and flattened element access — through the Go router over real TCP
-// (client_test.go fixtures).
+// End-to-end array tests: typed whole-array IO and
+// flattened element access over real TCP.
 package integration
 
 import (
@@ -11,7 +9,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// arrDIntImage is the wire image of ARRAY[0..2] OF DINT {7, 8, 9}.
+// arrDIntImage is the wire image of the DINT array.
 var arrDIntImage = []byte{7, 0, 0, 0, 8, 0, 0, 0, 9, 0, 0, 0}
 
 func TestClientArrayRoundTrip(t *testing.T) {
@@ -23,8 +21,7 @@ func TestClientArrayRoundTrip(t *testing.T) {
 	}
 	c := newTestClient(t, r)
 
-	// Typed whole-array read: the 12-byte BIGTYPE image decodes into
-	// three int32 elements.
+	// Whole-array typed read returns three elements.
 	got, err := c.ReadArray("MAIN.arrDInt", ads.DTDInt)
 	if err != nil {
 		t.Fatalf("ReadArray: %v", err)
@@ -33,7 +30,7 @@ func TestClientArrayRoundTrip(t *testing.T) {
 		t.Errorf("ReadArray = %v (%T), want [7 8 9]", got, got)
 	}
 
-	// The raw read sees the same contiguous little-endian image.
+	// Raw read sees the same LE image.
 	raw, err := c.Read("MAIN.arrDInt")
 	if err != nil {
 		t.Fatalf("Read: %v", err)
@@ -55,7 +52,7 @@ func TestClientArrayRoundTrip(t *testing.T) {
 		t.Errorf("ReadArray after write = %v, want [1 2 3]", got)
 	}
 
-	// A BOOL array round-trips through the same path (1-byte elements).
+	// A BOOL array round-trips the same path.
 	if err := s.AddArraySymbol("MAIN.arrBool", ads.DTBool, []any{true, false, true}); err != nil {
 		t.Fatalf("AddArraySymbol bool: %v", err)
 	}
@@ -69,9 +66,7 @@ func TestClientArrayRoundTrip(t *testing.T) {
 }
 
 func TestClientArrayElementAccess(t *testing.T) {
-	// The AdsLib element-access model (third_party/ADS/example/example.cpp):
-	// single elements through flattened name[i] symbols, ordinary typed
-	// symbols on the wire.
+	// Element access via flattened name[i] symbols.
 	netID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, netID)
 	s := startGoServer(t, r)
@@ -111,8 +106,7 @@ func TestClientArrayErrors(t *testing.T) {
 	}
 	c := newTestClient(t, r)
 
-	// A wrong element count fails client-side (the image would not match
-	// the declared symbol size).
+	// A wrong element count fails client-side.
 	if err := c.WriteArray("MAIN.arrDInt", ads.DTDInt, []any{int32(1)}); err == nil {
 		t.Error("WriteArray with the wrong element count should fail")
 	}
@@ -124,7 +118,7 @@ func TestClientArrayErrors(t *testing.T) {
 	if _, err := c.ReadArray("MAIN.nope", ads.DTDInt); err == nil {
 		t.Error("ReadArray on an unknown symbol should fail")
 	}
-	// A variable-size element type is rejected by the codec.
+	// Variable-size element types are rejected.
 	if err := c.WriteArray("MAIN.arrDInt", ads.DTString, []any{"hi"}); err == nil {
 		t.Error("WriteArray with a STRING element type should fail")
 	}

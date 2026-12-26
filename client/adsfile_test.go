@@ -8,15 +8,9 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// The tests below drive the file-service client (adsfile.go) against the
-// scripted fake router (client_test.go's harness): the handler inspects
-// the exact index group, offset and write data of every CmdReadWrite and
-// answers with the payloads the server would send (AdsFile.cpp's wire
-// contract).
+// File-service client tests on the scripted fake.
 
-// fileFindDataImage builds a 322-byte TcFileFindData response body the
-// way server/adsfile.go does: hFile and attributes little endian, the
-// name NUL-padded into cFileName[260].
+// fileFindDataImage builds a TcFileFindData body.
 func fileFindDataImage(hFile, attrs uint32, name string) []byte {
 	b := make([]byte, ads.FileFindDataSize)
 	binary.LittleEndian.PutUint32(b[0:4], hFile)
@@ -70,9 +64,7 @@ func TestFileOpenWriteCloseFlow(t *testing.T) {
 	}
 }
 
-// TestFileReadEof checks the read path and its EOF contract: FREAD
-// returns the content, and at the end of the file it succeeds with zero
-// bytes — the AdsFile::Read loop's stop condition (adstool file read).
+// TestFileReadEof checks the read path and EOF.
 func TestFileReadEof(t *testing.T) {
 	reads := 0
 	c := rpcTestClient(t, func(_ ads.Header, payload []byte) *fakeResp {
@@ -113,8 +105,7 @@ func TestFileReadEof(t *testing.T) {
 	}
 }
 
-// TestFileOpenError checks a failed FOPEN surfaces the server's code: a
-// missing file in read mode is ErrDeviceNotFound (the 1804 adstool shows).
+// TestFileOpenError checks a failed FOPEN code.
 func TestFileOpenError(t *testing.T) {
 	c := rpcTestClient(t, func(_ ads.Header, payload []byte) *fakeResp {
 		group, _, _, _, _ := parseReadWriteReq(t, payload)
@@ -129,9 +120,7 @@ func TestFileOpenError(t *testing.T) {
 	}
 }
 
-// TestFileDeleteRename checks the two static operations' wire shapes:
-// FDELETE carries flags + path; FRENAME carries the NUL-terminated path
-// pair and propagates ErrDeviceExists onto an existing destination.
+// TestFileDeleteRename pins DELETE/RENAME shapes.
 func TestFileDeleteRename(t *testing.T) {
 	c := rpcTestClient(t, func(_ ads.Header, payload []byte) *fakeResp {
 		group, offset, _, _, writeData := parseReadWriteReq(t, payload)
@@ -162,8 +151,7 @@ func TestFileDeleteRename(t *testing.T) {
 	}
 }
 
-// TestFileFindStat checks FindFirst's GENERIC stat: the response is one
-// TcFileFindData whose name and attribute bit the client parses.
+// TestFileFindStat checks FindFirst's stat parse.
 func TestFileFindStat(t *testing.T) {
 	c := rpcTestClient(t, func(_ ads.Header, payload []byte) *fakeResp {
 		group, offset, _, _, writeData := parseReadWriteReq(t, payload)
@@ -185,8 +173,7 @@ func TestFileFindStat(t *testing.T) {
 	}
 }
 
-// TestFileFindWalk checks FindNext advances a directory cursor and the
-// 1804 end-of-directory stops it (AdsFile.cpp's FindNext contract).
+// TestFileFindNextWalk checks the directory cursor.
 func TestFileFindNextWalk(t *testing.T) {
 	calls := 0
 	c := rpcTestClient(t, func(_ ads.Header, payload []byte) *fakeResp {
@@ -229,14 +216,9 @@ func TestFileFindNextWalk(t *testing.T) {
 	}
 }
 
-// TestFileFindTraversal drives Client.Find over a scripted tree
-// (/dir with a.txt and sub/b.txt) and checks the reported entries and
-// their order: the base path, then children breadth-first — files as
-// found, directories when visited.
+// TestFileFindTraversal checks the Find order.
 func TestFileFindTraversal(t *testing.T) {
-	// Scripted tree: /dir holds a.txt and the directory sub, which holds
-	// b.txt. Each "/*" listing yields its first child with a cursor; the
-	// cursor returns /dir's remaining child (sub) and then end-of-listing.
+	// Scripted tree: /dir with a.txt and sub/b.txt.
 	nextOf5 := false
 	c := rpcTestClient(t, func(_ ads.Header, payload []byte) *fakeResp {
 		group, offset, _, _, writeData := parseReadWriteReq(t, payload)
@@ -260,8 +242,7 @@ func TestFileFindTraversal(t *testing.T) {
 			}
 			return &fakeResp{payload: rpcErrPayload(ads.ErrDeviceNotFound.Code)}
 		}
-		// Cursor calls: /dir's listing continues with sub, then ends;
-		// /dir/sub's listing (cursor 9) ends after its only child.
+		// Cursor calls: /dir's listing continues, then ends.
 		if offset == 5 && !nextOf5 {
 			nextOf5 = true
 			return &fakeResp{payload: readDataPayload(
@@ -288,8 +269,7 @@ func TestFileFindTraversal(t *testing.T) {
 	}
 }
 
-// TestFileFindMaxDepth checks maxdepth cuts the descent: at depth 0 only
-// the base path is reported and no "/*" query is made.
+// TestFileFindMaxDepth: depth 0 skips the descent.
 func TestFileFindMaxDepth(t *testing.T) {
 	var queries int
 	c := rpcTestClient(t, func(_ ads.Header, payload []byte) *fakeResp {
@@ -315,8 +295,7 @@ func TestFileFindMaxDepth(t *testing.T) {
 	}
 }
 
-// TestFileFindMissingBase checks Find's failure on a missing base path:
-// the 1804 AdsFile::Find returns propagates as ads.ErrDeviceNotFound.
+// TestFileFindMissingBase: a missing base fails Find.
 func TestFileFindMissingBase(t *testing.T) {
 	c := rpcTestClient(t, func(_ ads.Header, payload []byte) *fakeResp {
 		group, _, _, _, _ := parseReadWriteReq(t, payload)

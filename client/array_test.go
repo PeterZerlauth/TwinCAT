@@ -8,16 +8,12 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// The tests below drive Client.ReadArray/WriteArray against the scripted
-// fake router (the api_test.go harness): the handler answers the handle
-// lookup, the symbol info and the value read/write, and inspects the exact
-// request payloads the client sent.
+// ReadArray/WriteArray tests via the fake router.
 
-// arrImage is the 12-byte wire image of ARRAY[0..2] OF DINT {1, 2, 3}.
+// arrImage is the array's 12-byte wire image.
 var arrImage = []byte{1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0}
 
-// arrInfoBlob is the symbol-info entry for the array: a 12-byte BIGTYPE
-// symbol on handle 2.
+// arrInfoBlob is the array's symbol-info blob.
 func arrInfoBlob() []byte {
 	return symEntryBlob("MAIN.arr", "BIGTYPE", 2, 12, ads.DTBigType)
 }
@@ -52,7 +48,7 @@ func TestReadArray(t *testing.T) {
 		t.Errorf("ReadArray = %v (%T), want [1 2 3] as int32", got, got)
 	}
 
-	// The second read reuses the cached info: no second info fetch.
+	// The second read must reuse the cached info.
 	if _, err := c.ReadArray("MAIN.arr", ads.DTDInt); err != nil {
 		t.Fatalf("second ReadArray: %v", err)
 	}
@@ -62,8 +58,7 @@ func TestReadArray(t *testing.T) {
 }
 
 func TestReadArrayErrors(t *testing.T) {
-	// A non-BIGTYPE symbol is not an array: the client rejects it before
-	// any value read.
+	// A non-BIGTYPE symbol fails before any value read.
 	var valueHits int32
 	scalar := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
@@ -89,8 +84,7 @@ func TestReadArrayErrors(t *testing.T) {
 		t.Error("ReadArray read the value despite the type mismatch")
 	}
 
-	// A symbol whose size is not a whole number of elements fails to
-	// decode.
+	// A partial element fails to decode.
 	partial := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
 			return nil
@@ -177,8 +171,7 @@ func TestWriteArray(t *testing.T) {
 		t.Errorf("write hits = %d, want 1", writeHits)
 	}
 
-	// A wrong element count fails client-side: the image would not match
-	// the declared symbol size, and nothing goes on the wire.
+	// A wrong element count fails before the wire.
 	if err := c.WriteArray("MAIN.arr", ads.DTDInt, []any{int32(1), int32(2)}); err == nil {
 		t.Error("WriteArray with the wrong element count should fail")
 	}
@@ -186,8 +179,7 @@ func TestWriteArray(t *testing.T) {
 		t.Error("WriteArray put a mismatched image on the wire")
 	}
 
-	// A variable-size element type is rejected by the codec, also before
-	// any wire traffic.
+	// A variable-size element type is rejected.
 	if err := c.WriteArray("MAIN.arr", ads.DTString, []any{"hi"}); err == nil {
 		t.Error("WriteArray with a STRING element type should fail")
 	}

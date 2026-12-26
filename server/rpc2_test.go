@@ -6,12 +6,9 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// RegisterRpc2 tests: the public reflection-based registration. They drive
-// the same wire path as the internal-API tests (rpcCallData + 0xF00D), so
-// the generic handler, the type mapping and the codec are all exercised.
+// RegisterRpc2 tests.
 
-// rpc2Call invokes a registered method over the wire and returns the
-// response read data (the {retLen, ret, outCount, outs...} block).
+// rpc2Call invokes a method over the wire.
 func rpc2Call(t *testing.T, s *Server, path, method string, args ...[]byte) []byte {
 	t.Helper()
 	_, resp := call(t, s, ads.CmdReadWrite,
@@ -60,7 +57,7 @@ func TestRegisterRpc2Void(t *testing.T) {
 	}
 	a, _ := ads.RpcEncodeParam(ads.DTDInt, 0, int32(1))
 	data := rpc2Call(t, s, "MAIN.calc", "Touch", a)
-	// {retLen=0, outCount=0} — a void method carries no return bytes.
+	// {retLen=0, outCount=0}
 	if len(data) != 8 || u32At(data, 0) != 0 || u32At(data, 4) != 0 {
 		t.Errorf("data = %v, want {0, 0}", data)
 	}
@@ -68,8 +65,7 @@ func TestRegisterRpc2Void(t *testing.T) {
 
 func TestRegisterRpc2TypeMapping(t *testing.T) {
 	s := rpcTestServer(t)
-	// One method per supported input type, all returning float64: the wire
-	// declarations must carry the mapped ADS data types.
+	// One method per supported input type.
 	if err := RegisterRpc2(s, "MAIN.calc", "Mix",
 		func(b bool, i8 int8, i16 int16, i32 int32, i64 int64,
 			u8 uint8, u16 uint16, u32 uint32, u64 uint64,
@@ -98,8 +94,7 @@ func TestRegisterRpc2TypeMapping(t *testing.T) {
 	if m.Ret.DataType != ads.DTLReal {
 		t.Errorf("Ret.DataType = 0x%X, want 0x%X (DTLReal)", m.Ret.DataType, ads.DTLReal)
 	}
-	// A full round trip through the wire with every argument encoded per
-	// its mapped type: the decode side must agree with the declarations.
+	// Full round trip with every argument type.
 	enc := func(dt uint32, v any) []byte {
 		b, err := ads.RpcEncodeParam(dt, 0, v)
 		if err != nil {
@@ -117,8 +112,7 @@ func TestRegisterRpc2TypeMapping(t *testing.T) {
 	if u32At(data, 0) != 8 {
 		t.Fatalf("retLen = %d, want 8", u32At(data, 0))
 	}
-	// 2.5 as float64 bits, little-endian, at data[4:12] (data carries
-	// {retLen, ret bytes, outCount, outs...}).
+	// 2.5 as float64 bits at data[4:12].
 	const wantBits = 0x4004000000000000
 	got := uint64(data[4]) | uint64(data[5])<<8 | uint64(data[6])<<16 | uint64(data[7])<<24 |
 		uint64(data[8])<<32 | uint64(data[9])<<40 | uint64(data[10])<<48 | uint64(data[11])<<56
@@ -127,8 +121,7 @@ func TestRegisterRpc2TypeMapping(t *testing.T) {
 	}
 }
 
-// myDInt is a named int32: RegisterRpc2 must map it like its base and the
-// shim must convert between the codec's base type and the named one.
+// myDInt is a named int32.
 type myDInt int32
 
 func TestRegisterRpc2NamedTypes(t *testing.T) {
@@ -178,7 +171,7 @@ func TestRegisterRpc2Errors(t *testing.T) {
 			t.Errorf("%s: code = 0x%X, want 0x%X", c.name, code, c.code)
 		}
 	}
-	// A valid handler with an empty method name: the name check fires.
+	// An empty method name is rejected.
 	if err := RegisterRpc2(s, "MAIN.calc", "", func() int32 { return 0 }); err == nil {
 		t.Errorf("empty method name: expected an error")
 	}
@@ -192,10 +185,7 @@ func TestRegisterRpc2Errors(t *testing.T) {
 	}
 }
 
-// TestRegisterRpc2StringArray verifies a fixed [N]byte handler parameter and
-// return are served as an ADS STRING: [N]byte is the whole NUL-terminated PLC
-// buffer (N bytes = N-1 chars) and the handler reads/writes its content with
-// the ads PLC-string codecs. Round-trips "Alice" in, "hi Alice" out.
+// TestRegisterRpc2StringArray serves [N]byte as STRING.
 func TestRegisterRpc2StringArray(t *testing.T) {
 	s := rpcTestServer(t)
 
@@ -241,11 +231,7 @@ func TestRegisterRpc2StringArray(t *testing.T) {
 	}
 }
 
-// TestRegisterRpc2WStringArray verifies a fixed [N]uint16 handler parameter
-// and return are served as an ADS WSTRING: [M]uint16 is the whole UTF-16
-// buffer (2*M bytes = M-1 chars). The echo handler never inspects content, so
-// the shim's uint16<->UTF-16LE conversion is exercised end to end without a
-// manual handler-side conversion.
+// TestRegisterRpc2WStringArray serves [N]uint16.
 func TestRegisterRpc2WStringArray(t *testing.T) {
 	s := rpcTestServer(t)
 
@@ -279,9 +265,7 @@ func TestRegisterRpc2WStringArray(t *testing.T) {
 	}
 }
 
-// TestRegisterRpc2CharArraysRejected verifies only uint8/uint16-element arrays
-// are treated as char arrays; any other element type (and a bare string, which
-// carries no buffer size) is rejected with a descriptive error.
+// TestRegisterRpc2CharArraysRejected: bad element types.
 func TestRegisterRpc2CharArraysRejected(t *testing.T) {
 	s := rpcTestServer(t)
 

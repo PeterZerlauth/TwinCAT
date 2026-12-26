@@ -2,9 +2,7 @@ package ads
 
 import "testing"
 
-// TestAddrEquality covers the roadmap A2 test requirement: Addr is a plain
-// comparable struct (NetId [6]byte + uint16 port), so == must work and must
-// distinguish both fields.
+// TestAddrEquality: == distinguishes NetId and Port.
 func TestAddrEquality(t *testing.T) {
 	a := Addr{NetId: NetId{192, 168, 0, 2, 1, 1}, Port: PortPLC}
 	b := Addr{NetId: NetId{192, 168, 0, 2, 1, 1}, Port: PortPLC}
@@ -28,10 +26,7 @@ func TestAddrEquality(t *testing.T) {
 	}
 }
 
-// TestTransportPortConstants pins the transport constant from addr.go that
-// constants_test.go does not already cover (SecurePort is phase-2, but a
-// typo would silently break the future TLS router). RouterPort is pinned in
-// constants_test.go.
+// TestTransportPortConstants pins SecurePort.
 func TestTransportPortConstants(t *testing.T) {
 	if SecurePort != 8016 {
 		t.Errorf("SecurePort = %d, want 8016", SecurePort)

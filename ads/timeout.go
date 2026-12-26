@@ -2,6 +2,5 @@ package ads
 
 import "time"
 
-// DefaultTimeout is the per-operation deadline a client starts with (it
-// mirrors the C++ tmms default); a client changes it with SetTimeout.
+// DefaultTimeout is the client's operation deadline.
 const DefaultTimeout = 5 * time.Second

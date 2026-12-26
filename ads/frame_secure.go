@@ -5,16 +5,8 @@ import (
 	"io"
 )
 
-// EncodeFrameSecure builds one complete wire frame for a TLS (Secure ADS)
-// connection. Unlike EncodeFrame there is NO 6-byte TcpHeader: over TLS the
-// transport framing is redundant, so a secure frame is just the 32-byte AoE
-// header followed by the payload:
-//
-//	[AoEHeader 32B][payload]
-//
-// The caller must keep Header.Length in sync with payload (EncodeFrameSecure
-// does not rewrite it), exactly like EncodeFrame. AoEHeader.Length carries the
-// payload length, so DecodeFrameSecure uses it as the payload size directly.
+// EncodeFrameSecure builds a TLS wire frame:
+// AoE header + payload; no TcpHeader.
 func EncodeFrameSecure(h Header, payload []byte) []byte {
 	frame := make([]byte, HeaderSize+len(payload))
 	copy(frame, h.Encode())
@@ -22,11 +14,8 @@ func EncodeFrameSecure(h Header, payload []byte) []byte {
 	return frame
 }
 
-// DecodeFrameSecure reads exactly one frame from a TLS (Secure ADS)
-// connection: the 32-byte AoE header directly (no TcpHeader), then the
-// payload. A frame whose declared length exceeds MaxFrameSize is rejected
-// with ErrFrameTooLarge (no allocation, mirroring DecodeFrame's guard). Any
-// read error on a well-formed frame is returned to the caller.
+// DecodeFrameSecure reads one frame from a TLS
+// connection: AoE header then payload.
 func DecodeFrameSecure(r io.Reader) (Header, []byte, error) {
 	hdrBuf := make([]byte, HeaderSize)
 	if _, err := io.ReadFull(r, hdrBuf); err != nil {

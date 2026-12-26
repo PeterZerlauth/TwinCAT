@@ -6,40 +6,18 @@ import (
 	"fmt"
 )
 
-// TlsConnectInfo wire format (SECURE_ADS_SPEC.md §3): fixed 64-byte
-// little-endian part plus optional variable rest. Version=1.
-//
-// Fixed-part layout (64 bytes, LE):
-//
-//	0  u16  total length (fixed + variable)
-//	2  u16  flags bitmask
-//	4  u8   version (=1)
-//	5  u8   error code (0=none)
-//	6  6B   AmsNetId
-//	12 u8   username length incl NUL (0=none)
-//	13 u8   password length
-//	14 u16  hostnameLength (set ONLY if hostname>32, length incl NUL)
-//	16  16B reserved
-//	32  32B hostname (first 32 bytes, NUL-terminated within field)
-//
-// Variable rest (when hostnameLength>32 OR credentials present):
-//  1. hostname remainder + NUL
-//  2. username + NUL
-//  3. password + NUL
-//
-// Each credential length ≤0xFF incl NUL. Encoding truncates hostname to
-// HOSTNAME_MAX-1 chars. Decoding reads fixed part then strnlen's the
-// 32-byte hostname field.
+// TlsConnectInfo wire format (SECURE_ADS_SPEC.md §3).
+// 64-byte fixed LE part + optional variable rest.
 const (
-	// HostnameSize is the fixed-part hostname field size (SECURE_ADS_SPEC.md §3).
+	// HostnameSize is the fixed-part hostname field size.
 	HostnameSize = 32
-	// HostnameMax is the maximum hostname length (SECURE_ADS_SPEC.md §3).
+	// HostnameMax is the maximum hostname length.
 	HostnameMax = 1024
-	// TlsConnectInfoVersion is the wire format version (SECURE_ADS_SPEC.md §3).
+	// TlsConnectInfoVersion is the wire format version.
 	TlsConnectInfoVersion = 1
 )
 
-// TlsConnectInfo flags (u16 bitmask, SECURE_ADS_SPEC.md §3).
+// TlsConnectInfo flags (u16 bitmask).
 const (
 	FlagResponse    uint16 = 0x0001 // response flag (required in responses)
 	FlagAmsAllowed  uint16 = 0x0002 // AMS allowed (required in responses)
@@ -52,7 +30,7 @@ const (
 	FlagForcePwdChk uint16 = 0x0100 // force password check
 )
 
-// TlsConnectInfo error codes (byte at offset 5, SECURE_ADS_SPEC.md §3).
+// TlsConnectInfo error codes (offset 5 byte).
 const (
 	TlsErrNone           uint8 = 0 // no error
 	TlsErrUnsupportedVer uint8 = 1 // unsupported version
@@ -61,25 +39,23 @@ const (
 	TlsErrBadUserOrPwd   uint8 = 4 // unknown user or wrong password
 )
 
-// TlsConnectInfo is the secure-ADS connection request/response structure
-// (SECURE_ADS_SPEC.md §3). Encoded as 64-byte fixed LE part + variable rest.
+// TlsConnectInfo is a secure-ADS connection message.
 type TlsConnectInfo struct {
 	// Flags is the u16 flags bitmask (see Flag* constants).
 	Flags uint16
-	// Error is the error code (0=none, see TlsErr* constants).
+	// Error is the error code (0=none; see TlsErr*).
 	Error uint8
 	// NetId is the 6-byte AMS NetId.
 	NetId [6]byte
-	// Username is the optional username (≤255 bytes incl NUL).
+	// Username is optional (≤255 bytes incl NUL).
 	Username string
-	// Password is the optional password (≤255 bytes incl NUL).
+	// Password is optional (≤255 bytes incl NUL).
 	Password string
-	// Hostname is the hostname (≤1023 chars, truncated to HOSTNAME_MAX-1).
+	// Hostname is truncated to HostnameMax-1 chars.
 	Hostname string
 }
 
-// Encode serializes TlsConnectInfo to the wire format (64B fixed + variable).
-// Returns the encoded bytes.
+// Encode serializes TlsConnectInfo to its wire format.
 func (t TlsConnectInfo) Encode() []byte {
 	hostname := []byte(t.Hostname)
 	if len(hostname) > HostnameMax-1 {
@@ -115,7 +91,7 @@ func (t TlsConnectInfo) Encode() []byte {
 		fixed[13] = 0
 	}
 
-	// Hostname length (set ONLY if >32, length incl NUL).
+	// Hostname length: set only if >32, incl NUL.
 	hostnameLen := len(hostname) + 1
 	if hostnameLen > HostnameSize {
 		binary.LittleEndian.PutUint16(fixed[14:16], uint16(hostnameLen))
@@ -123,27 +99,25 @@ func (t TlsConnectInfo) Encode() []byte {
 		binary.LittleEndian.PutUint16(fixed[14:16], 0)
 	}
 
-	// Reserved (16 bytes at offset 16).
-	// (already zero)
+	// Reserved bytes stay zero.
 
-	// Hostname (32 bytes at offset 32, NUL-terminated within field).
+	// Hostname: 32-byte field at offset 32.
 	copy(fixed[32:64], hostname)
 
-	// Variable rest: hostname remainder (if >32) + username + password.
+	// Variable rest: hostname tail + credentials.
 	var rest []byte
 	if hostnameLen > HostnameSize {
-		// Hostname remainder (bytes 32..hostnameLen-1) + NUL.
 		remainder := hostname[HostnameSize:]
 		rest = append(rest, remainder...)
-		rest = append(rest, 0) // NUL
+		rest = append(rest, 0)
 	}
 	if len(username) > 0 {
 		rest = append(rest, username...)
-		rest = append(rest, 0) // NUL
+		rest = append(rest, 0)
 	}
 	if len(password) > 0 {
 		rest = append(rest, password...)
-		rest = append(rest, 0) // NUL
+		rest = append(rest, 0)
 	}
 
 	// Total length (fixed + variable).
@@ -153,8 +127,8 @@ func (t TlsConnectInfo) Encode() []byte {
 	return append(fixed, rest...)
 }
 
-// DecodeTlsConnectInfo parses a TlsConnectInfo from wire format bytes.
-// Returns the parsed structure. The caller must ensure at least 64 bytes.
+// DecodeTlsConnectInfo parses a TlsConnectInfo.
+// The caller must pass at least 64 bytes.
 func DecodeTlsConnectInfo(b []byte) (TlsConnectInfo, error) {
 	if len(b) < 64 {
 		return TlsConnectInfo{}, errors.New("ads: TlsConnectInfo: buffer too short")
@@ -162,7 +136,6 @@ func DecodeTlsConnectInfo(b []byte) (TlsConnectInfo, error) {
 
 	var t TlsConnectInfo
 	t.Flags = binary.LittleEndian.Uint16(b[2:4])
-	// Version check (offset 4).
 	if b[4] != TlsConnectInfoVersion {
 		return TlsConnectInfo{}, fmt.Errorf("ads: TlsConnectInfo: unsupported version %d", b[4])
 	}
@@ -171,15 +144,13 @@ func DecodeTlsConnectInfo(b []byte) (TlsConnectInfo, error) {
 
 	// Username length (incl NUL, 0=none).
 	userLen := int(b[12])
-	// Password length.
 	pwdLen := int(b[13])
-	// Hostname length (set ONLY if >32, length incl NUL).
+	// Hostname length: set only if >32, incl NUL.
 	hostnameLen := int(binary.LittleEndian.Uint16(b[14:16]))
 
-	// Parse fixed-part hostname (32 bytes, NUL-terminated within field).
+	// Fixed-part hostname: 32 bytes at offset 32.
 	hostnameField := b[32:64]
 	hostname := string(hostnameField)
-	// Trim at first NUL if present.
 	for i, c := range hostnameField {
 		if c == 0 {
 			hostname = string(hostnameField[:i])
@@ -187,12 +158,11 @@ func DecodeTlsConnectInfo(b []byte) (TlsConnectInfo, error) {
 		}
 	}
 
-	// Variable rest starts at offset 64.
 	rest := b[64:]
 	restPos := 0
 
-	// Hostname remainder (if hostnameLen > 32).
-	// hostnameLen includes the NUL terminator, so the remainder is (hostnameLen - HostnameSize - 1) bytes.
+	// Hostname remainder if hostnameLen > 32;
+	// hostnameLen includes the NUL, hence -1.
 	if hostnameLen > HostnameSize {
 		remainderLen := hostnameLen - HostnameSize - 1
 		if restPos+remainderLen+1 > len(rest) {
@@ -200,13 +170,11 @@ func DecodeTlsConnectInfo(b []byte) (TlsConnectInfo, error) {
 		}
 		hostname += string(rest[restPos : restPos+remainderLen])
 		restPos += remainderLen
-		// Skip NUL.
 		if restPos < len(rest) && rest[restPos] == 0 {
 			restPos++
 		}
 	}
 
-	// Username.
 	if userLen > 0 {
 		if restPos+userLen > len(rest) {
 			return TlsConnectInfo{}, errors.New("ads: TlsConnectInfo: truncated username")
@@ -215,7 +183,6 @@ func DecodeTlsConnectInfo(b []byte) (TlsConnectInfo, error) {
 		restPos += userLen
 	}
 
-	// Password.
 	if pwdLen > 0 {
 		if restPos+pwdLen > len(rest) {
 			return TlsConnectInfo{}, errors.New("ads: TlsConnectInfo: truncated password")
@@ -228,11 +195,9 @@ func DecodeTlsConnectInfo(b []byte) (TlsConnectInfo, error) {
 	return t, nil
 }
 
-// ParseHex parses a hex string (case-agnostic, ignores ':' and ' ').
-// Used for fingerprint comparison (SECURE_ADS_SPEC.md §3).
-// Returns the parsed bytes.
+// ParseHex parses a hex string, case-agnostic.
+// Ignores ':' and ' '; used for fingerprints.
 func ParseHex(s string) ([]byte, error) {
-	// Filter out ':' and ' '.
 	var filtered []byte
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -258,7 +223,7 @@ func ParseHex(s string) ([]byte, error) {
 	return result, nil
 }
 
-// hexDigit returns the numeric value of a hex digit, or -1 if invalid.
+// hexDigit returns a hex digit's value, or -1.
 func hexDigit(c byte) int {
 	switch {
 	case c >= '0' && c <= '9':
@@ -272,9 +237,8 @@ func hexDigit(c byte) int {
 	}
 }
 
-// FingerprintMatches compares a SHA-256 fingerprint (hex, case-agnostic,
-// ':'/' ' ignored) against a configured fingerprint. Returns true if they
-// match byte-exact. The configured fingerprint must be exactly 32 bytes.
+// FingerprintMatches compares SHA-256 fingerprints.
+// Hex, case-agnostic; must be exactly 32 bytes.
 func FingerprintMatches(certSHA256 []byte, configuredHex string) (bool, error) {
 	configured, err := ParseHex(configuredHex)
 	if err != nil {
@@ -286,7 +250,6 @@ func FingerprintMatches(certSHA256 []byte, configuredHex string) (bool, error) {
 	if len(certSHA256) != 32 {
 		return false, fmt.Errorf("ads: FingerprintMatches: cert SHA-256 must be 32 bytes, got %d", len(certSHA256))
 	}
-	// Byte-exact comparison.
 	for i := range configured {
 		if configured[i] != certSHA256[i] {
 			return false, nil

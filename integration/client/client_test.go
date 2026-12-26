@@ -1,12 +1,5 @@
-// End-to-end tests that drive the Go ADS client through the Go router to
-// the Go server — all in one test process, over real TCP:
-//
-//	client (Go) -> Go router (:ephemeral) -> Go server (port 851)
-//
-// Unlike the C++ client tests these always run (no external binary), and
-// they are the milestone-2 exit check of roadmap.md: READ/WRITE of a symbol
-// by name round-trips, error codes propagate, and the state/device-info
-// commands work end to end.
+// End-to-end tests: Go client → Go router → Go
+// server, all in one process over real TCP.
 package integration
 
 import (
@@ -25,19 +18,18 @@ import (
 )
 
 const (
-	// routerNetIDStr is the Go router's identity; the client learns it from
-	// the PortConnect response and addresses the server's port under it.
+	// routerNetIDStr is the router's AMS identity.
+	// The client learns it from PortConnect.
 	routerNetIDStr = "192.168.100.10.1.1"
 
-	// serverPort is the AMS port the Go server registers (outside the
-	// client pool, like a real PLC runtime).
+	// serverPort is the server's AMS port (non-pool).
 	serverPort = 851
 
 	serverName = "TESTSERVER"
 )
 
-// startRouter runs a Go router in-process on an ephemeral 127.0.0.1 port.
-// Start binds synchronously, so the address is ready when it returns.
+// startRouter runs a Go router in-process.
+// Binds synchronously on an ephemeral port.
 func startRouter(t *testing.T, netID ads.NetId) *router.Router {
 	t.Helper()
 
@@ -49,7 +41,7 @@ func startRouter(t *testing.T, netID ads.NetId) *router.Router {
 	return r
 }
 
-// parseNetID parses a dotted NetId, failing the test on error.
+// parseNetID parses a dotted NetId or fails.
 func parseNetID(t *testing.T, s string) ads.NetId {
 	t.Helper()
 	id, err := ads.ParseNetId(s)
@@ -59,15 +51,8 @@ func parseNetID(t *testing.T, s string) ads.NetId {
 	return id
 }
 
-// startGoServer creates a Go server with the fixed symbol layout the tests
-// assume, registers it with the router on serverPort, and starts serving.
-//
-// The layout mirrors server testServer (server/handler_test.go) — handle 1
-// MAIN.nCounter (DINT, writable, 42), handle 2 MAIN.byFlag (BOOL, writable,
-// true), handle 3 MAIN.roConst (WORD, read-only, 0x0102 LE), handle 4
-// MAIN.greeting (STRING(6), writable, "hello"), handle 5 MAIN.wname
-// (WSTRING(2), writable, "hi") — because handles are insertion-order and
-// the tests assume them. Keep the two in sync.
+// startGoServer serves the fixed test symbol layout
+// on serverPort; keep it in sync with server tests.
 func startGoServer(t *testing.T, r *router.Router) *server.Server {
 	t.Helper()
 
@@ -91,7 +76,7 @@ func startGoServer(t *testing.T, r *router.Router) *server.Server {
 	conn.SetDeadline(time.Now().Add(60 * time.Second))
 	t.Cleanup(func() { conn.Close() })
 
-	// Register must finish before Serve starts: both read the same conn.
+	// Register before Serve: both read the same conn.
 	if err := s.Register(conn); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
@@ -99,9 +84,8 @@ func startGoServer(t *testing.T, r *router.Router) *server.Server {
 	return s
 }
 
-// newTestClient dials the router through client.Dial, connects to the Go
-// server (the fixed netId:port every test addresses it at), and registers
-// cleanup.
+// newTestClient dials the router and connects.
+// To the fixed netId:port, with cleanup.
 func newTestClient(t *testing.T, r *router.Router) *client.Client {
 	t.Helper()
 
@@ -126,7 +110,7 @@ func TestClientRoundTrip(t *testing.T) {
 
 	c := newTestClient(t, r)
 
-	// The client's own address: router NetId + router-allocated pool port.
+	// Client address: router NetId + pool port.
 	addr := c.LocalAddr()
 	if addr.NetId != netID {
 		t.Errorf("client netId = %v, want router's %v", addr.NetId, netID)
@@ -147,9 +131,8 @@ func TestClientRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetState: %v", err)
 	}
-	// The server flips CONFIG → RUN once registered with the router
-	// (server.markRegistered, roadmap S1/S5), so a served server reports
-	// StateRun here.
+	// A registered server reports StateRun
+	// (registration flips CONFIG → RUN).
 	if st.AdsState != ads.StateRun || st.DevState != 0 {
 		t.Errorf("state = %+v, want {AdsState: %d, DevState: 0}", st, ads.StateRun)
 	}
@@ -179,7 +162,7 @@ func TestClientRoundTrip(t *testing.T) {
 		t.Errorf("byFlag = %v, want true", data)
 	}
 
-	// Typed read (info fetched on first use, value decoded by data type).
+	// Typed read: info fetched, value decoded.
 	v, err := c.Read("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read: %v", err)
@@ -188,7 +171,7 @@ func TestClientRoundTrip(t *testing.T) {
 		t.Errorf("Read = %#v, want int32(42)", v)
 	}
 
-	// Write by value (encode + write by handle), then read it back.
+	// Write by value, then read it back.
 	if err := c.Write("MAIN.nCounter", int32(7)); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -200,7 +183,7 @@ func TestClientRoundTrip(t *testing.T) {
 		t.Errorf("Read after write = %#v, want int32(7)", v)
 	}
 
-	// Write by name resolves name -> handle under the hood.
+	// Write by name resolves the handle first.
 	if err := c.WriteByName("MAIN.byFlag", []byte{0}); err != nil {
 		t.Fatalf("WriteByName: %v", err)
 	}
@@ -228,7 +211,7 @@ func TestClientRoundTrip(t *testing.T) {
 		t.Errorf("roConst info = {type: %#x, size: %d}, want {DTWord, 2}", entry.DataType, entry.Size)
 	}
 
-	// Release the handle; the server frees it and the cache forgets it.
+	// Release the handle; server and cache forget it.
 	if err := c.ReleaseHandle(handle); err != nil {
 		t.Fatalf("ReleaseHandle: %v", err)
 	}
@@ -244,15 +227,14 @@ func TestClientRoundTrip(t *testing.T) {
 	if st.AdsState != ads.StateRun {
 		t.Errorf("state after SetState = %+v, want AdsState %d", st, ads.StateRun)
 	}
-	// Leave the server in its initial state for any later checks.
+	// Leave the server in its initial state.
 	if err := c.SetState(client.State{AdsState: ads.StateConfig}); err != nil {
 		t.Fatalf("restore state: %v", err)
 	}
 }
 
-// TestClientReadWrite exercises CmdReadWrite (0x09) end to end: the atomic
-// write-then-read by handle, the raw name→handle group, and the server's
-// refusal of read-only symbols.
+// TestClientReadWrite exercises CmdReadWrite.
+// Atomic IO, raw 0xF003, read-only refusal.
 func TestClientReadWrite(t *testing.T) {
 	netID, err := ads.ParseNetId(routerNetIDStr)
 	if err != nil {
@@ -268,8 +250,7 @@ func TestClientReadWrite(t *testing.T) {
 		t.Fatalf("GetHandle: %v", err)
 	}
 
-	// Atomic write-then-read by handle: the response carries the value as
-	// it is after the write, and the server's table confirms it.
+	// Atomic write-then-read returns the new value.
 	back, err := c.ReadWriteByHandle(handle, 4, []byte{7, 0, 0, 0})
 	if err != nil {
 		t.Fatalf("ReadWriteByHandle: %v", err)
@@ -294,7 +275,7 @@ func TestClientReadWrite(t *testing.T) {
 		t.Errorf("Read = %#v, want int32(7)", v)
 	}
 
-	// Raw form on the name→handle group (0xF003): name as write data.
+	// Raw 0xF003 form: the name is the write data.
 	hb, err := c.ReadWrite(ads.IGrpSymHndByName, 0, 4, []byte("MAIN.byFlag"))
 	if err != nil {
 		t.Fatalf("ReadWrite 0xF003: %v", err)
@@ -303,7 +284,7 @@ func TestClientReadWrite(t *testing.T) {
 		t.Errorf("handle read back = %v, want 2", hb)
 	}
 
-	// Read-only symbols are refused with ErrAccessDenied.
+	// Read-only symbols are refused (ErrAccessDenied).
 	if _, err := c.ReadWriteByHandle(3, 2, []byte{1, 2}); !errors.Is(err, ads.ErrAccessDenied) {
 		t.Errorf("read/write read-only = %v, want ErrAccessDenied", err)
 	}
@@ -314,10 +295,8 @@ func TestClientReadWrite(t *testing.T) {
 	}
 }
 
-// TestClientStringSymbols drives STRING/WSTRING symbols end-to-end: the
-// typed Read decodes the NUL-terminated PLC buffers to Go strings, the
-// typed Write encodes back into the symbol's fixed buffer (exact size —
-// the server enforces it), and the upload blob reports the PLC type names.
+// TestClientStringSymbols covers STRING/WSTRING.
+// Typed decode/encode and upload type names.
 func TestClientStringSymbols(t *testing.T) {
 	netID, err := ads.ParseNetId(routerNetIDStr)
 	if err != nil {
@@ -328,7 +307,7 @@ func TestClientStringSymbols(t *testing.T) {
 
 	c := newTestClient(t, r)
 
-	// Reads decode to Go strings (text up to the first NUL).
+	// Reads decode to Go strings (up to first NUL).
 	v, err := c.Read("MAIN.greeting")
 	if err != nil {
 		t.Fatalf("Read STRING: %v", err)
@@ -344,8 +323,8 @@ func TestClientStringSymbols(t *testing.T) {
 		t.Errorf("Read WSTRING = %#v, want \"hi\"", v)
 	}
 
-	// Typed writes encode into the fixed buffer; the server table holds
-	// the exact wire bytes and a re-read sees the new text.
+	// Typed writes encode into the fixed buffer;
+	// the table holds the exact wire bytes.
 	if err := c.Write("MAIN.greeting", "bye"); err != nil {
 		t.Fatalf("Write STRING: %v", err)
 	}
@@ -382,12 +361,12 @@ func TestClientStringSymbols(t *testing.T) {
 		t.Errorf("re-read WSTRING = %#v, want \"ho\"", v)
 	}
 
-	// Text longer than the declared buffer is rejected before the wire.
+	// Over-long text is rejected before the wire.
 	if err := c.Write("MAIN.greeting", "toolong!"); err == nil {
 		t.Error("Write of an over-long STRING should fail")
 	}
 
-	// The upload blob carries the PLC type names and buffer sizes.
+	// The upload blob carries PLC type names.
 	entries, err := c.ListSymbols()
 	if err != nil {
 		t.Fatalf("ListSymbols: %v", err)
@@ -406,13 +385,8 @@ func TestClientStringSymbols(t *testing.T) {
 	}
 }
 
-// TestClientBigTypeSymbols drives BIGTYPE (struct/array/user-defined)
-// symbols end-to-end: the typed Read returns the raw memory image as a
-// []byte, the typed Write passes []byte through with the client-side
-// exact-size check, read-only symbols reject writes, and the upload blob
-// reports the BIGTYPE type name and buffer sizes. It uses its own server
-// fixture — the shared startGoServer layout (five symbols) is pinned by
-// the ListSymbols count assertions in the other tests.
+// TestClientBigTypeSymbols covers BIGTYPE IO.
+// With its own server fixture (2 symbols).
 func TestClientBigTypeSymbols(t *testing.T) {
 	netID, err := ads.ParseNetId(routerNetIDStr)
 	if err != nil {
@@ -463,8 +437,8 @@ func TestClientBigTypeSymbols(t *testing.T) {
 		t.Errorf("ReadByName BIGTYPE = %x, want 01020304", data)
 	}
 
-	// The typed Write passes the image through; the server table holds
-	// the exact wire bytes and a re-read sees them.
+	// Typed Write passes the image through;
+	// the table holds the exact wire bytes.
 	if err := c.Write("MAIN.pt", []byte{5, 6, 7, 8}); err != nil {
 		t.Fatalf("Write BIGTYPE: %v", err)
 	}
@@ -483,8 +457,7 @@ func TestClientBigTypeSymbols(t *testing.T) {
 		t.Errorf("re-read BIGTYPE = %#v, want [5 6 7 8]", v)
 	}
 
-	// An image whose length differs from the declared symbol size fails
-	// before the wire (the client-side exact-size check).
+	// A wrong-length image fails before the wire.
 	if err := c.Write("MAIN.pt", []byte{1, 2}); err == nil {
 		t.Error("Write of a short BIGTYPE image should fail")
 	}
@@ -494,7 +467,7 @@ func TestClientBigTypeSymbols(t *testing.T) {
 		t.Errorf("Write read-only BIGTYPE: err = %v, want ErrAccessDenied", err)
 	}
 
-	// The upload blob reports the BIGTYPE type names and buffer sizes.
+	// The upload blob reports BIGTYPE type names.
 	entries, err := c.ListSymbols()
 	if err != nil {
 		t.Fatalf("ListSymbols: %v", err)
@@ -513,12 +486,8 @@ func TestClientBigTypeSymbols(t *testing.T) {
 	}
 }
 
-// TestClientRawWriteByName drives the server-side 0xF004 write path
-// end-to-end: the write data carries the NUL-terminated symbol name
-// followed by the value bytes (a server-defined convention — no
-// reference client defines this flow). The typed client never sends it
-// (WriteByName resolves the handle first), so the test uses WriteRaw
-// directly.
+// TestClientRawWriteByName: 0xF004 raw write.
+// Data is NUL-terminated name + value bytes.
 func TestClientRawWriteByName(t *testing.T) {
 	netID, err := ads.ParseNetId(routerNetIDStr)
 	if err != nil {
@@ -529,8 +498,7 @@ func TestClientRawWriteByName(t *testing.T) {
 
 	c := newTestClient(t, r)
 
-	// A successful write lands in the table: the typed read sees the
-	// new value.
+	// A successful write lands in the table.
 	payload := append([]byte("MAIN.nCounter\x00"), 7, 0, 0, 0)
 	if err := c.WriteRaw(ads.IGrpSymValByName, 0, payload); err != nil {
 		t.Fatalf("WriteRaw 0xF004: %v", err)
@@ -572,7 +540,7 @@ func TestClientErrorPropagation(t *testing.T) {
 
 	c := newTestClient(t, r)
 
-	// Unknown symbol -> server error in the payload Result.
+	// Unknown symbol: server error in the payload.
 	if _, err := c.GetHandle("MAIN.nope"); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("GetHandle unknown: err = %v, want ErrSymbolNotFound", err)
 	}
@@ -585,8 +553,8 @@ func TestClientErrorPropagation(t *testing.T) {
 		t.Errorf("WriteByName read-only: err = %v, want ErrAccessDenied", err)
 	}
 
-	// Unregistered target port -> router error in the header ErrorCode.
-	// Re-Connecting to the dead port retargets the client for this check.
+	// Unregistered port: router error ErrorCode.
+	// Connect to the dead port retargets the client.
 	if err := c.Connect(routerNetIDStr, 9999); err != nil {
 		t.Fatalf("Connect to unregistered port: %v", err)
 	}
@@ -595,10 +563,8 @@ func TestClientErrorPropagation(t *testing.T) {
 	}
 }
 
-// TestClientPortFromPortConnect replaces the old ClosePort/OpenPort
-// reopen test: the port is now opened once, by the PortConnect handshake
-// during Dial. The handshake yields the router's NetId and a pool port,
-// and reads work against the bound target.
+// TestClientPortFromPortConnect covers PortConnect.
+// Dial binds NetId + pool port once.
 func TestClientPortFromPortConnect(t *testing.T) {
 	netID, err := ads.ParseNetId(routerNetIDStr)
 	if err != nil {
@@ -609,8 +575,7 @@ func TestClientPortFromPortConnect(t *testing.T) {
 
 	c := newTestClient(t, r)
 
-	// The PortConnect response carries the router's NetId and the
-	// router-allocated port (lowest free in the client pool).
+	// PortConnect yields router NetId + pool port.
 	addr := c.LocalAddr()
 	if addr.NetId != netID {
 		t.Errorf("LocalAddr netId = %v, want %v", addr.NetId, netID)
@@ -667,7 +632,7 @@ func TestClientNotificationsOnCha(t *testing.T) {
 		t.Fatal("no ONCHA sample after changed write")
 	}
 
-	// Rewriting the same value changes nothing: no push.
+	// Rewriting the same value pushes nothing.
 	if err := c.Write("MAIN.nCounter", int32(7)); err != nil {
 		t.Fatalf("Write same: %v", err)
 	}
@@ -690,9 +655,7 @@ func TestClientNotificationsOnCha(t *testing.T) {
 		t.Fatal("no ONCHA sample after second changed write")
 	}
 
-	// DEL: the channel closes (no samples are in flight — every push
-	// above was consumed, and the server pushes synchronously on the
-	// writer's goroutine).
+	// DEL closes the channel; no samples in flight.
 	if err := c.DelNotification(h); err != nil {
 		t.Fatalf("DelNotification: %v", err)
 	}
@@ -706,13 +669,8 @@ func TestClientNotificationsOnCha(t *testing.T) {
 	}
 }
 
-// TestClientStringNotifications drives STRING/WSTRING symbols through
-// device notifications: a push carries the symbol's whole NUL-terminated
-// buffer, and ads.DecodeValue turns it back into the Go string. Before this
-// test the notification path had only been exercised with DINT/BOOL
-// symbols; strings are the variable-size type class, so the sample-size
-// rules (CbSample = the symbol's wire size) get their end-to-end check
-// here.
+// TestClientStringNotifications: string pushes.
+// They carry whole NUL-terminated buffers.
 func TestClientStringNotifications(t *testing.T) {
 	netID, err := ads.ParseNetId(routerNetIDStr)
 	if err != nil {
@@ -723,7 +681,7 @@ func TestClientStringNotifications(t *testing.T) {
 
 	c := newTestClient(t, r)
 
-	// STRING(6): the wire buffer is 7 bytes (text + NUL + zero padding).
+	// STRING(6) buffer: 7 bytes (text + NUL + pad).
 	h, ch, err := c.Notifications("MAIN.greeting", ads.TransServerOnCha, 0)
 	if err != nil {
 		t.Fatalf("Notifications STRING: %v", err)
@@ -750,8 +708,8 @@ func TestClientStringNotifications(t *testing.T) {
 		t.Fatal("no ONCHA sample after STRING write")
 	}
 
-	// Rewriting the same text changes nothing: no push (the ONCHA compare
-	// covers the whole buffer, padding included).
+	// An unchanged write pushes nothing;
+	// ONCHA compares the whole buffer.
 	if err := c.Write("MAIN.greeting", "world"); err != nil {
 		t.Fatalf("Write same STRING: %v", err)
 	}
@@ -765,7 +723,7 @@ func TestClientStringNotifications(t *testing.T) {
 		t.Fatalf("DelNotification STRING: %v", err)
 	}
 
-	// WSTRING(2): the wire buffer is 6 bytes (UTF-16LE + NUL word + padding).
+	// WSTRING(2) buffer: 6 bytes (UTF-16LE + NUL).
 	wh, wch, err := c.Notifications("MAIN.wname", ads.TransServerOnCha, 0)
 	if err != nil {
 		t.Fatalf("Notifications WSTRING: %v", err)
@@ -811,9 +769,8 @@ func TestClientNotificationsCycle(t *testing.T) {
 		t.Fatalf("Notifications: %v", err)
 	}
 
-	// The ticker pushes the symbol's value every 20ms; two samples within
-	// two seconds is a generous floor (the channel drops the oldest when
-	// full, so a slow consumer still sees recent samples).
+	// The 20ms ticker should push at least twice.
+	// The channel drops the oldest when full.
 	count := 0
 	timeout := time.After(2 * time.Second)
 loop:
@@ -835,10 +792,8 @@ loop:
 		t.Fatalf("cycle mode delivered %d samples in 2s, want at least 2", count)
 	}
 
-	// DEL halts the ticker; buffered samples drain, then the channel
-	// closes. An in-flight tick push may race the DEL and is dropped by
-	// the client (the registry entry is already gone) — either way the
-	// drain ends at the close.
+	// DEL stops the ticker and closes the channel.
+	// In-flight ticks may race the DEL and drop.
 	if err := c.DelNotification(h); err != nil {
 		t.Fatalf("DelNotification: %v", err)
 	}
@@ -864,7 +819,7 @@ func TestClientNotificationsErrors(t *testing.T) {
 
 	c := newTestClient(t, r)
 
-	// Unknown symbol: resolution fails before any ADD goes out.
+	// Unknown symbol: resolution fails before ADD.
 	if _, _, err := c.Notifications("MAIN.nope", ads.TransServerCycle, time.Millisecond); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("Notifications unknown symbol: err = %v, want ErrSymbolNotFound", err)
 	}
@@ -907,9 +862,8 @@ func TestClientConcurrentRequests(t *testing.T) {
 
 	c := newTestClient(t, r)
 
-	// The client serializes requests internally (one outstanding per
-	// client); hammering it from many goroutines must still round-trip
-	// every request cleanly under -race.
+	// The client serializes requests internally;
+	// concurrent callers must still round-trip.
 	const goroutines = 8
 	const iterations = 10
 	errCh := make(chan error, goroutines*iterations)
@@ -929,8 +883,7 @@ func TestClientConcurrentRequests(t *testing.T) {
 			errCh <- nil
 		}()
 	}
-	// One message per worker goroutine: an error on the first bad
-	// request, or a single nil after its 10 clean iterations.
+	// One message per worker: first error or nil.
 	for i := 0; i < goroutines; i++ {
 		if err := <-errCh; err != nil {
 			t.Fatalf("concurrent request: %v", err)
@@ -938,7 +891,7 @@ func TestClientConcurrentRequests(t *testing.T) {
 	}
 }
 
-// --- write-control data buffer ----------------------------------------------
+// --- write-control data buffer ---
 
 func TestClientSetStateWithData(t *testing.T) {
 	netID, err := ads.ParseNetId(routerNetIDStr)
@@ -949,9 +902,8 @@ func TestClientSetStateWithData(t *testing.T) {
 	startGoServer(t, r)
 	c := newTestClient(t, r)
 
-	// The write-control data buffer (AdsSyncWriteControlReqEx) rides
-	// along after the 8-byte header; the server accepts it and stores
-	// only the state pair.
+	// SetState data rides after the 8-byte header;
+	// the server stores only the state pair.
 	ctrl := []byte{0xDE, 0xAD, 0xBE, 0xEF}
 	if err := c.SetState(client.State{AdsState: ads.StateInit}, ctrl...); err != nil {
 		t.Fatalf("SetState with data: %v", err)
@@ -965,7 +917,7 @@ func TestClientSetStateWithData(t *testing.T) {
 	}
 }
 
-// --- client-side symbol download ---------------------------------------------
+// --- client-side symbol download ---
 
 func TestClientDownloadSymbols(t *testing.T) {
 	netID, err := ads.ParseNetId(routerNetIDStr)
@@ -976,8 +928,8 @@ func TestClientDownloadSymbols(t *testing.T) {
 	startGoServer(t, r)
 	c := newTestClient(t, r)
 
-	// A new symbol: registered zero-initialized at its declared size,
-	// visible through SymbolInfo and ListSymbols, reads as its zero value.
+	// A new symbol registers zero-initialized;
+	// reading it back yields the zero value.
 	fresh := []ads.SymbolEntry{
 		{IGroup: ads.IGrpSymValByHnd, IOffset: 100, Size: 4, DataType: ads.DTDInt, Name: "MAIN.dlNew", Type: "DINT"},
 	}
@@ -1012,7 +964,7 @@ func TestClientDownloadSymbols(t *testing.T) {
 		t.Error("MAIN.dlNew missing from ListSymbols after download")
 	}
 
-	// A read-only download refuses writes (SymFlagReadOnly).
+	// A read-only download refuses writes.
 	ro := []ads.SymbolEntry{
 		{IGroup: ads.IGrpSymValByHnd, IOffset: 101, Size: 4, DataType: ads.DTDInt, Name: "MAIN.dlRO", Type: "DINT", Flags: ads.SymFlagReadOnly},
 	}
@@ -1023,8 +975,7 @@ func TestClientDownloadSymbols(t *testing.T) {
 		t.Errorf("write to read-only download = %v, want ErrAccessDenied", err)
 	}
 
-	// An existing symbol keeps its value when re-downloaded at the same
-	// size (in-place update; the handle and the stored value survive).
+	// Re-download at the same size keeps the value.
 	if err := c.Write("MAIN.nCounter", int32(99)); err != nil {
 		t.Fatalf("Write MAIN.nCounter: %v", err)
 	}
@@ -1042,8 +993,7 @@ func TestClientDownloadSymbols(t *testing.T) {
 		t.Errorf("value after re-download = %v, want int32(99)", v)
 	}
 
-	// A definition the server rejects (size disagrees with the type)
-	// fails the whole download with ErrDeviceInvalidParam.
+	// A bad definition fails the whole download.
 	bad := []ads.SymbolEntry{
 		{IGroup: ads.IGrpSymValByHnd, IOffset: 102, Size: 3, DataType: ads.DTDInt, Name: "MAIN.dlBad", Type: "DINT"},
 	}
@@ -1052,19 +1002,8 @@ func TestClientDownloadSymbols(t *testing.T) {
 	}
 }
 
-// TestClientHandlerHooks proves the server's handler override hooks
-// (server.Server's OnRead/OnWrite, set before Serve) end to end: a
-// non-nil hook fully takes over the command, so the hooks serve a custom
-// index group the server does not know and delegate handle-based symbol
-// access to the built-in table — the full client → router → server →
-// response loop.
-//
-// Name-based access (c.Read/c.Write by name) cannot work through a hooked
-// server: resolving a name is a CmdRead on 0xF003 whose payload carries
-// the symbol name after the request header, and the hooks do not see those
-// tail bytes (the limitation server.go documents). The test therefore
-// drives the handle-based groups, which the hooks serve through the
-// Table() escape hatch.
+// TestClientHandlerHooks: OnRead/OnWrite hooks
+// take over commands; table serves handles.
 func TestClientHandlerHooks(t *testing.T) {
 	netID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, netID)
@@ -1074,8 +1013,8 @@ func TestClientHandlerHooks(t *testing.T) {
 		t.Fatalf("Add nCounter: %v", err)
 	}
 
-	// The hooks run on the serving goroutine; the captured state is
-	// guarded so the test can inspect it after a round-trip returned.
+	// Hooks run on the serving goroutine;
+	// captured state is mutex-guarded.
 	var (
 		hookMu   sync.Mutex
 		gotWrite []byte
@@ -1085,7 +1024,7 @@ func TestClientHandlerHooks(t *testing.T) {
 		case indexGroup == 0xFFFF: // a group the server does not know
 			return []byte{0xCA, 0xFE}, nil
 		case indexGroup == uint(ads.IGrpSymValByHnd):
-			// The escape hatch: serve the built-in group from the table.
+			// Escape hatch: serve the built-in group.
 			sym, err := s.Table().GetByHandle(uint32(indexOffset))
 			if err != nil {
 				return nil, err
@@ -1131,7 +1070,7 @@ func TestClientHandlerHooks(t *testing.T) {
 		t.Fatalf("client connect: %v", err)
 	}
 
-	// Custom group: served by the hooks, not the symbol table.
+	// Custom group: served by the hooks.
 	data, err := c.ReadRaw(0xFFFF, 0, 2)
 	if err != nil {
 		t.Fatalf("ReadRaw custom group: %v", err)
@@ -1149,9 +1088,8 @@ func TestClientHandlerHooks(t *testing.T) {
 		t.Errorf("hook write data = %v, want 010203", sent)
 	}
 
-	// Built-in handle-based group: the hook serves it from the table
-	// through the escape hatch. The handle comes from the server's own
-	// table — a hooked server cannot resolve names (see the test doc).
+	// Built-in handle group: served from the table.
+	// A hooked server cannot resolve names.
 	sym, err := s.Table().Get("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("table get nCounter: %v", err)

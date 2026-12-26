@@ -11,66 +11,15 @@ import (
 	zalloc "github.com/PeterZerlauth/TwinCAT/server/internal_zalloc"
 )
 
-// Device notifications (roadmap S3 phase 2): a client registers interest in
-// one symbol with CmdAddDevNote (0x06), the server pushes the symbol's
-// value with CmdDevNote (0x08) — periodically in SERVERCYCLE mode or on
-// every change in SERVERONCHA mode — and the client cancels with
-// CmdDelDevNote (0x07).
-//
-// Wire contract, grounded in the vendored C++ reference:
-//
-//   - ADD request: 40-byte AdsAddDeviceNotificationRequest (AmsHeader.h
-//     :92-116 — six u32s plus 16 reserved bytes). Only the handle-based
-//     index group 0xF005 is served: name-based notification resolves to
-//     (0xF005, symbolHandle) client-side (AdsDevice.cpp), so other groups
-//     answer ErrInvalidGroup — a deliberate deviation from TwinCAT's
-//     SRVNOTSUPP, recorded in the roadmap.
-//   - ADD response: exactly 8 bytes {Result, hNotify}. The client declares
-//     a 4-byte buffer and ReceiveFrame bounds the payload to
-//     sizeof(AoEResponseHeader) + bufferLength = 8 (AmsConnection.cpp
-//     :317-332); the handle is read from the buffer only when Result is 0
-//     (AmsRouter.cpp:262-264). Failures answer the 4-byte {Result} shape.
-//   - DEL request: 4 bytes {hNotify}; response: 4 bytes {Result}. Unknown
-//     handle: ErrNotifyHandleInvalid (0x0714).
-//   - Push: cmdId 0x08, payload a stamp stream encoded by
-//     ads.EncodeDevNotePush — the client prepends the AoE header length in
-//     front of the payload and its dispatcher requires the first payload
-//     u32 to equal len(payload)-4 (NotificationDispatcher.cpp:56-105,
-//     AmsConnection.cpp:354-392). The dispatcher looks the ring up by
-//     {TargetPort, SourceNetId+SourcePort} (AmsConnection.cpp:356-357), so
-//     the push is addressed to the ADD request's source addr and stamped
-//     with the server identity; the router restores the client's claimed
-//     port on the way back (router deliverPush).
-//   - StateFlags on a push: the client classifies 0x08 by cmdId before any
-//     state-flag handling (AmsConnection.cpp:426-429), so the value is
-//     free; StateFlagRequest matches the server-initiated direction.
-//   - A sample's size must not exceed the cbLength the client declared
-//     (NotificationDispatcher.cpp:156-164 aborts the stream otherwise), so
-//     ADD is rejected with ErrInvalidWatchSize (0x0717) when cbLength is
-//     smaller than the symbol, and the full symbol value is always pushed.
-//
-// Trans modes: SERVERCYCLE (3) and SERVERONCHA (4) only; anything else is
-// ErrTransModeNotSupported (0x0713). MaxDelay is a client-side hint and
-// ignored; in ONCHA mode the request's union field is a change filter
-// (AdsNotificationAttrib, AdsDef.h:386) — any change triggers, the filter
-// is ignored. Cycle-mode CycleTime is floored at minCycleTime (1ms): below
-// the floor the ADD is rejected with ErrDeviceInvalidParam.
-//
-// Concurrency: one lazy ticker goroutine per cycle-mode notification (the
-// roadmap's sole server-goroutine exception, scoped to the cycle ticker);
-// ONCHA pushes run on the writer's goroutine. All frames on the router conn
-// — Serve's responses and every push — serialize through connW. Lock order:
-// notifyMu → table.mu; connW.mu is taken only after both are released.
+// Device notifications: ADD (0x06) registers a watch,
+// DEL (0x07) cancels; pushes ride cmdId 0x08.
 
-// minCycleTime is the smallest accepted cycle period in 100ns units (1ms).
-// Cycle-mode ADDs below the floor are rejected with ErrDeviceInvalidParam:
-// a sub-millisecond ticker (cycleTime=1 is 100ns) can exhaust CPU and flood
-// the wire, and no AdsLib client asks for anything that fast.
+// minCycleTime is the smallest accepted cycle period
+// in 100ns units (1ms); below it ADD is rejected.
 const minCycleTime = 10000
 
-// notification is one registered device notification. Fields are immutable
-// after registration except lastValue (ONCHA bookkeeping, notifyMu) and the
-// ticker/done pair (set once at ADD, closed at DEL or Serve exit).
+// notification is one registered device notification.
+// Immutable after registration except lastValue.
 type notification struct {
 	handle       uint32   // hNotify: non-zero, unique among live notifications
 	symbolName   string   // watched symbol (for ONCHA change matching)
@@ -83,9 +32,8 @@ type notification struct {
 	done         chan struct{}
 }
 
-// stop halts the cycle ticker. Safe to call twice; the caller must hold
-// notifyMu so a notification is stopped exactly once (DEL removes it from
-// the registry first, Serve teardown clears the whole registry).
+// stop halts the cycle ticker; safe to call twice.
+// The caller must hold notifyMu.
 func (n *notification) stop() {
 	if n.ticker != nil {
 		n.ticker.Stop()
@@ -94,19 +42,15 @@ func (n *notification) stop() {
 	}
 }
 
-// connWriter serializes frame writes on the server's single router
-// connection: Serve's response loop and the notification tickers all write
-// through it, so frames never interleave. The mutex is held across the
-// write — that is the point of the serializer — but no server state mutex
-// is ever held across it (roadmap concurrency model; the router's amsConn
-// does the same, listener.go writeFrame).
+// connWriter serializes frame writes on the conn.
+// No server state mutex is held across the write.
 type connWriter struct {
 	conn net.Conn
 	mu   sync.Mutex
 }
 
-// write serializes one frame and writes it to the conn. EncodeFrame does
-// not rewrite the header Length, so callers must keep it in sync.
+// write serializes one frame to the conn.
+// EncodeFrame does not rewrite the header Length.
 func (w *connWriter) write(hdr ads.Header, payload []byte) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -114,9 +58,8 @@ func (w *connWriter) write(hdr ads.Header, payload []byte) error {
 	return err
 }
 
-// filetimeEpoch is the FILETIME offset: 100ns ticks between 1601-01-01 and
-// 1970-01-01. Push timestamps are FILETIMEs (AdsNotificationHeader
-// .nTimeStamp, AdsDef.h:412).
+// filetimeEpoch is the 100ns-tick offset between
+// 1601-01-01 and 1970-01-01 (FILETIME epoch).
 const filetimeEpoch = 116444736000000000
 
 // filetimeNow returns the current time as a FILETIME.
@@ -124,12 +67,8 @@ func filetimeNow() uint64 {
 	return uint64(time.Now().UnixNano()/100) + filetimeEpoch
 }
 
-// handleAddDevNote serves CmdAddDevNote: validate the request, register the
-// notification, start the cycle ticker when asked, answer the 8-byte
-// {Result, hNotify} shape. src is the ADD request's source address — the
-// router-internal port of the client conn (dispatchLocalForwarded
-// overwrites the client's claimed port with it) — and becomes the push
-// target; the router restores the claimed port when it delivers the push.
+// handleAddDevNote serves CmdAddDevNote.
+// The 8-byte response carries {Result, hNotify}.
 func (s *Server) handleAddDevNote(a *zalloc.Arena, src ads.Addr, payload []byte) []byte {
 	req, err := parseAddDevNote(payload)
 	if err != nil {
@@ -145,9 +84,8 @@ func (s *Server) handleAddDevNote(a *zalloc.Arena, src ads.Addr, payload []byte)
 	if err != nil {
 		return resultPayload(a, errorCode(err))
 	}
-	// The client's dispatcher aborts the push stream when a sample exceeds
-	// the declared cbLength (NotificationDispatcher.cpp:156-164), so a
-	// watch smaller than the symbol can never be served faithfully.
+	// A watch smaller than the symbol is rejected:
+	// the client aborts the push stream otherwise.
 	if req.CbSample < uint32(len(sym.Value)) {
 		return resultPayload(a, uint32(ads.ErrInvalidWatchSize.Code))
 	}
@@ -156,10 +94,8 @@ func (s *Server) handleAddDevNote(a *zalloc.Arena, src ads.Addr, payload []byte)
 	}
 
 	s.notifyMu.Lock()
-	// Pushes need the router conn Serve registered. The in-process router
-	// path (handler != nil) has no conn, so ADD fails there — documented
-	// in the roadmap; TwinCAT's equivalent is a server-side connection
-	// check with its own error code.
+	// Pushes need the router conn; the in-process
+	// path has none, so ADD fails there.
 	if s.connW == nil {
 		s.notifyMu.Unlock()
 		return resultPayload(a, uint32(ads.ErrNotifyClientUnknown.Code))
@@ -180,12 +116,8 @@ func (s *Server) handleAddDevNote(a *zalloc.Arena, src ads.Addr, payload []byte)
 	}
 	s.notifies[h] = n
 	if n.transMode == ads.TransServerCycle {
-		// Start the ticker under notifyMu: DEL and Serve teardown stop
-		// tickers under the same mutex, so starting it here guarantees a
-		// registry-visible notification already owns its ticker — a
-		// concurrent DEL can never stop a ticker that does not exist
-		// yet. Spawning the goroutine under the mutex is fine; it only
-		// blocks on notifyMu in its first push.
+		// Start under notifyMu so the ticker exists
+		// before DEL or teardown can see the notification.
 		s.startCycleTicker(n)
 	}
 	s.notifyMu.Unlock()
@@ -195,11 +127,8 @@ func (s *Server) handleAddDevNote(a *zalloc.Arena, src ads.Addr, payload []byte)
 	return b
 }
 
-// handleDelDevNote serves CmdDelDevNote: remove the notification, halt its
-// ticker, answer the 4-byte {Result} shape. An unknown handle is
-// ErrNotifyHandleInvalid. Ownership is not checked: handles are unique
-// server-wide (one allocation counter), so a handle identifies its
-// notification unambiguously no matter which client asks.
+// handleDelDevNote serves CmdDelDevNote.
+// An unknown handle is ErrNotifyHandleInvalid.
 func (s *Server) handleDelDevNote(a *zalloc.Arena, payload []byte) []byte {
 	if len(payload) < 4 {
 		return resultPayload(a, uint32(ads.ErrDeviceInvalidParam.Code))
@@ -218,8 +147,8 @@ func (s *Server) handleDelDevNote(a *zalloc.Arena, payload []byte) []byte {
 	return resultPayload(a, 0)
 }
 
-// parseAddDevNote parses the 40-byte AdsAddDeviceNotificationRequest
-// (AmsHeader.h:92-116). Reserved bytes and MaxDelay are not inspected.
+// parseAddDevNote parses a 40-byte ADD request.
+// Reserved bytes and MaxDelay are not inspected.
 func parseAddDevNote(payload []byte) (ads.AddDevNoteRequest, error) {
 	if len(payload) < 40 {
 		return ads.AddDevNoteRequest{},
@@ -236,22 +165,16 @@ func parseAddDevNote(payload []byte) (ads.AddDevNoteRequest, error) {
 	}, nil
 }
 
-// startCycleTicker creates the notification's ticker and launches its
-// goroutine — the roadmap's sole server-goroutine exception. The caller
-// must hold notifyMu (handleAddDevNote does), so the ticker is owned by
-// the registry before any DEL or teardown can observe the notification.
-// The ticker is handed to the goroutine as an argument: the goroutine
-// never reads n.ticker again, so stop() niling it races nothing.
+// startCycleTicker starts the cycle ticker goroutine.
+// The caller must hold notifyMu.
 func (s *Server) startCycleTicker(n *notification) {
 	n.ticker = time.NewTicker(time.Duration(n.cycleTime) * 100 * time.Nanosecond)
 	n.done = make(chan struct{})
 	go s.runCycleNotifier(n, n.ticker)
 }
 
-// runCycleNotifier pushes the current symbol value on every tick until the
-// notification is stopped (done closed). The ticker is a parameter, not
-// read from n, for the race-free handoff above. A read failure skips the
-// tick: handles are stable in v1 (no removal), so this is defensive only.
+// runCycleNotifier pushes the value on every tick
+// until the notification is stopped.
 func (s *Server) runCycleNotifier(n *notification, ticker *time.Ticker) {
 	for {
 		select {
@@ -267,10 +190,8 @@ func (s *Server) runCycleNotifier(n *notification, ticker *time.Ticker) {
 	}
 }
 
-// notifyChanged triggers the ONCHA notifications watching name after a
-// write changed the symbol's value: every notification whose last pushed
-// value differs pushes the captured new value. Called on the writer's
-// goroutine (the request path), never from a ticker.
+// notifyChanged pushes the new value to ONCHA
+// notifications watching name whose value changed.
 func (s *Server) notifyChanged(name string, value []byte) {
 	type send struct {
 		target ads.Addr
@@ -289,16 +210,14 @@ func (s *Server) notifyChanged(name string, value []byte) {
 		sends = append(sends, send{target: n.target, handle: n.handle})
 	}
 	s.notifyMu.Unlock()
-	// Pushes run after every state mutex is released (lock order).
+	// Pushes run only after the state mutexes release.
 	for _, p := range sends {
 		s.pushSample(p.target, p.handle, value)
 	}
 }
 
-// pushSample builds and writes one single-sample push frame to target.
-// connW is read under notifyMu: Serve teardown nils it, and a push racing
-// the teardown either writes to the dying conn (error ignored — Serve is
-// about to return) or skips.
+// pushSample writes one single-sample push frame.
+// connW is read under notifyMu; a nil connW skips.
 func (s *Server) pushSample(target ads.Addr, handle uint32, value []byte) {
 	s.notifyMu.Lock()
 	w := s.connW
@@ -325,17 +244,14 @@ func (s *Server) pushSample(target ads.Addr, handle uint32, value []byte) {
 		InvokeId:    s.pushInvokeID.Add(1),
 	}
 	if err := w.write(hdr, payload); err != nil {
-		// The router conn is gone; Serve will notice and tear every
-		// notification down. Dropping this push is correct.
+		// The router conn is gone; Serve will
+		// tear notifications down. Drop the push.
 		_ = err
 	}
 }
 
-// stopNotifications tears down the whole notification registry: cycle
-// tickers halted, registry cleared, connW detached. Serve calls it when it
-// exits — the conn is gone, so pushes can no longer reach any client, and
-// a later ADD must fail with ErrNotifyClientUnknown instead of pushing into
-// a dead conn.
+// stopNotifications tears down the whole registry.
+// Serve calls it when it exits; a later ADD fails.
 func (s *Server) stopNotifications() {
 	s.notifyMu.Lock()
 	defer s.notifyMu.Unlock()

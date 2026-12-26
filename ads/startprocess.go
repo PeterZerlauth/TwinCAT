@@ -6,32 +6,24 @@ import (
 	"fmt"
 )
 
-// StartProcessHiddenShift is the bit adstool's startprocess packs the
-// --hidden option into for IOffset (main.cpp: opts = hidden << 16). The
-// server accepts it for wire compatibility; a console-less host has no
-// window to hide.
+// StartProcessHiddenShift is adstool's --hidden bit
+// for IOffset; accepted for wire compatibility.
 const StartProcessHiddenShift = 16
 
-// StartProcessRequest is the SYSTEMSERVICE_STARTPROCESS write data — the
-// AdsStartProcessHeader of adstool's RunStartProcess (main.cpp:751): three
-// little-endian lengths followed by the NUL-terminated application,
-// directory and command line. Empty strings still carry their terminator,
-// so the image is always at least 15 bytes.
+// StartProcessRequest is the STARTPROCESS write data.
+// Three LE lengths, then NUL-terminated strings.
 type StartProcessRequest struct {
-	// Application is the executable to start (adstool's <application>
-	// argument; the server resolves it like exec.Command does).
+	// Application is the executable to start.
 	Application string
-	// Directory is the process's working directory; empty means the
-	// server's own working directory.
+	// Directory is the working directory; empty means cwd.
 	Directory string
-	// Commandline is the argument string handed to the process, split
-	// Windows-style by the server (whitespace separates, double quotes
-	// group). Empty means no arguments.
+	// Commandline is the process argument string.
+	// Split Windows-style; empty means no arguments.
 	Commandline string
 }
 
-// Encode builds the wire image: the three lengths, then each string
-// NUL-terminated.
+// Encode builds the wire image: three LE lengths,
+// then each string NUL-terminated.
 func (r StartProcessRequest) Encode() []byte {
 	buf := make([]byte, 12,
 		12+len(r.Application)+len(r.Directory)+len(r.Commandline)+3)
@@ -47,12 +39,8 @@ func (r StartProcessRequest) Encode() []byte {
 	return buf
 }
 
-// ParseStartProcessRequest decodes the write data back, rejecting anything
-// that is not exactly the image Encode produces: the declared lengths must
-// sum to the payload, every string must end at its NUL terminator, and no
-// string may carry an embedded NUL (the reference client builds the image
-// from argv strings, which never do). The server maps the error to
-// ADSERR_DEVICE_INVALIDPARAM.
+// ParseStartProcessRequest decodes the write data,
+// rejecting anything Encode would not produce.
 func ParseStartProcessRequest(data []byte) (StartProcessRequest, error) {
 	if len(data) < 12 {
 		return StartProcessRequest{},
@@ -61,7 +49,6 @@ func ParseStartProcessRequest(data []byte) (StartProcessRequest, error) {
 	appLen := uint64(binary.LittleEndian.Uint32(data[0:4]))
 	dirLen := uint64(binary.LittleEndian.Uint32(data[4:8]))
 	cmdLen := uint64(binary.LittleEndian.Uint32(data[8:12]))
-	// 12 header bytes plus three strings, each with its terminator.
 	total := 12 + appLen + dirLen + cmdLen + 3
 	if uint64(len(data)) != total {
 		return StartProcessRequest{}, fmt.Errorf(

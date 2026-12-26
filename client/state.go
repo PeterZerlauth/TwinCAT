@@ -4,15 +4,14 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// State is a snapshot of a device's ADS state and device state (the two
-// u16 values every ADS device reports).
+// State is a device's ADS state and device state.
 type State struct {
 	AdsState uint16
 	DevState uint16
 }
 
-// GetState reads the target device's state (CmdReadState, empty payload;
-// the response is exactly 8 bytes {result, adsState, devState}).
+// GetState reads the target device's state
+// (CmdReadState).
 func (c *Client) GetState() (State, error) {
 	dst, err := c.target()
 	if err != nil {
@@ -32,11 +31,8 @@ func (c *Client) GetState() (State, error) {
 	return State{AdsState: sr.AdsState, DevState: sr.DevState}, nil
 }
 
-// SetState requests a new device state (CmdWriteControl). The payload is
-// the 8-byte write-control header {adsState, devState, dataLen} plus the
-// optional data buffer — some state transitions carry control data (the C++
-// AdsSyncWriteControlReq takes none, AdsSyncWriteControlReqEx a buffer);
-// any state value below 20 is accepted by a conforming server.
+// SetState requests a new device state
+// (CmdWriteControl), with optional control data.
 func (c *Client) SetState(st State, data ...byte) error {
 	dst, err := c.target()
 	if err != nil {

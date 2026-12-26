@@ -29,7 +29,7 @@ func TestArrayElemSize(t *testing.T) {
 			t.Errorf("ArrayElemSize(0x%X) = (%d, %v), want (%d, true)", c.dt, n, ok, c.size)
 		}
 	}
-	// Variable-size and unknown types have no fixed element size.
+	// Variable and unknown types have no fixed size.
 	for _, dt := range []uint32{DTVoid, DTString, DTWString, DTBigType, 0x77} {
 		if n, ok := ArrayElemSize(dt); ok {
 			t.Errorf("ArrayElemSize(0x%X) = (%d, true), want false", dt, n)
@@ -42,8 +42,7 @@ func TestEncodeArrayValueDInt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeArrayValue: %v", err)
 	}
-	// Contiguous little-endian DINTs: 1, -2 (0xFFFFFFFE), MaxInt32
-	// (0x7FFFFFFF).
+	// Contiguous little-endian DINTs: 1, -2, MaxInt32.
 	want := []byte{
 		1, 0, 0, 0,
 		0xFE, 0xFF, 0xFF, 0xFF,
@@ -94,8 +93,7 @@ func TestEncodeArrayValueAllElementTypes(t *testing.T) {
 			t.Errorf("DecodeArrayValue(0x%X) = %v, want %d elements", c.dt, dec, len(c.values))
 		}
 	}
-	// REAL/LREAL round-trip through the encoding (float comparison via
-	// re-encode keeps the test exact without a tolerance).
+	// REAL/LREAL round-trip via re-encode, no tolerance.
 	for _, c := range []struct {
 		dt     uint32
 		values []any
@@ -157,7 +155,7 @@ func TestEncodeArrayValueErrors(t *testing.T) {
 			t.Errorf("%s: EncodeArrayValue: want error", c.name)
 		}
 	}
-	// The element index shows up in the error for a bad value.
+	// The element index appears in the error.
 	_, err := EncodeArrayValue(DTDInt, []any{int32(1), "bad"})
 	if err == nil {
 		t.Fatal("want error")

@@ -8,10 +8,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// structFields is the field declaration of the test struct: DINT id, BOOL
-// flag, STRING(5) name, REAL value — a packed 15-byte image. It carries the
-// main test case's values {7, true, "hi", 1.5}; the other cases declare their
-// own fields inline.
+// structFields is the main test case's fields.
 var structFields = []ads.StructField{
 	ads.Field("id", ads.DTDInt, int32(7)),
 	ads.Field("flag", ads.DTBool, true),
@@ -19,8 +16,7 @@ var structFields = []ads.StructField{
 	ads.Field("value", ads.DTReal, float32(1.5)),
 }
 
-// structImage is the wire image of {7, true, "hi", 1.5}: DINT 7 (4) |
-// BOOL 1 (1) | "hi"+NUL+pad (6) | REAL 1.5 (4).
+// structImage is the wire image of the fields.
 var structImage = []byte{
 	7, 0, 0, 0,
 	1,
@@ -30,7 +26,7 @@ var structImage = []byte{
 
 func TestAddStructSymbol(t *testing.T) {
 	s := testServer(t)
-	// testServer seeds five symbols, so the struct lands on handle 6.
+	// The struct lands on handle 6.
 	if err := s.AddStructSymbol("MAIN.st", structFields...); err != nil {
 		t.Fatalf("AddStructSymbol: %v", err)
 	}
@@ -51,7 +47,7 @@ func TestAddStructSymbol(t *testing.T) {
 		t.Errorf("Value = %x, want %x", sym.Value, structImage)
 	}
 
-	// The wire sees an ordinary BIGTYPE symbol: read the whole image.
+	// The wire sees an ordinary BIGTYPE symbol.
 	_, resp := call(t, s, ads.CmdRead, readPayload(ads.IGrpSymValByHnd, 6, uint32(len(structImage))))
 	data := rpcRespData(t, resp)
 	if !bytes.Equal(data, structImage) {
@@ -103,7 +99,7 @@ func TestAddReadOnlyStructSymbol(t *testing.T) {
 	if sym.Flags&ads.SymFlagReadOnly == 0 {
 		t.Errorf("Flags = 0x%X, want the read-only flag", sym.Flags)
 	}
-	// Writes are rejected with ACCESS_DENIED, like any read-only symbol.
+	// Writes are rejected with ACCESS_DENIED.
 	_, resp := call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 6, 4, 9, 0, 0, 0))
 	if code := rpcResult(t, resp); code != ads.ErrAccessDenied.Code {
 		t.Errorf("write result = 0x%X, want ErrAccessDenied", code)

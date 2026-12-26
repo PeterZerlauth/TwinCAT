@@ -11,27 +11,21 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/router"
 )
 
-// regTestNetId is the router NetId the fake-router tests stamp as
-// SourceNetId on the registration response — the real router does the same
-// with the NetId from its own config (router/register.go writeResponse).
+// regTestNetId is the router's NetId in these tests.
 var regTestNetId = ads.NetId{10, 11, 12, 13}
 
-// fakeRouterRead reads one frame from the fake side of a pipe and reports
-// it on the channel; the test goroutine asserts on the result.
+// fakeFrame is one frame read from the fake router.
 type fakeFrame struct {
 	hdr     ads.Header
 	payload []byte
 	err     error
 }
 
-// TestRegister checks the CmdRegisterPort request wire format and the
-// success/rejection handling against a fake router (roadmap S5).
+// TestRegister checks the CmdRegisterPort wire format.
 func TestRegister(t *testing.T) {
 	tests := []struct {
 		name string
-		// respErrorCode/respResult model the router's dual-channel
-		// status: the real router stamps both (writeResponse); either
-		// channel alone must be honoured, the header code winning.
+		// respErrorCode/respResult model dual router status.
 		respErrorCode uint32
 		respResult    uint32
 		wantErr       bool
@@ -86,7 +80,7 @@ func TestRegister(t *testing.T) {
 
 			err := s.Register(srvConn)
 
-			// The request frame must match the grounded wire contract.
+			// The request must match the wire contract.
 			ff := <-got
 			if ff.err != nil {
 				t.Fatalf("fake router did not receive the request: %v", ff.err)
@@ -100,8 +94,7 @@ func TestRegister(t *testing.T) {
 			if ff.hdr.InvokeId == 0 {
 				t.Error("InvokeId = 0, want non-zero (header contract)")
 			}
-			// The request's NetId field is informational and left zero:
-			// the router binds local ports under its own NetId.
+			// The NetId field is informational, left zero.
 			wantPay := ads.RegisterPortRequest{Port: 851}.Encode()
 			if string(ff.payload) != string(wantPay) {
 				t.Errorf("payload = %x, want %x", ff.payload, wantPay)
@@ -115,9 +108,7 @@ func TestRegister(t *testing.T) {
 				if ae.Code != tt.wantCode {
 					t.Errorf("error code = 0x%X, want 0x%X", ae.Code, tt.wantCode)
 				}
-				// Failed registration changes nothing: the state stays
-				// CONFIG and no router identity is learned (the port
-				// comes from the constructor, not from Register).
+				// Failed register changes nothing: stays CONFIG.
 				if st := s.State(); st.AdsState != ads.StateConfig {
 					t.Errorf("state = %+v, want CONFIG after failed register", st)
 				}
@@ -139,8 +130,7 @@ func TestRegister(t *testing.T) {
 	}
 }
 
-// TestRegisterWriteError verifies Register reports a dead connection
-// instead of blocking or panicking.
+// TestRegisterWriteError verifies a dead conn.
 func TestRegisterWriteError(t *testing.T) {
 	s := NewServer("REGTEST", 851)
 	srvConn, fakeConn := net.Pipe()
@@ -155,8 +145,7 @@ func TestRegisterWriteError(t *testing.T) {
 	}
 }
 
-// TestRegisterNoResponse verifies Register reports a router that takes the
-// request and closes without answering.
+// TestRegisterNoResponse: router never answers.
 func TestRegisterNoResponse(t *testing.T) {
 	s := NewServer("REGTEST", 851)
 	srvConn, fakeConn := net.Pipe()
@@ -171,9 +160,7 @@ func TestRegisterNoResponse(t *testing.T) {
 	}
 }
 
-// TestRegisterNoPort verifies Register rejects a server constructed
-// without an AMS port instead of sending a port-0 request (which at the
-// router would mean "register a client", router R6).
+// TestRegisterNoPort rejects a server without a port.
 func TestRegisterNoPort(t *testing.T) {
 	s := NewServer("REGTEST", 0)
 	srvConn, fakeConn := net.Pipe()
@@ -184,9 +171,7 @@ func TestRegisterNoPort(t *testing.T) {
 	}
 }
 
-// TestServeLoop feeds Serve request frames over a pipe and checks the
-// response shapes, the ignoring of response frames, and the clean exit on
-// conn close.
+// TestServeLoop checks Serve request handling.
 func TestServeLoop(t *testing.T) {
 	s := testServer(t) // MAIN.nCounter = 42 (DINT, handle 1)
 	srvConn, cliConn := net.Pipe()
@@ -200,11 +185,11 @@ func TestServeLoop(t *testing.T) {
 		h.InvokeId = invokeID
 		payload := readPayload(ads.IGrpSymValByName, 0, 4, []byte("MAIN.nCounter")...)
 		h.Length = uint32(len(payload)) // EncodeFrame does not rewrite it (ads/frame.go);
-		// without it DecodeFrame skips the frame as length-mismatched.
+		// without it DecodeFrame skips the frame.
 		cliConn.Write(ads.EncodeFrame(h, payload))
 	}
 
-	// 1. A request is answered with the swapped-header READ response.
+	// 1. A request gets a swapped-header response.
 	readReq(0x1234)
 	hdr, payload, err := ads.DecodeFrame(cliConn)
 	if err != nil {
@@ -224,8 +209,7 @@ func TestServeLoop(t *testing.T) {
 		t.Errorf("data = %x, want 42 LE", got)
 	}
 
-	// 2. A response frame on the conn is ignored (the server sends no
-	//    requests in v1) and the loop keeps serving.
+	// 2. A response frame is ignored; serving continues.
 	respFrame := ads.Header{
 		CmdId: ads.CmdRead, StateFlags: ads.StateFlagResponse, InvokeId: 0x99,
 		Length: 4,
@@ -247,9 +231,7 @@ func TestServeLoop(t *testing.T) {
 	}
 }
 
-// TestRegisterAndServeThroughRouter is the S5 loop end to end against the
-// real router: dial, register port 851, serve, and answer a client request
-// that the router forwards to the registered conn.
+// TestRegisterAndServeThroughRouter: S5 end to end.
 func TestRegisterAndServeThroughRouter(t *testing.T) {
 	r := router.NewRouterWithNetId(ads.NetId{0x0A, 0x0B, 0x0C, 0x0D}, "127.0.0.1:0")
 	if err := r.Start(); err != nil {
@@ -265,10 +247,7 @@ func TestRegisterAndServeThroughRouter(t *testing.T) {
 	srvConn.SetDeadline(time.Now().Add(10 * time.Second))
 	t.Cleanup(func() { srvConn.Close() })
 
-	// Register must finish before Serve starts: both read the same conn, and
-	// a concurrent Serve would steal the router's registration response
-	// (Serve ignores response frames, so Register would block until the
-	// deadline). Hence the documented order: Register, then Serve.
+	// Register must finish before Serve starts.
 	if err := s.Register(srvConn); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
@@ -279,7 +258,7 @@ func TestRegisterAndServeThroughRouter(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(srvConn) }()
 
-	// A client conn asks the router for MAIN.nCounter on port 851.
+	// A client asks the router for MAIN.nCounter.
 	cliConn, err := net.Dial("tcp", r.Address())
 	if err != nil {
 		t.Fatalf("dial client: %v", err)
@@ -315,16 +294,14 @@ func TestRegisterAndServeThroughRouter(t *testing.T) {
 		t.Errorf("data = %x, want 42 LE", got)
 	}
 
-	// Closing the server conn ends Serve; the router releases port 851.
+	// Closing the server conn ends Serve.
 	srvConn.Close()
 	if err := <-done; err == nil {
 		t.Error("Serve returned nil after conn close, want the close error")
 	}
 }
 
-// TestServeConcurrentGuard verifies S-H2: a second concurrent Serve on the
-// same Server is rejected immediately instead of corrupting connW, and once
-// the first Serve exits the Server can be served again on a new conn.
+// TestServeConcurrentGuard rejects a second Serve.
 func TestServeConcurrentGuard(t *testing.T) {
 	s := testServer(t)
 
@@ -334,8 +311,7 @@ func TestServeConcurrentGuard(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(srvConn1) }()
 
-	// Wait until the first Serve has registered connW (poll, since Serve
-	// sets it synchronously before reading).
+	// Wait until the first Serve registers connW.
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		s.notifyMu.Lock()
@@ -350,8 +326,7 @@ func TestServeConcurrentGuard(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 
-	// Second concurrent Serve: rejected, and the rejection does not tear
-	// anything down (connW stays, first Serve keeps running).
+	// Second Serve: rejected, nothing torn down.
 	srvConn2, cliConn2 := net.Pipe()
 	t.Cleanup(func() { srvConn2.Close(); cliConn2.Close() })
 	if err := s.Serve(srvConn2); err == nil {
@@ -369,8 +344,7 @@ func TestServeConcurrentGuard(t *testing.T) {
 	default:
 	}
 
-	// First conn dies: Serve tears down; a fresh Serve on a new conn then
-	// succeeds (sequential reuse).
+	// First conn dies; a fresh Serve then succeeds.
 	cliConn1.Close()
 	if err := <-done; err != io.EOF {
 		t.Fatalf("first Serve err = %v, want io.EOF", err)
@@ -380,7 +354,7 @@ func TestServeConcurrentGuard(t *testing.T) {
 	done3 := make(chan error, 1)
 	go func() { done3 <- s.Serve(srvConn3) }()
 
-	// Prove the third Serve is live: a READ over cliConn3 is answered.
+	// Prove the third Serve is live with a READ.
 	reqPayload := readPayload(ads.IGrpSymValByName, 0, 4, []byte("MAIN.nCounter")...)
 	req := reqHeader(ads.CmdRead)
 	req.Length = uint32(len(reqPayload))

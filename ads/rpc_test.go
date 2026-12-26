@@ -64,7 +64,7 @@ func TestRpcEncodeParamStrings(t *testing.T) {
 	if _, err := RpcEncodeParam(DTVoid, 0, nil); err == nil {
 		t.Errorf("RpcEncodeParam VOID: want error")
 	}
-	// Unknown types are rejected by the underlying EncodeValue.
+	// Unknown types fail in EncodeValue.
 	if _, err := RpcEncodeParam(0x77, 0, 1); err == nil {
 		t.Errorf("RpcEncodeParam(0x77): want error")
 	}
@@ -79,7 +79,7 @@ func TestRpcEncodeParamBigType(t *testing.T) {
 	if !bytes.Equal(got, src) {
 		t.Errorf("BIGTYPE encoded = %x, want %x", got, src)
 	}
-	// The encoded image is a copy: mutating the source never changes it.
+	// The encoded image is a copy of the source.
 	copy(src, []byte{9, 9, 9, 9})
 	if bytes.Equal(got, src) {
 		t.Errorf("BIGTYPE encoded shares memory with the source")
@@ -116,9 +116,7 @@ func TestRpcDecodeParamRoundTrip(t *testing.T) {
 			t.Errorf("decode 0x%X: %v", c.dt, err)
 			continue
 		}
-		// Strings round-trip exactly; the numeric types come back as their
-		// native Go type (see DecodeValue), so compare through the encoding
-		// again for those.
+		// Strings compare directly; numerics via re-encode.
 		if s, ok := c.v.(string); ok {
 			if dec != s {
 				t.Errorf("0x%X round-trip = %v, want %q", c.dt, dec, s)

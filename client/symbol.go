@@ -8,20 +8,17 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// symbolInfoReadSize is the read size requested for single-symbol info
-// (0xF009). Entries are small (30-byte header + three strings); the server
-// clamps to the real length, so a generous size is safe and avoids a second
-// round-trip to learn it.
+// symbolInfoReadSize is the read size requested for
+// single-symbol info (0xF009).
 const symbolInfoReadSize = 1 << 16
 
-// GetHandle resolves a symbol name to its u32 handle (0xF003),
-// caching the result. Handles are port-scoped.
+// GetHandle resolves a symbol name to its u32 handle
+// (0xF003), caching the result.
 func (c *Client) GetHandle(name string) (uint32, error) {
 	if name == "" {
 		return 0, fmt.Errorf("client: empty symbol name")
 	}
 
-	// Check handle cache.
 	c.cacheMu.Lock()
 	h, ok := c.handles[name]
 	c.cacheMu.Unlock()
@@ -33,7 +30,6 @@ func (c *Client) GetHandle(name string) (uint32, error) {
 	// Symbol name with NULL terminator.
 	writeData := append([]byte(name), 0)
 
-	// ADS ReadWrite: Get Symbol Handle by Name.
 	data, err := c.ReadWrite(
 		ads.IGrpSymHndByName,
 		0,
@@ -58,10 +54,8 @@ func (c *Client) GetHandle(name string) (uint32, error) {
 	return handle, nil
 }
 
-// ReleaseHandle frees a symbol handle on the server (index group 0xF006,
-// IGrpSymReleaseHnd; the handle travels in the write data at offset 0) and
-// drops every cache entry for it. Releasing an unknown handle returns the
-// server's error; the caches are invalidated either way.
+// ReleaseHandle frees a symbol handle on the server
+// (0xF006) and drops its cache entries.
 func (c *Client) ReleaseHandle(handle uint32) error {
 	dst, err := c.target()
 	if err != nil {
@@ -88,20 +82,14 @@ func (c *Client) ReleaseHandle(handle uint32) error {
 	return nil
 }
 
-// ListSymbols returns the server's whole symbol table (index groups 0xF00C
-// then 0xF00B): first the upload info {count, blobSize}, then the blob,
-// which is walked into ads.SymbolEntry values. Every entry is cached
-// (name→handle, handle→name, handle→info), so later Read/Write calls need
-// no extra round-trips.
-//
-// count and blobSize are snapshots: the table may change between the two
-// reads, so the entry list — not count — is authoritative.
+// ListSymbols returns the whole symbol table
+// (0xF00C then 0xF00B) and caches every entry.
 func (c *Client) ListSymbols() ([]ads.SymbolEntry, error) {
 	dst, err := c.target()
 	if err != nil {
 		return nil, err
 	}
-	// Step 1: how big is the blob?
+	// How big is the blob?
 	infoReq := ads.ReadRequest{IGroup: ads.IGrpSymUploadInfo, Size: 8}
 	_, infoPayload, err := c.request(dst, ads.CmdRead, infoReq.Encode())
 	if err != nil {
@@ -119,7 +107,7 @@ func (c *Client) ListSymbols() ([]ads.SymbolEntry, error) {
 	}
 	blobSize := binary.LittleEndian.Uint32(info.Data[4:8])
 
-	// Step 2: fetch the blob (empty table → empty blob, no entries).
+	// Empty table → empty blob, no entries.
 	if blobSize == 0 {
 		return nil, nil
 	}
@@ -152,12 +140,8 @@ func (c *Client) ListSymbols() ([]ads.SymbolEntry, error) {
 	return entries, nil
 }
 
-// DataTypes returns the distinct data type codes of every symbol on the
-// target, sorted ascending. There is no standard index group that lists
-// the protocol's data types, so this is derived from the symbol table
-// (one upload round-trip, same as ListSymbols): it answers "which types
-// occur on this device", not "which types the protocol defines" — use
-// ads.DataTypeName to render the codes.
+// DataTypes returns the distinct data type codes of
+// every symbol, sorted ascending.
 func (c *Client) DataTypes() ([]uint32, error) {
 	entries, err := c.ListSymbols()
 	if err != nil {
@@ -175,10 +159,8 @@ func (c *Client) DataTypes() ([]uint32, error) {
 	return out, nil
 }
 
-// SymbolInfo returns the info entry for one symbol (index group 0xF009,
-// IGrpSymInfoByNameEx): resolve the handle, then READ the entry blob and
-// parse the single ads.SymbolEntry from it. The entry is cached under the
-// handle for typed reads/writes.
+// SymbolInfo returns the info entry for one symbol
+// (0xF009) and caches it under the handle.
 func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error) {
 	dst, err := c.target()
 	if err != nil {
@@ -220,11 +202,8 @@ func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error) {
 	return entry, nil
 }
 
-// SymbolInfoRaw reads the info blob for one symbol (index group 0xF009,
-// IGrpSymInfoByNameEx) as a single round-trip, without the handle lookup
-// SymbolInfo performs and without touching the caches — the wire-level
-// counterpart of SymbolInfo. The blob holds exactly one ads.SymbolEntry;
-// parse it with ads.ParseSymbolEntries.
+// SymbolInfoRaw reads the info blob for one symbol
+// (0xF009) without handle lookup or cache updates.
 func (c *Client) SymbolInfoRaw(name string) ([]byte, error) {
 	if name == "" {
 		return nil, fmt.Errorf("client: empty symbol name")
@@ -249,14 +228,8 @@ func (c *Client) SymbolInfoRaw(name string) ([]byte, error) {
 	return rr.Data, nil
 }
 
-// DownloadSymbols registers symbol definitions on the target device
-// (index group 0xF00A, IGrpSymDownload) — the client-side counterpart of
-// the symbol download a TwinCAT project performs when it activates
-// configuration. The wire carries definitions, not values: on the server
-// each new symbol starts zero-initialized at its declared size, and a name
-// that already exists is updated in place (handle stable). After a
-// successful download the client's symbol caches are cleared — a
-// re-registration may have changed a symbol's type, size or writability.
+// DownloadSymbols registers symbol definitions on the
+// target (0xF00A), then clears the symbol caches.
 func (c *Client) DownloadSymbols(entries []ads.SymbolEntry) error {
 	dst, err := c.target()
 	if err != nil {
@@ -279,9 +252,8 @@ func (c *Client) DownloadSymbols(entries []ads.SymbolEntry) error {
 	return nil
 }
 
-// symInfoFor returns the symbol info for name, fetching it via SymbolInfo
-// when not cached. Read/Write use it to learn the dataType and size
-// without a round-trip per access.
+// symInfoFor returns the symbol info for name,
+// fetching it via SymbolInfo when not cached.
 func (c *Client) symInfoFor(name string) (ads.SymbolEntry, error) {
 	handle, err := c.GetHandle(name)
 	if err != nil {
@@ -296,7 +268,7 @@ func (c *Client) symInfoFor(name string) (ads.SymbolEntry, error) {
 	return c.SymbolInfo(name)
 }
 
-// cachePut records a name→handle resolution and its reverse.
+// cachePut records a name→handle pair and its reverse.
 func (c *Client) cachePut(name string, handle uint32) {
 	c.cacheMu.Lock()
 	c.handles[name] = handle
@@ -304,9 +276,8 @@ func (c *Client) cachePut(name string, handle uint32) {
 	c.cacheMu.Unlock()
 }
 
-// invalidateName drops every cache entry for a symbol name (handles,
-// reverse map, info). Called when a name-keyed op fails — a stale handle is
-// the usual cause.
+// invalidateName drops every cache entry for a name;
+// called when a name-keyed op fails.
 func (c *Client) invalidateName(name string) {
 	c.cacheMu.Lock()
 	delete(c.handles, name)
@@ -319,8 +290,8 @@ func (c *Client) invalidateName(name string) {
 	c.cacheMu.Unlock()
 }
 
-// invalidateHandle drops every cache entry for a handle, using the reverse
-// map to find the name it belonged to.
+// invalidateHandle drops every cache entry for a
+// handle, using the reverse map for its name.
 func (c *Client) invalidateHandle(handle uint32) {
 	c.cacheMu.Lock()
 	if name, ok := c.handleName[handle]; ok {

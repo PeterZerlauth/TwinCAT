@@ -9,9 +9,8 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// startRouter starts a router with an explicit NetId on an ephemeral
-// 127.0.0.1 port. Start binds synchronously, so the address is available
-// as soon as it returns.
+// startRouter starts a router on an ephemeral port.
+// Start binds synchronously; address ready on return.
 func startRouter(t *testing.T, netId ads.NetId) *Router {
 	t.Helper()
 	r := NewRouterWithNetId(netId, "127.0.0.1:0")
@@ -22,9 +21,8 @@ func startRouter(t *testing.T, netId ads.NetId) *Router {
 	return r
 }
 
-// startServer registers a config port with the router over the wire and runs
-// a responder goroutine on that conn: every request frame is answered with
-// a "pong" payload (the out-of-process server model).
+// startServer registers a port and answers "pong".
+// Out-of-process server model over a real TCP conn.
 func startServer(t *testing.T, r *Router, port uint16) net.Conn {
 	t.Helper()
 	c, err := net.Dial("tcp", r.Address())
@@ -71,8 +69,7 @@ func startServer(t *testing.T, r *Router, port uint16) net.Conn {
 	return c
 }
 
-// openClientPort dials the router and completes the PortConnect
-// handshake, returning the conn and the assigned port.
+// openClientPort completes the PortConnect handshake.
 func openClientPort(t *testing.T, r *Router) (net.Conn, uint16) {
 	t.Helper()
 	c, err := net.Dial("tcp", r.Address())
@@ -105,8 +102,7 @@ func sendRequest(t *testing.T, c net.Conn, hdr ads.Header, payload []byte) {
 	}
 }
 
-// TestIntegrationSingleRouter walks the full localhost path: client conn →
-// router → out-of-process server conn → response back to the client.
+// TestIntegrationSingleRouter: full localhost path.
 func TestIntegrationSingleRouter(t *testing.T) {
 	r := startRouter(t, testNetId)
 	startServer(t, r, 851)
@@ -131,8 +127,7 @@ func TestIntegrationSingleRouter(t *testing.T) {
 	}
 }
 
-// TestIntegrationInProcessHandler checks the in-process flavour: a Go
-// FrameHandler bound to a local port answers requests synchronously.
+// TestIntegrationInProcessHandler: in-process handler.
 func TestIntegrationInProcessHandler(t *testing.T) {
 	r := startRouter(t, testNetId)
 
@@ -162,8 +157,7 @@ func TestIntegrationInProcessHandler(t *testing.T) {
 	}
 }
 
-// TestIntegrationTwoRouters is the milestone-3 slice: a client on router A
-// reads a symbol served by router B's server; frames hop A → B → back.
+// TestIntegrationTwoRouters: client on A, server on B.
 func TestIntegrationTwoRouters(t *testing.T) {
 	a := startRouter(t, testNetId)
 	b := startRouter(t, remoteNetId)
@@ -189,11 +183,8 @@ func TestIntegrationTwoRouters(t *testing.T) {
 	}
 }
 
-// TestIntegrationClientPortReleased checks that closing the client conn
-// releases its port for reuse (cleanup path over real TCP). The
-// PortConnect handshake reports the port serveConn allocated for the
-// conn, so on a fresh router the first open deterministically yields
-// 30000; the release/reuse assertions below are what matter.
+// TestIntegrationClientPortReleased: port reuse.
+// Closing the client conn releases its pool port.
 func TestIntegrationClientPortReleased(t *testing.T) {
 	r := startRouter(t, testNetId)
 

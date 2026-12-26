@@ -35,7 +35,7 @@ func TestStructFieldSize(t *testing.T) {
 	if n, ok := StructFieldSize(StructField{DataType: DTWString, Size: 8}); !ok || n != 8 {
 		t.Errorf("StructFieldSize(WSTRING 8) = (%d, %v), want (8, true)", n, ok)
 	}
-	// Invalid string buffer sizes and non-fixed types are rejected.
+	// Invalid sizes and non-fixed types are rejected.
 	for _, f := range []StructField{
 		{DataType: DTString, Size: 0},
 		{DataType: DTWString, Size: 1}, // odd
@@ -51,7 +51,7 @@ func TestStructFieldSize(t *testing.T) {
 }
 
 func TestEncodeStructValuePacked(t *testing.T) {
-	// A mixed struct: DINT id, BOOL flag, STRING(5) name, REAL value.
+	// Mixed struct: DINT id, BOOL flag, STRING, REAL.
 	fields := []StructField{
 		{Name: "id", DataType: DTDInt},
 		{Name: "flag", DataType: DTBool},
@@ -63,7 +63,7 @@ func TestEncodeStructValuePacked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeStructValue: %v", err)
 	}
-	// Packed little-endian: 7 (4) | 1 (1) | "hi\0\0\0\0" (6) | 1.5 (4).
+	// Packed LE: 7 | 1 | "hi\0\0\0\0" | 1.5.
 	want := []byte{
 		7, 0, 0, 0, // DINT 7
 		1,                    // BOOL true
@@ -134,8 +134,7 @@ func TestStructRoundTrips(t *testing.T) {
 			t.Errorf("%s: decoded %d values, want %d", c.name, len(dec), len(c.values))
 			continue
 		}
-		// Re-encode and compare bytes: exact for all types, and avoids
-		// float equality on the decoded values.
+		// Re-encode to compare: avoids float equality.
 		re, err := EncodeStructValue(c.fields, dec)
 		if err != nil {
 			t.Errorf("%s: re-encode: %v", c.name, err)
@@ -181,11 +180,11 @@ func TestDecodeStructValueErrors(t *testing.T) {
 		{Name: "n", DataType: DTDInt},
 		{Name: "s", DataType: DTString, Size: 4},
 	}
-	// A truncated image (missing part of the STRING field) fails.
+	// A truncated image fails.
 	if _, err := DecodeStructValue(fields, []byte{1, 0, 0, 0, 'a'}); err == nil {
 		t.Errorf("DecodeStructValue truncated: want error")
 	}
-	// An oversized image (trailing bytes beyond the layout) fails.
+	// An oversized image fails.
 	if _, err := DecodeStructValue(fields, []byte{1, 0, 0, 0, 'a', 0, 0, 0, 9}); err == nil {
 		t.Errorf("DecodeStructValue oversized: want error")
 	}

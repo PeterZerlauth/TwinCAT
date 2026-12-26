@@ -1,8 +1,5 @@
-// Full public-API matrix (roadmap M4): every client method over real TCP
-// through the Go router to the Go server, with the server's own symbol
-// table and device state verifying the writes — the client sees the wire,
-// the table sees the truth. Complements client_test.go (round-trip, error
-// propagation, port reopen, concurrency).
+// Full public-API matrix over real TCP.
+// Writes verified against the symbol table.
 package integration
 
 import (
@@ -24,8 +21,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 	r := startRouter(t, netID)
 	s := startGoServer(t, r)
 
-	// Both dial entry points reach the router (NewClient is covered in
-	// client/api_test.go, which needs the conventional 127.0.0.1:48898).
+	// Both dial entry points reach the router.
 	c, err := client.DialTimeout(r.Address(), 5*time.Second)
 	if err != nil {
 		t.Fatalf("DialTimeout: %v", err)
@@ -44,8 +40,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 		t.Errorf("device name = %q, want %q", info.Name, serverName)
 	}
 
-	// State: the served server reports RUN, SetState moves it, and the
-	// server's own state confirms (not just the client's echo).
+	// State changes are confirmed server-side.
 	st, err := c.GetState()
 	if err != nil {
 		t.Fatalf("GetState: %v", err)
@@ -63,7 +58,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 		t.Fatalf("restore state: %v", err)
 	}
 
-	// Handles follow insertion order (startGoServer's layout).
+	// Handles follow insertion order.
 	h1, err := c.GetHandle("MAIN.nCounter")
 	if err != nil || h1 != 1 {
 		t.Fatalf("GetHandle MAIN.nCounter = %d, %v; want 1", h1, err)
@@ -77,7 +72,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 		t.Fatalf("GetHandle MAIN.roConst = %d, %v; want 3", h3, err)
 	}
 
-	// Raw write by handle, verified against the server's table.
+	// Raw write by handle, checked against the table.
 	if err := c.WriteByHandle(h1, []byte{7, 0, 0, 0}); err != nil {
 		t.Fatalf("WriteByHandle: %v", err)
 	}
@@ -85,7 +80,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 		t.Errorf("table MAIN.nCounter = %v, want 7 LE", v)
 	}
 
-	// Raw read (arbitrary group) and read by handle return the new value.
+	// Raw read and read-by-handle return the new value.
 	data, err := c.ReadRaw(ads.IGrpSymValByHnd, h1, 4)
 	if err != nil || !bytes.Equal(data, []byte{7, 0, 0, 0}) {
 		t.Fatalf("Read = %v, %v; want 7 LE", data, err)
@@ -95,7 +90,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 		t.Fatalf("ReadByHandle = %v, %v; want 7 LE", data, err)
 	}
 
-	// Raw write again, then typed reads of every symbol type in the table.
+	// Raw write, then typed reads of each symbol type.
 	if err := c.WriteRaw(ads.IGrpSymValByHnd, h1, []byte{9, 0, 0, 0}); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -121,7 +116,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 		t.Errorf("Read roConst = %#v, want uint16(0x0102)", v)
 	}
 
-	// Write by name and by value, both verified against the table.
+	// Name and value writes, checked against the table.
 	if err := c.WriteByName("MAIN.byFlag", []byte{0}); err != nil {
 		t.Fatalf("WriteByName: %v", err)
 	}
@@ -135,8 +130,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 		t.Errorf("table MAIN.nCounter = %v, want 11 LE", v)
 	}
 
-	// Read-only symbol: both write paths are denied and the table keeps
-	// its original value.
+	// Read-only symbol: both write paths are denied.
 	if err := c.WriteByHandle(h3, []byte{1, 0}); !errors.Is(err, ads.ErrAccessDenied) {
 		t.Errorf("WriteByHandle read-only = %v, want ErrAccessDenied", err)
 	}
@@ -167,7 +161,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 		}
 	}
 
-	// The listing matches the table: same names, same handles.
+	// The listing matches names and handles.
 	entries, err := c.ListSymbols()
 	if err != nil {
 		t.Fatalf("ListSymbols: %v", err)
@@ -187,7 +181,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 		}
 	}
 
-	// Unknown symbol: every name-keyed path reports ErrSymbolNotFound.
+	// Unknown symbols: every name-keyed path errors.
 	if _, err := c.GetHandle("MAIN.nope"); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("GetHandle unknown = %v, want ErrSymbolNotFound", err)
 	}
@@ -198,7 +192,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 		t.Errorf("WriteByName unknown = %v, want ErrSymbolNotFound", err)
 	}
 
-	// Release, then re-resolve: handles are reusable after release.
+	// Release, then re-resolve: handles are reusable.
 	if err := c.ReleaseHandle(h1); err != nil {
 		t.Fatalf("ReleaseHandle: %v", err)
 	}
@@ -225,8 +219,7 @@ func TestClientDialVariants(t *testing.T) {
 	}
 	r := startRouter(t, netID)
 
-	// Dial and DialTimeout both work against the running router; the
-	// server is not needed for the dial itself.
+	// Dial and DialTimeout work against the router.
 	c, err := client.Dial(r.Address())
 	if err != nil {
 		t.Fatalf("Dial: %v", err)

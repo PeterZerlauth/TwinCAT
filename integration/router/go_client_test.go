@@ -1,16 +1,7 @@
 //go:build cxx
 
-// End-to-end interop in the opposite direction of cpp_client_test.go:
-// the Go client talks through the Go router to the C++ mock AMS server.
-//
-//	client (Go) -> Go router (:ephemeral) -> mock_server (C++)
-//
-// It exercises every command the mock supports: READ_DEVICE_INFO,
-// READ_STATE, WRITE_CONTROL, READ (pattern fallback and write/read-back)
-// and WRITE. Gated behind the "cxx" build tag; build the binaries first
-// with integration/router/cxx/build.sh. The mock/server fixtures
-// (startMock, requireBin, startRouter, parseNetID) live in
-// cpp_client_test.go and router_test.go.
+// Go client through the Go router to the C++ mock
+// AMS server (cxx build tag).
 package integration
 
 import (
@@ -21,14 +12,12 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
-// mockServerPort is the "server" port the client targets on the mock.
-// The mock ignores the target port and accepts any, like the 10000
-// client.cpp uses.
+// mockServerPort is the target port; the mock
+// accepts any port.
 const mockServerPort = uint16(10000)
 
-// TestGoClientThroughRouterToMockServer is the Go-side twin of
-// TestCppClientThroughRouter: same topology, Go client instead of the
-// AdsLib binary. Every mock-supported command round-trips successfully.
+// TestGoClientThroughRouterToMockServer mirrors the
+// C++ test with a Go client instead of AdsLib.
 func TestGoClientThroughRouterToMockServer(t *testing.T) {
 	mockBin := requireBin(t, "mock_server")
 
@@ -50,7 +39,7 @@ func TestGoClientThroughRouterToMockServer(t *testing.T) {
 		t.Fatalf("client connect: %v", err)
 	}
 
-	// READ_DEVICE_INFO: the mock reports v1.1 b1000 "MockAMSserver".
+	// READ_DEVICE_INFO: mock reports v1.1 b1000.
 	info, err := c.ReadDeviceInfo()
 	if err != nil {
 		t.Fatalf("ReadDeviceInfo: %v", err)
@@ -60,7 +49,7 @@ func TestGoClientThroughRouterToMockServer(t *testing.T) {
 		t.Errorf("device info = %+v, want MockAMSserver v1.1 b1000", info)
 	}
 
-	// READ_STATE: the mock always reports adsState 5 (run), devState 0.
+	// READ_STATE: the mock reports adsState 5, devState 0.
 	st, err := c.GetState()
 	if err != nil {
 		t.Fatalf("GetState: %v", err)
@@ -70,13 +59,13 @@ func TestGoClientThroughRouterToMockServer(t *testing.T) {
 			st, ads.StateRun)
 	}
 
-	// WRITE_CONTROL: the mock acks any state change with result 0.
+	// WRITE_CONTROL: the mock acks any change with 0.
 	if err := c.SetState(client.State{AdsState: ads.StateRun}); err != nil {
 		t.Fatalf("SetState (WRITE_CONTROL): %v", err)
 	}
 
-	// READ (pattern fallback): an offset that was never written comes
-	// back as the mock's deterministic 0xA0+i pattern.
+	// READ (pattern fallback): unwritten offsets come
+	// back as the 0xA0+i pattern.
 	pattern, err := c.ReadRaw(ads.IGrpSymName, 0x1234, 4)
 	if err != nil {
 		t.Fatalf("ReadRaw (pattern): %v", err)
@@ -86,8 +75,7 @@ func TestGoClientThroughRouterToMockServer(t *testing.T) {
 		t.Errorf("pattern read = % X, want % X", pattern, want)
 	}
 
-	// WRITE then READ back: the mock stores writes per (group, offset),
-	// proving payload integrity in both directions.
+	// WRITE then READ back: payload integrity both ways.
 	payload := []byte{0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02, 0x03, 0x04}
 	if err := c.WriteRaw(ads.IGrpSymTab, 0x1234, payload); err != nil {
 		t.Fatalf("WriteRaw: %v", err)

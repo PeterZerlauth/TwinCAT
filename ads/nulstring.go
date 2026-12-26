@@ -5,21 +5,11 @@ import (
 	"fmt"
 )
 
-// NUL-terminated string handling shared by payload and symbol parsing.
-//
-// The wire has two flavours of NUL-terminated string:
-//
-//   - fixed-size NUL-padded fields (e.g. the 16-byte device name in a
-//     ReadDeviceInfo response): the string ends at the first NUL, use
-//     nulTrimmed;
-//   - length-delimited strings followed by a NUL (e.g. symbol entry
-//     name/type/comment): the declared length governs, use parseNulString.
-//     Embedded NULs inside the declared length are preserved, matching the
-//     C++ reference (SymbolEntry::Parse builds std::string(ptr, length)).
+// NUL-terminated strings come in two wire flavours:
+// NUL-padded fields and length-delimited ones.
 
-// nulTrimmed returns b truncated at the first NUL byte: the C string stored
-// in a NUL-terminated or NUL-padded wire field. If b contains no NUL, b is
-// returned unchanged.
+// nulTrimmed truncates b at its first NUL byte.
+// Returns b unchanged if it contains no NUL.
 func nulTrimmed(b []byte) []byte {
 	if i := bytes.IndexByte(b, 0); i >= 0 {
 		return b[:i]
@@ -27,10 +17,8 @@ func nulTrimmed(b []byte) []byte {
 	return b
 }
 
-// parseNulString reads one length-delimited NUL-terminated string from the
-// front of b and returns the string (without the NUL) plus the remainder of
-// b after the terminator. The declared length must fit together with its
-// NUL byte. Embedded NULs inside the declared length are preserved.
+// parseNulString reads a length-delimited NUL string
+// Returns the string (no NUL) plus rest of b.
 func parseNulString(b []byte, length int) (string, []byte, error) {
 	if length >= len(b) {
 		return "", nil, fmt.Errorf("ads: corrupt string length %d", length)

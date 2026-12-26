@@ -16,19 +16,16 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/server"
 )
 
-// Fixed fixture constants: the same router NetId, server port and server
-// name the integration tests use, so the harness exercises the exact
-// wiring path (client → router TCP → registered server conn) they do.
+// Fixture constants used by the integration tests.
 const (
 	benchNetIDStr   = "192.168.100.10.1.1"
 	benchServerPort = 851
 	benchServerName = "BENCHSERVER"
 
-	// notifySymbol is the DINT every notification benchmark registers
-	// against (handle resolved at setup; the server's ADD wants a handle).
+	// notifySymbol is the DINT benchmark target.
 	notifySymbol = "BENCH.i32"
 
-	// cxxBinary is the AdsLib-based benchmark client; build.sh produces it.
+	// cxxBinary is the AdsLib benchmark client binary.
 	cxxBinary = "benchmark/cxx/bench_client"
 )
 
@@ -81,10 +78,8 @@ func main() {
 	fmt.Printf("\nwrote %s (%d rows)\n", *out, len(results))
 }
 
-// startBenchServer registers the server with the router, loads the benchmark
-// symbol table (five BIGTYPE size symbols in insertion order plus the DINT
-// notification target), and resolves everything the sweep needs — handles,
-// per-size payloads and the download blob — outside any measured window.
+// startBenchServer registers the server and loads
+// the benchmark symbol table and handles.
 func startBenchServer(r *router.Router, s *server.Server) (*sweepSetup, error) {
 	conn, err := net.Dial("tcp", r.Address())
 	if err != nil {
@@ -121,9 +116,7 @@ func startBenchServer(r *router.Router, s *server.Server) (*sweepSetup, error) {
 		setup.payloads[size] = makePayload(size)
 	}
 
-	// Resolve the handles once, up front: the sweep itself must measure
-	// steady-state ops, not name resolution (and the C++ client needs the
-	// same handle numbers the Go side resolved).
+	// Resolve handles before any measured window.
 	c, err := dialBenchClient(r.Address())
 	if err != nil {
 		return nil, fmt.Errorf("dial router for handle resolution: %w", err)
@@ -140,9 +133,8 @@ func startBenchServer(r *router.Router, s *server.Server) (*sweepSetup, error) {
 	return setup, nil
 }
 
-// runCxxSweep builds the C++ client if needed, runs it against the same
-// router/server, and parses its results CSV. The blob and the window sizes
-// travel as arguments/temp files so both clients measure identical payloads.
+// runCxxSweep builds and runs the C++ client, then
+// parses its results CSV.
 func runCxxSweep(opts sweepOptions, setup *sweepSetup) ([]result, error) {
 	if _, err := os.Stat(cxxBinary); err != nil {
 		build := exec.Command("bash", "benchmark/cxx/build.sh")
@@ -198,7 +190,7 @@ func runCxxSweep(opts sweepOptions, setup *sweepSetup) ([]result, error) {
 	var out []result
 	for i, row := range rows {
 		if i == 0 && len(row) > 0 && row[0] == "client" {
-			continue // header
+			continue
 		}
 		if len(row) < 8 {
 			return nil, fmt.Errorf("parse C++ results row %d: %v", i, row)
@@ -248,7 +240,7 @@ func writeResults(path string, results []result) error {
 	return w.Error()
 }
 
-// printTable renders an aligned console table of the merged results.
+// printTable renders the merged results table.
 func printTable(results []result) {
 	fmt.Printf("%-5s %-12s %9s %5s %12s %10s %10s %7s\n",
 		"client", "command", "size", "conc", "ops/s", "p50 µs", "p99 µs", "errors")

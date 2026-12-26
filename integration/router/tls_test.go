@@ -1,20 +1,5 @@
-// Secure ADS (TLS) end-to-end tests: the full router↔router secure path
-// driven by the Go client over plain local TCP (SECURE_ADS_SPEC.md §10.1 —
-// the client stays plain to its local router; TLS terminates between the
-// routers):
-//
-//	client (Go) -> RouterA (plain 127.0.0.1:ephemeral)
-//	               |  Secure ADS route: TLS + fingerprint pinning
-//	               v
-//	RouterB (TLS listener) -> Go server (:851)
-//
-// RouterB is built through router.NewRouter from a JSON config file — the
-// same path cmd/adsrouter uses — so the tests also cover the on-disk TLS
-// config shape (AmsRouter.Tls / AllowedUsers). A successful round trip is
-// itself proof TLS was used: a plain conn to the TLS listener never
-// completes the handshake, so the route would stay dead and every request
-// would fail with ErrMissingRoute. These tests run in the default `go test
-// ./...` pass (no C++ toolchain needed).
+// Secure ADS (TLS) end-to-end tests: TLS terminates
+// between the routers; the client side stays plain.
 package integration
 
 import (
@@ -43,25 +28,22 @@ import (
 )
 
 const (
-	// secureRouterBNetIDStr is the remote router's AMS identity — the NetId
-	// the server behind it registers under and the client addresses.
+	// secureRouterBNetIDStr: remote router's AMS NetId.
 	secureRouterBNetIDStr = "192.168.100.20.1.1"
 
-	// secureRouterA2NetIDStr is a second local router identity (used by the
-	// credentials test for its rejecting route).
+	// secureRouterA2NetIDStr: second local router,
+	// used by the credentials test.
 	secureRouterA2NetIDStr = "192.168.100.11.1.1"
 
-	// secureServerPort is the AMS port the Go server behind RouterB
-	// registers (outside the client pool, like a real PLC runtime).
+	// secureServerPort is the Go server's AMS port.
 	secureServerPort = 851
 
 	// secureServerName is the Go server's device name.
 	secureServerName = "SECURETESTSERVER"
 )
 
-// writeSecureTestCert generates a self-signed ECDSA P-256 cert+key in a temp
-// dir and returns their paths. It mirrors the router package's test-only
-// helper, which is not importable from here.
+// writeSecureTestCert writes a self-signed ECDSA
+// P-256 cert+key to a temp dir, returning paths.
 func writeSecureTestCert(t *testing.T) (certFile, keyFile string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -114,9 +96,8 @@ func writeSecureTestCert(t *testing.T) (certFile, keyFile string) {
 	return certFile, keyFile
 }
 
-// secureCertFingerprint returns the hex SHA-256 fingerprint of the key pair
-// in certFile/keyFile — what a SelfSigned-mode peer pins
-// (SECURE_ADS_SPEC.md §7.2).
+// secureCertFingerprint returns the hex SHA-256
+// fingerprint of the certFile/keyFile pair.
 func secureCertFingerprint(t *testing.T, certFile, keyFile string) string {
 	t.Helper()
 	pair, err := tls.LoadX509KeyPair(certFile, keyFile)
@@ -127,9 +108,8 @@ func secureCertFingerprint(t *testing.T, certFile, keyFile string) string {
 	return fmt.Sprintf("%x", sum)
 }
 
-// secureFreePort returns a TCP port that is free at the time of the call.
-// The listener is closed immediately; the small TOCTOU window is covered by
-// the retry in startSecureRouter.
+// secureFreePort returns a TCP port free right now;
+// startSecureRouter retries past the TOCTOU window.
 func secureFreePort(t *testing.T) int {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -141,13 +121,8 @@ func secureFreePort(t *testing.T) int {
 	return port
 }
 
-// startSecureRouter writes a JSON router config for the remote router
-// (plain listener + Secure ADS TLS listener with the given TLS identity and
-// optional inbound credentials) and starts it via router.NewRouter — the
-// config-file path cmd/adsrouter uses. It returns the running router and
-// its bound plain/TLS ports (the test dials 127.0.0.1 explicitly because the
-// config's ":port" listen form reports a wildcard address). Bind failures
-// from the reserve-then-bind TOCTOU window are retried with fresh ports.
+// startSecureRouter starts the remote router from a
+// JSON config, retrying past bind races.
 func startSecureRouter(t *testing.T, netIDStr string, tlsConn *router.TlsConnConfig) (r *router.Router, tcpPort, tlsPort int) {
 	t.Helper()
 	cfgPath := filepath.Join(t.TempDir(), "router.json")
@@ -174,9 +149,7 @@ func startSecureRouter(t *testing.T, netIDStr string, tlsConn *router.TlsConnCon
 			t.Fatalf("NewRouter: %v", err)
 		}
 		if err := r.Start(); err != nil {
-			// Port taken between reserve and bind: retry with fresh ones.
-			// Each attempt builds a new Router, so Stop's terminal
-			// semantics are not an issue.
+			// Port taken between reserve and bind: retry.
 			_ = r.Stop()
 			continue
 		}
@@ -187,9 +160,8 @@ func startSecureRouter(t *testing.T, netIDStr string, tlsConn *router.TlsConnCon
 	return nil, 0, 0
 }
 
-// startSecureServer creates the Go server (one writable DINT symbol),
-// registers it with the remote router over plain local TCP — exactly how a
-// server on RouterB's own machine registers — and starts serving.
+// startSecureServer creates a Go server with one DINT
+// symbol, registers it over plain TCP, and serves.
 func startSecureServer(t *testing.T, addr string) *server.Server {
 	t.Helper()
 
@@ -205,7 +177,7 @@ func startSecureServer(t *testing.T, addr string) *server.Server {
 	conn.SetDeadline(time.Now().Add(60 * time.Second))
 	t.Cleanup(func() { conn.Close() })
 
-	// Register must finish before Serve starts: both read the same conn.
+	// Register before Serve: both read the same conn.
 	if err := s.Register(conn); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
@@ -213,9 +185,8 @@ func startSecureServer(t *testing.T, addr string) *server.Server {
 	return s
 }
 
-// newSecureClient dials RouterA (plain local TCP — the client side of
-// Secure ADS stays plain, SECURE_ADS_SPEC.md §10.1) and binds the server
-// behind RouterB.
+// newSecureClient dials RouterA over plain TCP and
+// binds the server behind RouterB.
 func newSecureClient(t *testing.T, routerAAddr, targetNetIDStr string) *client.Client {
 	t.Helper()
 	c, err := client.Dial(routerAAddr)
@@ -229,12 +200,8 @@ func newSecureClient(t *testing.T, routerAAddr, targetNetIDStr string) *client.C
 	return c
 }
 
-// TestSecureRouterRouteEndToEnd walks the full Secure ADS path: the Go
-// client over plain TCP to RouterA, RouterA's fingerprint-pinned TLS route
-// (handshake + TlsConnectInfo exchange) to RouterB, and RouterB's dispatch
-// to the local Go server — then the response back the same way. Read,
-// Write and the device-info/state commands all round-trip (SECURE_ADS_SPEC.md
-// §13 S1/S3).
+// TestSecureRouterRouteEndToEnd walks the full Secure
+// ADS path: read/write/info/state over a TLS route.
 func TestSecureRouterRouteEndToEnd(t *testing.T) {
 	certFile, keyFile := writeSecureTestCert(t)
 	fingerprint := secureCertFingerprint(t, certFile, keyFile)
@@ -247,7 +214,7 @@ func TestSecureRouterRouteEndToEnd(t *testing.T) {
 	})
 	startSecureServer(t, net.JoinHostPort("127.0.0.1", fmt.Sprint(plainPortB)))
 
-	// RouterA: the local router with one Secure ADS route to RouterB.
+	// RouterA: local router, one TLS route to RouterB.
 	rA := startRouter(t, parseNetID(t, routerNetIDStr))
 	gateway := net.JoinHostPort("127.0.0.1", fmt.Sprint(tlsPortB))
 	err := rA.AddRouteWithTLS(parseNetID(t, secureRouterBNetIDStr), gateway, &router.TlsConfig{
@@ -279,8 +246,7 @@ func TestSecureRouterRouteEndToEnd(t *testing.T) {
 		t.Errorf("state = %+v, want AdsState %d (run)", st, ads.StateRun)
 	}
 
-	// Typed read of the server's symbol, then write + read-back: the data
-	// path crosses the TLS route in both directions.
+	// Read, then write + read-back across the TLS route.
 	v, err := c.Read("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read: %v", err)
@@ -300,10 +266,8 @@ func TestSecureRouterRouteEndToEnd(t *testing.T) {
 	}
 }
 
-// TestSecureRouteWrongFingerprintRefused checks the client-side pin on the
-// route: a RouterA configured with the wrong fingerprint must not accept
-// RouterB's cert, so the route never comes up and every request through it
-// fails fast with ErrMissingRoute (SECURE_ADS_SPEC.md §7.2).
+// TestSecureRouteWrongFingerprintRefused checks the
+// client-side pin: bad fingerprint, ErrMissingRoute.
 func TestSecureRouteWrongFingerprintRefused(t *testing.T) {
 	certFile, keyFile := writeSecureTestCert(t)
 	fingerprint := secureCertFingerprint(t, certFile, keyFile)
@@ -326,8 +290,8 @@ func TestSecureRouteWrongFingerprintRefused(t *testing.T) {
 		t.Fatal("route with wrong fingerprint should fail its initial dial")
 	}
 
-	// The route stays registered (dial failures are not fatal); requests
-	// through it must fail fast with ErrMissingRoute, not hang.
+	// Route stays registered; requests fail fast with
+	// ErrMissingRoute, not hang.
 	c := newSecureClient(t, rA.Address(), secureRouterBNetIDStr)
 	_, err = c.Read("MAIN.nCounter")
 	if !errors.Is(err, ads.ErrMissingRoute) {
@@ -335,12 +299,8 @@ func TestSecureRouteWrongFingerprintRefused(t *testing.T) {
 	}
 }
 
-// TestSecureRouteCredentials covers the S4 credential exchange over the
-// full path: RouterB's TLS listener accepts only the configured AllowedUsers
-// pair. A route presenting matching credentials completes the TlsConnectInfo
-// exchange and serves traffic; a route presenting a wrong password is
-// refused at the exchange (error code 4) and its requests fail with
-// ErrMissingRoute.
+// TestSecureRouteCredentials covers the S4 credential
+// exchange: good creds serve, bad creds are refused.
 func TestSecureRouteCredentials(t *testing.T) {
 	certFile, keyFile := writeSecureTestCert(t)
 	fingerprint := secureCertFingerprint(t, certFile, keyFile)
@@ -358,7 +318,7 @@ func TestSecureRouteCredentials(t *testing.T) {
 	gateway := net.JoinHostPort("127.0.0.1", fmt.Sprint(tlsPortB))
 	targetNetID := parseNetID(t, secureRouterBNetIDStr)
 
-	// Accepted credentials: full round trip through the secure route.
+	// Accepted creds: full round trip through the route.
 	rA := startRouter(t, parseNetID(t, routerNetIDStr))
 	err := rA.AddRouteWithTLS(targetNetID, gateway, &router.TlsConfig{
 		Mode:        "SelfSigned",
@@ -378,8 +338,8 @@ func TestSecureRouteCredentials(t *testing.T) {
 		t.Errorf("Read = %#v, want int32(42)", v)
 	}
 
-	// Wrong password: refused at the TlsConnectInfo exchange (TlsErrBadUserOrPwd),
-	// so the route never comes up and requests fail with ErrMissingRoute.
+	// Wrong password: refused at the exchange; requests
+	// fail with ErrMissingRoute.
 	rA2 := startRouter(t, parseNetID(t, secureRouterA2NetIDStr))
 	err = rA2.AddRouteWithTLS(targetNetID, gateway, &router.TlsConfig{
 		Mode:        "SelfSigned",
