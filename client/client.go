@@ -152,6 +152,8 @@ func NewClient() *Client {
 
 // DialTimeout is Dial with an explicit per-request timeout; the router dial
 // itself uses ads.DefaultTimeout.
+
+
 func DialTimeout(gateway string, timeout time.Duration) (*Client, error) {
 	if gateway == "" {
 		gateway = "127.0.0.1"
@@ -248,34 +250,11 @@ func (c *Client) SetTimeout(d time.Duration) error {
 	return nil
 }
 
-// Connect binds the client to one target device: every device operation
-// (Read, Write, GetState, SetState, ReadDeviceInfo, symbol and
-// notification calls) addresses the device at netId:port from then on.
-// netId is the dotted-quad AMS NetId ("127.0.0.1.1.1"), port the device's
-// AMS port (851 for a TwinCAT 3 PLC runtime, 801 for TwinCAT 2, 25000+
-// for a custom server). An empty netId addresses a server on the router's
-// own machine: the target becomes the router's NetId (learned from the
-// OpenPort response), which is where local servers register.
-//
-// On a NewClient client Connect first dials the local AMS router
-// (127.0.0.1:48898) and opens the client port; on a client that already has
-// a router connection (Dial/DialTimeout, or a second Connect) it only binds
-// the target.
-//
-// Connect may be called again to switch targets; the symbol caches and
-// live notifications belong to the old target and are dropped (cached
-// handles would otherwise silently address the new device's table). The
-// router-local operations (OpenPort, ClosePort, LocalAddr) need no Connect.
-//
-// Typical use:
-//
-//	c := client.NewClient() // no dial yet; Connect dials the router
-//	defer c.Close()
-//	if err := c.Connect("127.0.0.1.1.1", 25000); err != nil { ... }
-//	v, err := c.Read("MAIN.byByte")
-
+// Refactor, because it was not working on windows
 func (c *Client) Connect(netId string, port uint16) error {
 	var nid ads.NetId
+
+	// Parse target AMS Net ID.
 	if netId != "" {
 		var err error
 		nid, err = ads.ParseNetId(netId)
@@ -284,32 +263,81 @@ func (c *Client) Connect(netId string, port uint16) error {
 		}
 	}
 
-	// A NewClient client has no router connection yet; dial the local
-	// router and open the port before binding the target.
-	if err := c.connectRouter(); err != nil {
-		return err
+	// Connect to local ADS Router.
+	conn, err := net.DialTimeout("tcp", "127.0.0.1:48898", 5*time.Second)
+	if err != nil {
+		return fmt.Errorf("client: Connect: TCP: %w", err)
 	}
+
+	// Send AMS Router PortConnect.
+	request := []byte{
+		0x00, 0x10,
+		0x02, 0x00,
+		0x00, 0x00,
+		0x00, 0x00,
+	}
+
+	if _, err := conn.Write(request); err != nil {
+		conn.Close()
+		return fmt.Errorf("client: Connect: PortConnect: %w", err)
+	}
+
+	// Receive AMS Router response.
+	response := make([]byte, 14)
+	if _, err := io.ReadFull(conn, response); err != nil {
+		conn.Close()
+		return fmt.Errorf("client: Connect: PortConnect response: %w", err)
+	}
+
+	// Validate response.
+	if binary.LittleEndian.Uint16(response[0:2]) != 0x1000 ||
+		binary.LittleEndian.Uint32(response[2:6]) != 8 {
+		conn.Close()
+		return fmt.Errorf("client: Connect: invalid PortConnect response: % X", response)
+	}
+
+	// Extract router-assigned local AMS Net ID.
+	localNetId := ads.NetId{
+		response[6], response[7], response[8],
+		response[9], response[10], response[11],
+	}
+
+	// Extract router-assigned local ADS port.
+	localPort := binary.LittleEndian.Uint16(response[12:14])
 
 	c.stateMu.Lock()
+
 	if c.closed {
 		c.stateMu.Unlock()
+		conn.Close()
 		return ads.ErrClosed
 	}
+
+	// Store router connection information.
+	c.conn = conn
+	c.netId = localNetId
+	c.localPort = localPort
+
+	// Default target to local router.
 	if netId == "" {
-		// No NetId given: address a server on the router's own machine.
-		nid = c.netId
+		nid = localNetId
 	}
-	c.targetAddr = ads.Addr{NetId: nid, Port: port}
+
+	c.targetAddr = ads.Addr{
+		NetId: nid,
+		Port:  port,
+	}
+
 	c.connected = true
+
 	c.stateMu.Unlock()
 
-	// Everything cached or registered belongs to the old target. reset
-	// runs without stateMu: Notifications registers under notifyMu and
-	// checks closed via isClosed (the notifyMu → stateMu order), so
-	// holding stateMu here would invert it and could deadlock.
+	// Reset target-specific state without holding stateMu.
 	c.reset()
+
 	return nil
 }
+
 
 // target returns the device bound via Connect. It fails with ads.ErrClosed
 // once Close has been called and with ads.ErrNotConnected until Connect has
