@@ -86,10 +86,16 @@ valid AMS/TCP full frame, so the Go router/server never parse it and **every int
 test now hangs or fails at connection setup** (`go test ./integration/client/` times out
 at 600s with `server.Serve` parked in `ads.DecodeFrame`).
 
-**Decisions (user, 2026-12-26):** keep the new `Connect`/PortConnect handshake; teach the
-Go router it; restore readLoop/async transport for push demultiplexing. The public client
-API stays synchronous/blocking (ground rule) — the readLoop is internal demultiplexing,
-not an async API.
+**Decisions (user, 2026-12-26):** keep the new `Connect`/PortConnect handshake; restore
+readLoop/async transport for push demultiplexing. The public client API stays
+synchronous/blocking (ground rule) — the readLoop is internal demultiplexing, not an async
+API. **Scope = (b): remove `CmdOpenPort` entirely.** PortConnect becomes the only
+port-open mechanism: the Go router drops the `CmdOpenPort`/`CmdClosePort` control plane and
+handles the 8-byte PortConnect frame; the client drops `OpenPort()` and unifies `Dial`/
+`Connect` on PortConnect; the ~15 mocks/tests are rewritten to PortConnect; and the C++
+AdsLib **router harness is deleted** (real AdsLib speaks `CmdOpenPort` and cannot speak
+PortConnect, so it cannot be reworked) — this removes the test-against-real-AdsLib CI gate
+for the router. `CmdRegisterPort` (server registration) is kept.
 
 ### A. Client transport — `client/client.go`
 
@@ -153,36 +159,43 @@ surrounding bugs:
     windows" comment + captured TX/RX hex) **and the `log.Printf` calls** added during
     Windows debugging.
 
-### C. Router — teach it the PortConnect handshake
+### C. Router — PortConnect only; remove `CmdOpenPort`
 
-13. **[router] Teach the Go router the PortConnect handshake.** The 8-byte request
-    `00 10 02 00 00 00 00 00` is not a valid AMS/TCP frame (`ads.DecodeFrame` reads
-    `tcpLen = LE32(bytes[2:6]) = 2 < 32`, skips 2 bytes, resyncs → never sees a port-open
-    → no response → client hangs). → Fix: detect the PortConnect request in the router's
-    frame reader and reply with the 14-byte response
-    `[uint16 0x1000][uint32 len=8][NetId 6B][uint16 port]`, allocating a port from
-    30000–30127. Verify: a Go-client `Connect` against the Go router completes and gets a
-    usable port.
+13. **[router] Make the Go router speak the PortConnect handshake as its only port-open
+    mechanism.** The 8-byte request `00 10 02 00 00 00 00 00` is not a valid AMS/TCP frame
+    (`ads.DecodeFrame` reads `tcpLen = LE32(bytes[2:6]) = 2 < 32`, skips 2 bytes, resyncs →
+    never sees a port-open → no response → client hangs). → Fix: detect the PortConnect
+    request in the router's frame reader (before `ads.DecodeFrame`) and reply with the
+    14-byte response `[uint16 0x1000][uint32 len=8][NetId 6B][uint16 port]`, allocating a
+    port from 30000–30127. Verify: a Go-client `Connect` against the Go router completes and
+    gets a usable port.
 
-14. **[router] Must not break the `CmdOpenPort` full-frame path** — the vendored C++
-    AdsLib harness uses it. The detection has to distinguish the 8-byte PortConnect frame
-    from a full AMS/TCP frame (e.g. peek the first bytes / a connection handshake phase /
-    the `tcpLen < 32` signal). → Fix + Verify: run the C++ harness
-    (`go test -tags cxx -race ./integration/...`) alongside the new PortConnect test; both
-    green.
+14. **[router] Remove the `CmdOpenPort`/`CmdClosePort` control plane** (`router/register.go`
+    `isControlFrame`/dispatch + `router/port.go` allocation) — PortConnect replaces it — and
+    **delete the C++ AdsLib router harness** (`integration/router/cxx/`): `client.cpp` drives
+    real AdsLib, which opens ports via `CmdOpenPort` and cannot speak PortConnect, so it
+    cannot be reworked. This removes the test-against-real-AdsLib CI gate for the router (the
+    `client`/`server` cxx harnesses use a wire-protocol mock and remain). Keep
+    `CmdRegisterPort` (server registration). Verify: `router/port_test.go`
+    (TestOpenPortControl/TestOpenPortExhaustion) rewritten to PortConnect; the C++ job stays
+    green for the remaining harnesses.
 
 ### D. Integration coverage, cleanup & verification
 
-15. **[integration] Add coverage for the paths that had undetected bugs:** `Dial`/`OpenPort`
-    round-trip, notification delivery (server push → client channel), and remote-target
-    addressing (non-local NetId).
+15. **[integration] Rewrite the ~15 mocks/tests to PortConnect and add coverage for the
+    paths that had undetected bugs:** `startTCPRouter`/`newOpenFakeClient` + the ~15
+    `c.OpenPort()` call sites (`client/api_test.go`, `router/port_test.go`,
+    `integration/router/router_test.go`, `integration/client/client_test.go`); plus
+    `Dial`/PortConnect round-trip, notification delivery (server push → client channel), and
+    remote-target addressing (non-local NetId).
 
 16. **[integration] Clear the test-environment hazards before re-running:** the stray
     `client.test` listener on `127.0.0.1:48898` (leftover test binary) and any hung
     `go test` jobs — both cause spurious hangs.
 
 17. **[ci] Full verification gate:** `gofmt -l .` · `go vet ./...` ·
-    `go test -race -count=1 ./...` · C++ harness (`./integration/{router,server,client}/cxx/build.sh`
+    `go test -race -count=1 ./...` · C++ harness — the **router** harness is deleted (item
+    14); the `client`/`server` cxx harnesses remain (`./integration/{server,client}/cxx/build.sh`
     then `go test -tags cxx -race -count=1 ./integration/...`).
 
 18. **Re-verify against real TwinCAT (cannot be done from the sandbox).** The synchronous
