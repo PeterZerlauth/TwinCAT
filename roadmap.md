@@ -77,6 +77,8 @@ package, an AMS **router** service, a synchronous **client**, and an ADS
 
 ## Comment rework — HIGH priority (2026-12-26)
 
+**Status: IN FLIGHT — per-package sweep agents running; gate + commit pending.**
+
 Rework ALL code comments to the new house style (AGENTS.md "Key
 conventions"): **LSP-tooltips only — max 2 lines, ~50 chars wide, first
 line stands alone.** No essays, no wire-format tables in prose, no log
@@ -93,6 +95,10 @@ transcripts, no step-by-step narration.
    after the sweep (comments only — no behavior change).
 
 ## Client transport rework — bugs & fix roadmap (2026-12-26)
+
+**Status: items 1–17 DONE — client (27dab26), router + integration (c094219),
+roadmap amendment (3cd5e0e). Item 18 (real-TwinCAT re-verify) pending — manual
+Windows task for the user.**
 
 The manual Windows-debugging commits (`8bbb8a0`, `3359ec5`, `02519ae`) rewrote the client
 transport from async (readLoop + response channel) to synchronous write-then-read, and
