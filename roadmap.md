@@ -367,3 +367,47 @@ github.com/PeterZerlauth/TwinCAT
 │  └─ adsclient/main.go
 └─ third_party/ADS/       (C++ reference clone, not built)
 ```
+
+## Code-structure refactor (move-to-ads) — HIGH priority (2026-12-26)
+
+Audit of wire codecs living outside the shared `ads/` package. Most parallel
+client/server structures ALREADY share codecs via `ads/` (basic
+Read/Write/ReadWrite/WriteControl, DevNotePush, RpcEncodeParam/DecodeParam,
+StartProcess, DeviceInfo, AddDevNote/DelDevNote, FileFindData). Remaining gaps
++ oversized files. User chose the FULL refactor ("c"). Execute serially
+(no-parallel rule); commit+gate each phase.
+
+- **Phase 1 — DONE (a489a15):** shared 0xF00E RPC declaration codec. New
+  `ads/rpcinfo.go` (RpcParamInfo / RpcMethodInfo / EncodeRpcMethodInfo /
+  ParseRpcMethodInfo) + `ads/rpcinfo_test.go`. `client/rpc.go`
+  parseRpcMethodInfo and `server/rpc.go` rpcMethodInfo now use it — the
+  duplicated hand-rolled codec is removed. `ads/rpc.go` RpcEncodeParam/RpcDecodeParam
+  (param VALUE codecs) untouched. Client keeps rpcMethodInfo/rpcParamInfo cache
+  types (Option A); rpcMethod/rpcParam/rpcKey stay server-side.
+- **Phase 2 — TODO:** split `server/handler.go` (597 lines). KEEP the dispatch
+  core (HandleFrame / dispatch / responseHeader / handleRead / read /
+  handleWrite / write / handleReadState / handleWriteControl / handleReadWrite /
+  readWrite / clampRead). MOVE the contiguous helper block (line numbers as of
+  a489a15) into three NEW files:
+  - `handler_parse.go` (:422-497): parseReadRequest, parseWriteRequest,
+    parseReadWriteRequest, parseWriteControlRequest (parse into ads/ types).
+  - `handler_payload.go` (:498-536): resultPayload, readDataPayload,
+    readErrorPayload, errorCode.
+  - `handler_symbol.go` (:537-591): symbolName, splitWriteByName, hookReadName,
+    hookReadWriteName.
+  Move each function's doc comment WITH it (docs sit ~2 lines above the def —
+  do NOT blind-sed; read the ranges). After moving, fix per-file imports (Go
+  errors on unused; handler.go may drop encoding/binary etc.). NOTE: an
+  index-group split is NOT clean (groups are inline switch cases calling other
+  methods) — responsibility split chosen instead. Re-grep handler.go for current
+  line numbers before moving.
+- **Phase 3 — TODO:** file-op request/response codecs into `ads/` (ads/ has
+  FileFindData + FOpenFlags but NOT the FOpen/FRead/FWrite/FDelete/FRename op
+  codecs). Refactor `client/adsfile.go` + `server/adsfile.go` to use them.
+- **Phase 4 — TODO:** split `server/adsfile.go` (507 lines) by operation.
+
+Constraints: comments ≤2 lines / ~50 chars (binding); serial only (no
+subagents); gates each phase — `gofmt -l .`, `go vet ./...`,
+`go test -race -count=1 ./...` (+ `go test -tags cxx -race -count=1
+./integration/...` when server changes); commit EXPLICIT paths; do NOT overwrite
+`ads/rpc.go`. Do NOT modify any .cpp/.h (user rule).
