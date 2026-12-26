@@ -425,3 +425,50 @@ subagents); gates each phase — `gofmt -l .`, `go vet ./...`,
 `go test -race -count=1 ./...` (+ `go test -tags cxx -race -count=1
 ./integration/...` when server changes); commit EXPLICIT paths; do NOT overwrite
 `ads/rpc.go`. Do NOT modify any .cpp/.h (user rule).
+
+## File-split plan (oversized files) — PLANNED, not started (2026-12-26)
+
+Thresholds recorded in AGENTS.md (local, gitignored): ~400 lines production,
+~600 tests; max 3 nested functions (closures) per function. Nested-function
+audit: no violations (ads/rpcinfo.go <=2, benchmark/sweep.go <=1 per func).
+User chose to record the plan only; execute on explicit go-ahead.
+
+### Production (>400) — proposed splits
+- **ads/symbol.go (415)** -> `symbol.go` (SymbolEntry type, ParseSymbolEntries/
+  parseSymbolEntry, EncodeSymbolEntry/EncodeSymbolEntries, DataTypeName, consts)
+  + `symbol_value.go` (EncodeValue ~165L, DecodeValue ~75L). Value codec split
+  from entry framing; shared consts stay in symbol.go (same package).
+- **ads/errors.go (498)** -> `errors.go` (Error type, Error/Is/Check) +
+  `errors_tables.go` (6 code-table var blocks + codeName). codeName is a
+  ~286-line lookup (:205-490) — consider converting to a map table while moving
+  (behavior-preserving).
+- **benchmark/sweep.go (520)** -> `sweep.go` (runGoSweep, result, sweepSetup/
+  Options, windows) + `sweep_ops.go` (goWorker, goPushWorker, opFactory,
+  goOpFactory, dialBenchClient, newGoWorker, measureGoOps, measureGoPush) +
+  `sweep_report.go` (csvFields, percentile, benchNamesForSize, makePayload).
+- **server/handler.go (425)** — borderline (split in move-to-ads Phase 2).
+  Optional: `handler.go` (HandleFrame/dispatch/responseHeader/clampRead) +
+  `handler_ops.go` (handleRead/read/handleReadState/handleWrite/write/
+  handleWriteControl/handleReadWrite/readWrite).
+
+### Tests (>600) — proposed splits (mechanical)
+- **client/api_test.go (1838)** -> by API area (api_read_test.go, api_write_test.go,
+  api_notify_test.go, api_rpc_test.go, api_file_test.go, api_state_test.go, ...).
+- **integration/client/client_test.go (1114)** -> by feature.
+- **server/handler_test.go (1016)** -> by index group (symbol/rpc/file/
+  notification/process).
+- **router/dispatch_test.go (864)** -> by route scenario.
+- **client/notify_test.go (610)** — borderline.
+
+### Under threshold (no action)
+client/client.go 384, router/router.go 359, server/symboltable.go 355,
+ads/payload.go 351, server/adsfile_test.go 577, server/symboltable_test.go 520.
+
+### Execution notes (when given go-ahead)
+Same approach as the move-to-ads refactor: move each function's doc comment with
+it; fix per-file imports (Go errors on unused); gofmt -w; gates `gofmt -l .`,
+`go vet ./...`, `go test -race -count=1 ./...` (+ `go test -tags cxx -race
+-count=1 ./integration/...` when server changes); commit EXPLICIT paths; push;
+mark DONE here. Production splits preserve behavior; test splits are mechanical.
+Honor the max-3-closures rule (extract flat helpers). Serial only (no subagents).
+Do NOT modify .cpp/.h/third_party.
