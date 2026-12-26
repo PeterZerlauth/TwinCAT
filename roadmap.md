@@ -94,6 +94,43 @@ transcripts, no step-by-step narration.
 3. Verify: `gofmt -l .` + `go vet ./...` + `go test -race -count=1 ./...`
    after the sweep (comments only — no behavior change).
 
+## Connect alignment to AdsLib — HIGH priority (2026-12-26)
+
+User directive: align the client connect flow to the C++ AdsLib and
+execute. Verification ("check that") results:
+
+- **Go client (current, committed 27dab26):** port and NetId always come
+  from the router — `portConnect()` (8B request → 14B response: router
+  NetId + assigned port 30000–30127); `Connect("", port)` falls back to
+  the router NetId. Matches the user's model and the real TwinCAT router
+  (Windows-verified).
+- **Vendored standalone AdsLib (third_party/ADS):** differs — picks the
+  port locally (30000 + first-free, no wire handshake) and stamps the
+  client's OWN NetId (IP-derived or SetLocalAddress); never learns a
+  NetId from the router. Harness-only variant; the Go router also serves
+  it (self-claimed SourcePort preserved; TestAdsLibStyleSourcePortPreserved).
+- **Real TwinCAT (user-verified, Windows):** speaks the PortConnect
+  handshake — router assigns the port and returns its NetId. This is the
+  model the user wants ("port always from router").
+
+### Decision
+
+Keep the PortConnect wire behavior (matches real TwinCAT + the user
+model). Do NOT switch to standalone-AdsLib local-port selection — that
+would be a breaking wire change needing Windows re-verification and
+contradicts "port always from router".
+
+### Items
+
+1. [x] Verify the client gets NetId + port from the router (code read:
+   client.go portConnect/Connect) — confirmed.
+2. [x] Document the standalone-AdsLib vs real-TwinCAT discrepancy — this
+   section.
+3. [ ] Windows re-verification: `go test -tags realtc ./integration/realtc/`
+   against the live PLC (user runs; suite covers all commands).
+4. [ ] If standalone-AdsLib semantics (local port, own-NetId source) are
+   ever wanted: separate BREAKING change + Windows re-verify.
+
 ## Client transport rework — bugs & fix roadmap (2026-12-26)
 
 **Status: items 1–17 DONE — client (27dab26), router + integration (c094219),
