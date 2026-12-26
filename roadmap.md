@@ -437,7 +437,8 @@ User said "all" — executing every split serially, one per phase.
 - **ads/symbol.go — DONE (80a49da):** EncodeValue/DecodeValue -> `symbol_value.go`.
 - **ads/errors.go — DONE (4e03212):** code tables + codeName -> `errors_tables.go`.
 - **benchmark/sweep.go — DONE (bca8064):** orchestration (runGoSweep/result/sweepSetup/Options/windows) kept; workers+measurement -> `sweep_ops.go`; CSV/percentile/naming/makePayload -> `sweep_report.go`.
-- server/handler.go and the test splits — TODO.
+- **server/handler.go — DONE (279387a):** dispatch core (arenaPool/HandleFrame/dispatch/responseHeader) kept; read/write ops + clampRead -> `handler_ops.go`.
+- the test splits — TODO.
 
 ### Production (>400) — proposed splits
 - **ads/symbol.go (415)** -> `symbol.go` (SymbolEntry type, ParseSymbolEntries/
