@@ -57,12 +57,8 @@ func (c *Client) DeleteFile(path string, flags ads.FOpenFlags) error {
 // RenameFile renames source to destination; the write
 // data is the two NUL-terminated paths.
 func (c *Client) RenameFile(source, destination string, flags ads.FOpenFlags) error {
-	buf := make([]byte, 0, len(source)+len(destination)+2)
-	buf = append(buf, source...)
-	buf = append(buf, 0)
-	buf = append(buf, destination...)
-	buf = append(buf, 0)
-	_, err := c.ReadWrite(ads.IGrpSysServFRename, uint32(flags), 0, buf)
+	_, err := c.ReadWrite(ads.IGrpSysServFRename, uint32(flags), 0,
+		ads.EncodeNulPair(source, destination))
 	return err
 }
 

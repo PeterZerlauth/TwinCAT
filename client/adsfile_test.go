@@ -1,7 +1,6 @@
 package client
 
 import (
-	"encoding/binary"
 	"errors"
 	"testing"
 
@@ -10,13 +9,14 @@ import (
 
 // File-service client tests on the scripted fake.
 
-// fileFindDataImage builds a TcFileFindData body.
+// fileFindDataImage builds a TcFileFindData body
+// via the shared ads codec.
 func fileFindDataImage(hFile, attrs uint32, name string) []byte {
-	b := make([]byte, ads.FileFindDataSize)
-	binary.LittleEndian.PutUint32(b[0:4], hFile)
-	binary.LittleEndian.PutUint32(b[4:8], attrs)
-	copy(b[48:48+260], name)
-	return b
+	return ads.EncodeFileFindData(ads.FileFindData{
+		HFile:          hFile,
+		FileAttributes: attrs,
+		Name:           name,
+	})
 }
 
 func TestFileOpenWriteCloseFlow(t *testing.T) {

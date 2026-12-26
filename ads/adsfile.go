@@ -59,3 +59,34 @@ func ParseFileFindData(b []byte) (FileFindData, error) {
 		Name:           name,
 	}, nil
 }
+
+// EncodeFileFindData builds one 322-byte image.
+// Pairs with ParseFileFindData; name is NUL-padded.
+func EncodeFileFindData(d FileFindData) []byte {
+	b := make([]byte, FileFindDataSize)
+	binary.LittleEndian.PutUint32(b[0:4], d.HFile)
+	binary.LittleEndian.PutUint32(b[4:8], d.FileAttributes)
+	copy(b[48:48+260], d.Name)
+	return b
+}
+
+// EncodeNulPair joins two strings as "<a>\0<b>\0",
+// the FRENAME write-data format.
+func EncodeNulPair(a, b string) []byte {
+	buf := make([]byte, 0, len(a)+len(b)+2)
+	buf = append(buf, a...)
+	buf = append(buf, 0)
+	buf = append(buf, b...)
+	buf = append(buf, 0)
+	return buf
+}
+
+// SplitNulPair splits "<a>\0<b>\0"; both parts must
+// be non-empty and nothing may follow.
+func SplitNulPair(data []byte) (string, string, error) {
+	parts := bytes.Split(data, []byte{0})
+	if len(parts) != 3 || len(parts[0]) == 0 || len(parts[1]) == 0 || len(parts[2]) != 0 {
+		return "", "", fmt.Errorf("ads: not <source>\\0<destination>\\0")
+	}
+	return string(parts[0]), string(parts[1]), nil
+}

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -363,15 +362,15 @@ func (s *Server) fileRename(req ads.ReadWriteRequest) ([]byte, error) {
 	return nil, nil
 }
 
-// splitNulPair parses "<source>\0<destination>\0".
-// Both paths must be non-empty; nothing follows.
+// splitNulPair parses "<source>\0<destination>\0"
+// via the shared ads codec.
 func splitNulPair(data []byte) (string, string, error) {
-	parts := bytes.Split(data, []byte{0})
-	if len(parts) != 3 || len(parts[0]) == 0 || len(parts[1]) == 0 || len(parts[2]) != 0 {
+	src, dst, err := ads.SplitNulPair(data)
+	if err != nil {
 		return "", "", symError(ads.ErrDeviceInvalidParam.Code,
 			"file rename: write data is not <source>\\0<destination>\\0")
 	}
-	return string(parts[0]), string(parts[1]), nil
+	return src, dst, nil
 }
 
 // fileFind serves FFILEFIND (133).
@@ -483,14 +482,11 @@ func fileAttrs(isDir bool) uint32 {
 	return 0
 }
 
-// fileFindDataImage builds one TcFileFindData.
-// 322 bytes: LE header, NUL-padded name.
+// fileFindDataImage builds one TcFileFindData
+// via the shared ads codec.
 func fileFindDataImage(hFile uint32, d ads.FileFindData) []byte {
-	b := make([]byte, ads.FileFindDataSize)
-	binary.LittleEndian.PutUint32(b[0:4], hFile)
-	binary.LittleEndian.PutUint32(b[4:8], d.FileAttributes)
-	copy(b[48:48+260], d.Name)
-	return b
+	d.HFile = hFile
+	return ads.EncodeFileFindData(d)
 }
 
 // fileErr maps OS errors onto ADS file codes.
