@@ -61,12 +61,12 @@ func symInfo(t *testing.T, c *client.Client) ads.SymbolEntry {
 // symHandle resolves the test symbol's handle.
 func symHandle(t *testing.T, c *client.Client) uint32 {
 	t.Helper()
-	h, err := c.GetHandle(testSymbol())
+	h, err := c.CreateVariableHandle(testSymbol())
 	if err != nil {
-		t.Fatalf("GetHandle(%s): %v", testSymbol(), err)
+		t.Fatalf("CreateVariableHandle(%s): %v", testSymbol(), err)
 	}
 	if h == 0 {
-		t.Fatalf("GetHandle(%s): zero handle", testSymbol())
+		t.Fatalf("CreateVariableHandle(%s): zero handle", testSymbol())
 	}
 	return h
 }
@@ -133,7 +133,7 @@ func TestWriteControl(t *testing.T) {
 	t.Logf("after RUN: adsState=%d devState=%d", st.AdsState, st.DevState)
 }
 
-// TestReadByHandle: GetHandle (0xF003) + read 0xF005.
+// TestReadByHandle: CreateVariableHandle (0xF003) + read 0xF005.
 func TestReadByHandle(t *testing.T) {
 	c := connect(t)
 	e := symInfo(t, c)

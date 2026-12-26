@@ -138,9 +138,9 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	// Handle resolution + raw read by handle.
-	handle, err := c.GetHandle("MAIN.nCounter")
+	handle, err := c.CreateVariableHandle("MAIN.nCounter")
 	if err != nil {
-		t.Fatalf("GetHandle: %v", err)
+		t.Fatalf("CreateVariableHandle: %v", err)
 	}
 	if handle != 1 {
 		t.Errorf("handle = %d, want 1 (insertion order)", handle)
@@ -212,8 +212,8 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	// Release the handle; server and cache forget it.
-	if err := c.ReleaseHandle(handle); err != nil {
-		t.Fatalf("ReleaseHandle: %v", err)
+	if err := c.DeleteVariableHandle(handle); err != nil {
+		t.Fatalf("DeleteVariableHandle: %v", err)
 	}
 
 	// State change round-trips.
@@ -245,9 +245,9 @@ func TestClientReadWrite(t *testing.T) {
 
 	c := newTestClient(t, r)
 
-	handle, err := c.GetHandle("MAIN.nCounter")
+	handle, err := c.CreateVariableHandle("MAIN.nCounter")
 	if err != nil {
-		t.Fatalf("GetHandle: %v", err)
+		t.Fatalf("CreateVariableHandle: %v", err)
 	}
 
 	// Atomic write-then-read returns the new value.
@@ -541,8 +541,8 @@ func TestClientErrorPropagation(t *testing.T) {
 	c := newTestClient(t, r)
 
 	// Unknown symbol: server error in the payload.
-	if _, err := c.GetHandle("MAIN.nope"); !errors.Is(err, ads.ErrSymbolNotFound) {
-		t.Errorf("GetHandle unknown: err = %v, want ErrSymbolNotFound", err)
+	if _, err := c.CreateVariableHandle("MAIN.nope"); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("CreateVariableHandle unknown: err = %v, want ErrSymbolNotFound", err)
 	}
 	if _, err := c.ReadByName("MAIN.nope", 4); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("ReadByName unknown: err = %v, want ErrSymbolNotFound", err)

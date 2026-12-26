@@ -12,9 +12,9 @@ import (
 // single-symbol info (0xF009).
 const symbolInfoReadSize = 1 << 16
 
-// GetHandle resolves a symbol name to its u32 handle
+// CreateVariableHandle resolves a symbol name to its u32 handle
 // (0xF003), caching the result.
-func (c *Client) GetHandle(name string) (uint32, error) {
+func (c *Client) CreateVariableHandle(name string) (uint32, error) {
 	if name == "" {
 		return 0, fmt.Errorf("client: empty symbol name")
 	}
@@ -54,9 +54,9 @@ func (c *Client) GetHandle(name string) (uint32, error) {
 	return handle, nil
 }
 
-// ReleaseHandle frees a symbol handle on the server
+// DeleteVariableHandle frees a symbol handle on the server
 // (0xF006) and drops its cache entries.
-func (c *Client) ReleaseHandle(handle uint32) error {
+func (c *Client) DeleteVariableHandle(handle uint32) error {
 	dst, err := c.target()
 	if err != nil {
 		return err
@@ -76,7 +76,7 @@ func (c *Client) ReleaseHandle(handle uint32) error {
 	}
 	if wr.Result != 0 {
 		c.invalidateHandle(handle)
-		return ads.Check(wr.Result, "client.ReleaseHandle")
+		return ads.Check(wr.Result, "client.DeleteVariableHandle")
 	}
 	c.invalidateHandle(handle)
 	return nil
@@ -166,7 +166,7 @@ func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error) {
 	if err != nil {
 		return ads.SymbolEntry{}, err
 	}
-	handle, err := c.GetHandle(name)
+	handle, err := c.CreateVariableHandle(name)
 	if err != nil {
 		return ads.SymbolEntry{}, err
 	}
@@ -255,7 +255,7 @@ func (c *Client) DownloadSymbols(entries []ads.SymbolEntry) error {
 // symInfoFor returns the symbol info for name,
 // fetching it via SymbolInfo when not cached.
 func (c *Client) symInfoFor(name string) (ads.SymbolEntry, error) {
-	handle, err := c.GetHandle(name)
+	handle, err := c.CreateVariableHandle(name)
 	if err != nil {
 		return ads.SymbolEntry{}, err
 	}

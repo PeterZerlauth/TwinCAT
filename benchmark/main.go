@@ -124,7 +124,7 @@ func startBenchServer(r *router.Router, s *server.Server) (*sweepSetup, error) {
 	defer c.Close()
 	names := append([]string{notifySymbol}, benchNamesForSizes()...)
 	for _, name := range names {
-		h, err := c.GetHandle(name)
+		h, err := c.CreateVariableHandle(name)
 		if err != nil {
 			return nil, fmt.Errorf("resolve %s: %w", name, err)
 		}

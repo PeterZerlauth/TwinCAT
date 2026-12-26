@@ -7,8 +7,8 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// BenchmarkClientReleaseHandle measures allocations.
-func BenchmarkClientReleaseHandle(b *testing.B) {
+// BenchmarkClientDeleteVariableHandle measures allocations.
+func BenchmarkClientDeleteVariableHandle(b *testing.B) {
 	handle := uint32(1)
 	data := make([]byte, 4)
 	binary.LittleEndian.PutUint32(data, handle)

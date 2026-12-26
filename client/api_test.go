@@ -280,8 +280,8 @@ func TestOperationsRequireConnect(t *testing.T) {
 	if _, err := c.ReadDeviceInfo(); !errors.Is(err, ads.ErrNotConnected) {
 		t.Errorf("ReadDeviceInfo unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
-	if _, err := c.GetHandle("MAIN.a"); !errors.Is(err, ads.ErrNotConnected) {
-		t.Errorf("GetHandle unconnected: err = %v, want ads.ErrNotConnected", err)
+	if _, err := c.CreateVariableHandle("MAIN.a"); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("CreateVariableHandle unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
 	if _, _, err := c.Notifications("MAIN.a", ads.TransServerOnCha, 0); !errors.Is(err, ads.ErrNotConnected) {
 		t.Errorf("Notifications unconnected: err = %v, want ads.ErrNotConnected", err)
@@ -309,11 +309,11 @@ func TestConnectClearsOldTargetState(t *testing.T) {
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
-	if h, err := c.GetHandle("MAIN.a"); err != nil || h != 7 {
-		t.Fatalf("GetHandle: h = %d, err = %v", h, err)
+	if h, err := c.CreateVariableHandle("MAIN.a"); err != nil || h != 7 {
+		t.Fatalf("CreateVariableHandle: h = %d, err = %v", h, err)
 	}
-	if h, err := c.GetHandle("MAIN.a"); err != nil || h != 7 {
-		t.Fatalf("cached GetHandle: h = %d, err = %v", h, err)
+	if h, err := c.CreateVariableHandle("MAIN.a"); err != nil || h != 7 {
+		t.Fatalf("cached CreateVariableHandle: h = %d, err = %v", h, err)
 	}
 	if handleReqs != 1 {
 		t.Fatalf("handle lookups sent = %d, want 1 (second must hit the cache)", handleReqs)
@@ -343,8 +343,8 @@ func TestConnectClearsOldTargetState(t *testing.T) {
 		t.Errorf("registry holds %d entries after re-Connect, want 0", n)
 	}
 	// The handle cache is cleared too.
-	if h, err := c.GetHandle("MAIN.a"); err != nil || h != 7 {
-		t.Fatalf("GetHandle after re-Connect: h = %d, err = %v", h, err)
+	if h, err := c.CreateVariableHandle("MAIN.a"); err != nil || h != 7 {
+		t.Fatalf("CreateVariableHandle after re-Connect: h = %d, err = %v", h, err)
 	}
 	if handleReqs != 2 {
 		t.Errorf("handle lookups sent = %d, want 2 (cache cleared by re-Connect)", handleReqs)
@@ -588,35 +588,35 @@ func TestHandleAPI(t *testing.T) {
 		}
 	})
 
-	h, err := c.GetHandle("MAIN.good")
+	h, err := c.CreateVariableHandle("MAIN.good")
 	if err != nil || h != 7 {
-		t.Fatalf("GetHandle = %d, %v; want 7", h, err)
+		t.Fatalf("CreateVariableHandle = %d, %v; want 7", h, err)
 	}
 	if atomic.LoadInt32(&hits) != 1 {
 		t.Fatalf("handle lookups on the wire = %d, want 1", hits)
 	}
 	// Cached: no second wire hit.
-	if h, err = c.GetHandle("MAIN.good"); err != nil || h != 7 {
-		t.Fatalf("cached GetHandle = %d, %v", h, err)
+	if h, err = c.CreateVariableHandle("MAIN.good"); err != nil || h != 7 {
+		t.Fatalf("cached CreateVariableHandle = %d, %v", h, err)
 	}
 	if atomic.LoadInt32(&hits) != 1 {
-		t.Errorf("cached GetHandle hit the wire (%d hits)", hits)
+		t.Errorf("cached CreateVariableHandle hit the wire (%d hits)", hits)
 	}
 
 	// Empty name fails without a wire hit.
-	if _, err := c.GetHandle(""); err == nil {
-		t.Fatal("GetHandle(\"\") should fail")
+	if _, err := c.CreateVariableHandle(""); err == nil {
+		t.Fatal("CreateVariableHandle(\"\") should fail")
 	}
 	if atomic.LoadInt32(&hits) != 1 {
-		t.Errorf("GetHandle(\"\") hit the wire (%d hits)", hits)
+		t.Errorf("CreateVariableHandle(\"\") hit the wire (%d hits)", hits)
 	}
 
 	// An unknown name invalidates only that name.
-	if _, err := c.GetHandle("MAIN.bad"); !errors.Is(err, ads.ErrSymbolNotFound) {
-		t.Errorf("GetHandle unknown = %v, want ErrSymbolNotFound", err)
+	if _, err := c.CreateVariableHandle("MAIN.bad"); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("CreateVariableHandle unknown = %v, want ErrSymbolNotFound", err)
 	}
 
-	// ReleaseHandle clears the cache entry.
+	// DeleteVariableHandle clears the cache entry.
 	rel := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdRead:
@@ -631,19 +631,19 @@ func TestHandleAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if err := rel.ReleaseHandle(7); err != nil {
-		t.Fatalf("ReleaseHandle: %v", err)
+	if err := rel.DeleteVariableHandle(7); err != nil {
+		t.Fatalf("DeleteVariableHandle: %v", err)
 	}
 
-	// ReleaseHandle error result propagates.
+	// DeleteVariableHandle error result propagates.
 	relErr := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWrite {
 			return &fakeResp{payload: writeErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
 		}
 		return nil
 	})
-	if err := relErr.ReleaseHandle(9); !errors.Is(err, ads.ErrSymbolNotFound) {
-		t.Errorf("ReleaseHandle error = %v, want ErrSymbolNotFound", err)
+	if err := relErr.DeleteVariableHandle(9); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("DeleteVariableHandle error = %v, want ErrSymbolNotFound", err)
 	}
 }
 
@@ -690,8 +690,8 @@ func TestListSymbolsAPI(t *testing.T) {
 	}
 
 	// The listing populated the caches.
-	if h, err := c.GetHandle("MAIN.a"); err != nil || h != 1 {
-		t.Fatalf("cached GetHandle = %d, %v", h, err)
+	if h, err := c.CreateVariableHandle("MAIN.a"); err != nil || h != 1 {
+		t.Fatalf("cached CreateVariableHandle = %d, %v", h, err)
 	}
 	if atomic.LoadInt32(&handleHits) != 0 {
 		t.Errorf("ListSymbols did not populate the handle cache (%d wire hits)", handleHits)
@@ -1104,14 +1104,14 @@ func TestDownloadSymbolsAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := c.GetHandle("MAIN.a"); err != nil {
-		t.Fatalf("GetHandle: %v", err)
+	if _, err := c.CreateVariableHandle("MAIN.a"); err != nil {
+		t.Fatalf("CreateVariableHandle: %v", err)
 	}
 	if err := c.DownloadSymbols(entries); err != nil {
 		t.Fatalf("DownloadSymbols: %v", err)
 	}
-	if _, err := c.GetHandle("MAIN.a"); err != nil {
-		t.Fatalf("GetHandle after download: %v", err)
+	if _, err := c.CreateVariableHandle("MAIN.a"); err != nil {
+		t.Fatalf("CreateVariableHandle after download: %v", err)
 	}
 	if atomic.LoadInt32(&hits) != 2 {
 		t.Errorf("handle lookups on the wire = %d, want 2 (download cleared the cache)", hits)
@@ -1366,14 +1366,14 @@ func TestReadWriteInvalidatesHandle(t *testing.T) {
 		}
 		return nil
 	})
-	if h, err := c.GetHandle("MAIN.x"); err != nil || h != 5 {
-		t.Fatalf("GetHandle = %d, %v", h, err)
+	if h, err := c.CreateVariableHandle("MAIN.x"); err != nil || h != 5 {
+		t.Fatalf("CreateVariableHandle = %d, %v", h, err)
 	}
 	if _, err := c.ReadWriteByHandle(5, 4, []byte{1}); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Fatalf("ReadWriteByHandle unknown = %v, want ErrSymbolNotFound", err)
 	}
-	if h, err := c.GetHandle("MAIN.x"); err != nil || h != 5 {
-		t.Fatalf("GetHandle after invalidation = %d, %v", h, err)
+	if h, err := c.CreateVariableHandle("MAIN.x"); err != nil || h != 5 {
+		t.Fatalf("CreateVariableHandle after invalidation = %d, %v", h, err)
 	}
 	if atomic.LoadInt32(&handleHits) != 2 {
 		t.Errorf("handle lookups = %d, want 2 (cache must have been invalidated)", handleHits)
@@ -1435,14 +1435,14 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if h, err := nf.GetHandle("MAIN.gone"); err != nil || h != 3 {
-		t.Fatalf("GetHandle = %d, %v; want 3", h, err)
+	if h, err := nf.CreateVariableHandle("MAIN.gone"); err != nil || h != 3 {
+		t.Fatalf("CreateVariableHandle = %d, %v; want 3", h, err)
 	}
 	if _, err := nf.ReadByName("MAIN.gone", 4); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("ReadByName header error = %v, want ErrSymbolNotFound", err)
 	}
-	if h, err := nf.GetHandle("MAIN.gone"); err != nil || h != 3 {
-		t.Errorf("GetHandle after invalidation = %d, %v; want 3 (re-resolved)", h, err)
+	if h, err := nf.CreateVariableHandle("MAIN.gone"); err != nil || h != 3 {
+		t.Errorf("CreateVariableHandle after invalidation = %d, %v; want 3 (re-resolved)", h, err)
 	}
 	if atomic.LoadInt32(&lookups) != 2 {
 		t.Errorf("handle lookups on the wire = %d, want 2 (cache invalidated)", lookups)
@@ -1525,8 +1525,8 @@ func TestSymbolErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := sh.GetHandle("MAIN.x"); err == nil {
-		t.Error("GetHandle with a short response should fail")
+	if _, err := sh.CreateVariableHandle("MAIN.x"); err == nil {
+		t.Error("CreateVariableHandle with a short response should fail")
 	}
 	pe := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
@@ -1534,19 +1534,19 @@ func TestSymbolErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := pe.GetHandle("MAIN.x"); err == nil {
-		t.Error("GetHandle with a short payload should fail")
+	if _, err := pe.CreateVariableHandle("MAIN.x"); err == nil {
+		t.Error("CreateVariableHandle with a short payload should fail")
 	}
 
-	// ReleaseHandle: transport error and parse error.
+	// DeleteVariableHandle: transport error and parse error.
 	re := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWrite {
 			return headerErr(uint32(ads.ErrDeviceError.Code))
 		}
 		return nil
 	})
-	if err := re.ReleaseHandle(1); !errors.Is(err, ads.ErrDeviceError) {
-		t.Errorf("ReleaseHandle transport error = %v, want ErrDeviceError", err)
+	if err := re.DeleteVariableHandle(1); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("DeleteVariableHandle transport error = %v, want ErrDeviceError", err)
 	}
 	rp := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWrite {
@@ -1554,8 +1554,8 @@ func TestSymbolErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if err := rp.ReleaseHandle(1); err == nil {
-		t.Error("ReleaseHandle with a short payload should fail")
+	if err := rp.DeleteVariableHandle(1); err == nil {
+		t.Error("DeleteVariableHandle with a short payload should fail")
 	}
 
 	// Release drops the reverse cache entry.
@@ -1570,14 +1570,14 @@ func TestSymbolErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if h, err := rl.GetHandle("MAIN.good"); err != nil || h != 7 {
-		t.Fatalf("GetHandle = %d, %v; want 7", h, err)
+	if h, err := rl.CreateVariableHandle("MAIN.good"); err != nil || h != 7 {
+		t.Fatalf("CreateVariableHandle = %d, %v; want 7", h, err)
 	}
-	if err := rl.ReleaseHandle(7); err != nil {
-		t.Fatalf("ReleaseHandle: %v", err)
+	if err := rl.DeleteVariableHandle(7); err != nil {
+		t.Fatalf("DeleteVariableHandle: %v", err)
 	}
-	if h, err := rl.GetHandle("MAIN.good"); err != nil || h != 7 {
-		t.Errorf("GetHandle after release = %d, %v; want 7", h, err)
+	if h, err := rl.CreateVariableHandle("MAIN.good"); err != nil || h != 7 {
+		t.Errorf("CreateVariableHandle after release = %d, %v; want 7", h, err)
 	}
 	if atomic.LoadInt32(&lookups) != 2 {
 		t.Errorf("lookups = %d, want 2 (release dropped the cache)", lookups)

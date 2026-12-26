@@ -8,12 +8,12 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// TestGetHandleRelease: 0xF003 resolve + 0xF006 release.
-func TestGetHandleRelease(t *testing.T) {
+// TestCreateVariableHandleRelease: 0xF003 resolve + 0xF006 release.
+func TestCreateVariableHandleRelease(t *testing.T) {
 	c := connect(t)
 	h := symHandle(t, c)
-	if err := c.ReleaseHandle(h); err != nil {
-		t.Fatalf("ReleaseHandle: %v", err)
+	if err := c.DeleteVariableHandle(h); err != nil {
+		t.Fatalf("DeleteVariableHandle: %v", err)
 	}
 }
 

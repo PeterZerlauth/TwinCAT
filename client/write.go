@@ -86,7 +86,7 @@ func (c *Client) WriteByHandle(handle uint32, data []byte) error {
 // WriteByName writes data to the value behind name,
 // resolving the name to a handle first.
 func (c *Client) WriteByName(name string, data []byte) error {
-	handle, err := c.GetHandle(name)
+	handle, err := c.CreateVariableHandle(name)
 	if err != nil {
 		return err
 	}
