@@ -154,20 +154,18 @@ func (s *Server) rpcMethodInfo(tail []byte, size uint32) ([]byte, error) {
 	if _, err := s.table.Get(path); err != nil {
 		return nil, err
 	}
-	b := make([]byte, 0, 8+8*(1+len(m.In)+len(m.Out)))
-	b = appendU32(b, m.Ret.DataType)
-	b = appendU32(b, uint32(rpcParamWireSize(m.Ret)))
-	b = appendU32(b, uint32(len(m.In)))
+	decl := ads.RpcMethodInfo{
+		Ret: ads.RpcParamInfo{DataType: m.Ret.DataType, Size: rpcParamWireSize(m.Ret)},
+		In:  make([]ads.RpcParamInfo, 0, len(m.In)),
+		Out: make([]ads.RpcParamInfo, 0, len(m.Out)),
+	}
 	for _, p := range m.In {
-		b = appendU32(b, p.DataType)
-		b = appendU32(b, uint32(rpcParamWireSize(p)))
+		decl.In = append(decl.In, ads.RpcParamInfo{DataType: p.DataType, Size: rpcParamWireSize(p)})
 	}
-	b = appendU32(b, uint32(len(m.Out)))
 	for _, p := range m.Out {
-		b = appendU32(b, p.DataType)
-		b = appendU32(b, uint32(rpcParamWireSize(p)))
+		decl.Out = append(decl.Out, ads.RpcParamInfo{DataType: p.DataType, Size: rpcParamWireSize(p)})
 	}
-	return clampRead(b, size), nil
+	return clampRead(ads.EncodeRpcMethodInfo(decl), size), nil
 }
 
 // rpcParamWireSize reports a parameter's wire size.

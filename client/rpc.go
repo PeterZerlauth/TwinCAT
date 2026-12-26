@@ -142,52 +142,23 @@ func (c *Client) invalidateRpcInfo(key rpcKey) {
 	c.cacheMu.Unlock()
 }
 
-// parseRpcMethodInfo parses a 0xF00E response of
-// counts and (dataType, size) pairs, u32 LE.
+// parseRpcMethodInfo parses the 0xF00E declaration
+// via the shared ads codec.
 func parseRpcMethodInfo(b []byte) (*rpcMethodInfo, error) {
-	r := rpcReader{b: b}
-	info := &rpcMethodInfo{}
-	retDT, err := r.u32()
+	m, err := ads.ParseRpcMethodInfo(b)
 	if err != nil {
 		return nil, err
 	}
-	retSize, err := r.u32()
-	if err != nil {
-		return nil, err
+	info := &rpcMethodInfo{
+		ret: rpcParamInfo{dataType: m.Ret.DataType, size: m.Ret.Size},
+		in:  make([]rpcParamInfo, 0, len(m.In)),
+		out: make([]rpcParamInfo, 0, len(m.Out)),
 	}
-	info.ret = rpcParamInfo{dataType: retDT, size: int(retSize)}
-	inCount, err := r.u32()
-	if err != nil {
-		return nil, err
+	for _, p := range m.In {
+		info.in = append(info.in, rpcParamInfo{dataType: p.DataType, size: p.Size})
 	}
-	if err := r.checkCount(inCount); err != nil {
-		return nil, err
-	}
-	info.in = make([]rpcParamInfo, 0, inCount)
-	for i := uint32(0); i < inCount; i++ {
-		p, err := r.param()
-		if err != nil {
-			return nil, fmt.Errorf("input %d: %w", i, err)
-		}
-		info.in = append(info.in, p)
-	}
-	outCount, err := r.u32()
-	if err != nil {
-		return nil, err
-	}
-	if err := r.checkCount(outCount); err != nil {
-		return nil, err
-	}
-	info.out = make([]rpcParamInfo, 0, outCount)
-	for i := uint32(0); i < outCount; i++ {
-		p, err := r.param()
-		if err != nil {
-			return nil, fmt.Errorf("output %d: %w", i, err)
-		}
-		info.out = append(info.out, p)
-	}
-	if !r.done() {
-		return nil, fmt.Errorf("client: rpc method info: %d trailing bytes", len(r.b))
+	for _, p := range m.Out {
+		info.out = append(info.out, rpcParamInfo{dataType: p.DataType, size: p.Size})
 	}
 	return info, nil
 }
