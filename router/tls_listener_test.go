@@ -136,10 +136,10 @@ func startServerTLS(t *testing.T, r *Router, addr, fingerprint string, port uint
 }
 
 // TestTLSListenerEndToEnd walks the full Secure ADS server path: a TLS server
-// conn registers a port, a TLS client conn opens a client port and sends a
+// conn registers a port, a TLS client conn (port allocated at accept) sends a
 // data frame, and the "pong" response travels back through the router —
-// proving handshake, TlsConnectInfo, port allocation, control plane, and
-// headerless frame serving all work together (SECURE_ADS_SPEC.md §13 S3).
+// proving handshake, TlsConnectInfo, port allocation, and headerless frame
+// serving all work together (SECURE_ADS_SPEC.md §13 S3).
 func TestTLSListenerEndToEnd(t *testing.T) {
 	certFile, keyFile := writeSelfSignedCert(t)
 	fingerprint := certFingerprint(t, certFile, keyFile)
@@ -160,22 +160,15 @@ func TestTLSListenerEndToEnd(t *testing.T) {
 	addr := fmt.Sprintf("127.0.0.1:%d", r.tlsPort)
 	startServerTLS(t, r, addr, fingerprint, 851)
 
-	// Client conn over TLS: open a client port via the control plane.
+	// Client conn over TLS: serveTLSConn already allocated its pool port
+	// at accept (TLS conns get no PortConnect — that handshake is plain-
+	// listener only). Requests may claim any source port, AdsLib-style.
 	cli := tlsHandshakeClient(t, addr, remoteNetId, fingerprint)
-	openPay := ads.OpenPortRequest{NetId: r.NetId()}.Encode()
-	req := requestHeader(ads.CmdOpenPort, 1, r.NetId(), 0, 0, openPay)
-	if _, err := cli.Write(ads.EncodeFrameSecure(req, openPay)); err != nil {
-		t.Fatalf("open port write: %v", err)
-	}
-	_, resp := readFrameSecure(t, cli)
-	or, err := ads.ParseOpenPortResponse(resp)
-	if err != nil || or.Result != 0 {
-		t.Fatalf("open port result = %+v, %v; want 0", or, err)
-	}
+	const srcPort = uint16(30050)
 
 	// Data frame → router → registered server port → "pong" back.
 	dataPay := []byte("tls-read")
-	dataReq := requestHeader(ads.CmdRead, 42, testNetId, 851, or.Port, dataPay)
+	dataReq := requestHeader(ads.CmdRead, 42, testNetId, 851, srcPort, dataPay)
 	if _, err := cli.Write(ads.EncodeFrameSecure(dataReq, dataPay)); err != nil {
 		t.Fatalf("request write: %v", err)
 	}
@@ -183,8 +176,8 @@ func TestTLSListenerEndToEnd(t *testing.T) {
 	if hdr.StateFlags != ads.StateFlagResponse || hdr.InvokeId != 42 || hdr.ErrorCode != 0 {
 		t.Fatalf("response header = %+v", hdr)
 	}
-	if hdr.TargetPort != or.Port || hdr.SourcePort != 851 {
-		t.Fatalf("response ports = %d→%d, want %d→851", hdr.SourcePort, hdr.TargetPort, or.Port)
+	if hdr.TargetPort != srcPort || hdr.SourcePort != 851 {
+		t.Fatalf("response ports = %d→%d, want %d→851", hdr.SourcePort, hdr.TargetPort, srcPort)
 	}
 	if string(payload) != "pong" {
 		t.Fatalf("response payload = %q, want %q", payload, "pong")

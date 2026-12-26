@@ -547,33 +547,36 @@ func TestDelRouteRefcount(t *testing.T) {
 }
 
 // TestConnCloseReleasesPort checks that a closed inbound conn releases the
-// ports bound to it (serveConn cleanup path).
+// ports bound to it (serveConn cleanup path). serveConn binds the pool port
+// at accept, before any frame arrives.
 func TestConnCloseReleasesPort(t *testing.T) {
 	r := newTestRouter()
 	a, b := net.Pipe()
 	go r.serveConn(a)
 
-	// Open a port over the live conn.
-	payload := ads.OpenPortRequest{NetId: testNetId}.Encode()
-	if _, err := b.Write(ads.EncodeFrame(requestHeader(ads.CmdOpenPort, 1, testNetId, 0, 0, payload), payload)); err != nil {
-		t.Fatal(err)
+	// Wait for serveConn to bind the pool port at accept.
+	deadline := time.Now().Add(2 * time.Second)
+	bound := false
+	for time.Now().Before(deadline) {
+		r.mu.Lock()
+		p := r.portOf(30000)
+		r.mu.Unlock()
+		if p != nil {
+			bound = true
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
-	readFrame(t, b) // response
-
-	r.mu.Lock()
-	p := r.portOf(30000)
-	r.mu.Unlock()
-	if p == nil {
-		t.Fatal("port 30000 not bound after open")
+	if !bound {
+		t.Fatal("port 30000 not bound after accept")
 	}
 
 	// Closing the peer ends serveConn, which must release the port.
 	b.Close()
 
-	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		r.mu.Lock()
-		p = r.portOf(30000)
+		p := r.portOf(30000)
 		r.mu.Unlock()
 		if p == nil {
 			return
@@ -707,39 +710,25 @@ func TestDeliverPushRejectsForeignNetId(t *testing.T) {
 }
 
 // TestHandleFrameRejectsPortZeroConn checks the port-0 data-frame guard:
-// after CmdClosePort cleared the conn's port identity, a data frame from
-// that conn is rejected with port-not-registered instead of being
+// a data frame from a conn that never got a port identity (port 0, not a
+// route conn) is rejected with port-not-registered instead of being
 // dispatched — where its pendingKey{port:0, invokeId} could otherwise
 // cross-deliver with another port-0 conn's pending entries.
 func TestHandleFrameRejectsPortZeroConn(t *testing.T) {
 	r := newTestRouter()
 
+	// A conn without a port: unlike real inbound conns (serveConn binds
+	// one at accept), this one never reached the port table.
 	ac, pc := newPipeConn()
-	r.mu.Lock()
-	// serveConn would have bound a pool port for the conn; emulate it so
-	// the open/close control plane works as it does for real conns.
-	_ = r.bindPort(30000, kindClient, ac, nil)
-	ac.port = 30000
-	r.mu.Unlock()
 
-	// CmdClosePort releases the port and clears the conn's port identity.
-	closePay := ads.ClosePortRequest{Port: 30000}.Encode()
-	r.handleControlFrame(ac, requestHeader(ads.CmdClosePort, 1, testNetId, 0, 0, closePay),
-		closePay)
-	_, resp := pc.nextFrame(t)
-	rr, err := ads.ParseResultResponse(resp)
-	if err != nil || rr.Result != 0 {
-		t.Fatalf("close result = %+v, %v; want {0}", rr, err)
-	}
-
-	// A data frame from the now-port-0 conn must be rejected, not
-	// dispatched: the error response carries the request's source port.
+	// A data frame from the port-0 conn must be rejected, not dispatched:
+	// the error response carries the request's source port.
 	req := requestHeader(ads.CmdRead, 2, testNetId, 851, 30000, nil)
 	r.handleFrame(ac, req, nil)
 
 	hdr, _ := pc.nextFrame(t)
 	if hdr.ErrorCode != ads.ErrPortNotRegistered.Code {
-		t.Fatalf("data frame after close: error code = 0x%04X, want 0x%04X",
+		t.Fatalf("data frame from port-0 conn: error code = 0x%04X, want 0x%04X",
 			hdr.ErrorCode, ads.ErrPortNotRegistered.Code)
 	}
 	if hdr.TargetPort != 30000 || hdr.InvokeId != 2 {

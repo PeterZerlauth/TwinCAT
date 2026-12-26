@@ -1,6 +1,8 @@
 package router
 
 import (
+	"bufio"
+	"io"
 	"net"
 	"sync"
 
@@ -44,15 +46,12 @@ func writeFrame(c *amsConn, hdr ads.Header, payload []byte) error {
 	return err
 }
 
-// serveConn is the single reader goroutine for one inbound connection
-// (client, server or remote router). On close it releases everything the
-// conn owns.
+// serveConn is the reader goroutine for one inbound conn.
+// It allocates the port, answers PortConnect, then serves frames.
 //
-// Known limitation: when the client port pool (30000–30127) is exhausted,
-// the inbound conn gets a bare TCP close here instead of the 0x0508
-// (ErrNoMoreQueues) error that openPort would return lazily — the client
-// cannot distinguish "no ports" from a network drop. The rejection is
-// logged so it is at least observable server-side.
+// Known limitation: when the client port pool (30000–30127) is
+// exhausted, the inbound conn gets a bare TCP close here; the
+// rejection is logged so it is at least observable server-side.
 func (r *Router) serveConn(c net.Conn) {
 	ac := &amsConn{Conn: c}
 	defer func() {
@@ -71,15 +70,32 @@ func (r *Router) serveConn(c net.Conn) {
 	ac.port = p
 	r.mu.Unlock()
 
-	r.readFrames(ac)
+	br := bufio.NewReader(c)
+	r.negotiatePortConnect(br, ac)
+	r.readFrames(br, ac)
+}
+
+// negotiatePortConnect answers the raw PortConnect handshake when the
+// conn opens with one; it never sends an unsolicited response.
+func (r *Router) negotiatePortConnect(br *bufio.Reader, ac *amsConn) {
+	prefix, err := br.Peek(6)
+	if err != nil || !ads.IsPortConnectRequest(prefix) {
+		return // no handshake: fall straight through to the frame loop
+	}
+	if _, err := io.ReadFull(br, make([]byte, ads.PortConnectRequestSize-6)); err != nil {
+		return
+	}
+	// AdsLib clients parse any leading bytes as AoE frames, so the
+	// response must only ever follow an actual request.
+	_, _ = ac.Conn.Write(ads.EncodePortConnectResponse(r.netId, ac.port))
 }
 
 // readFrames is the per-connection frame reader: one DecodeFrame loop that
 // feeds control frames to the control plane and everything else to the
 // unified frame handler. It runs on inbound conns and on route conns.
-func (r *Router) readFrames(ac *amsConn) {
+func (r *Router) readFrames(rd io.Reader, ac *amsConn) {
 	for {
-		hdr, payload, err := ads.DecodeFrame(ac)
+		hdr, payload, err := ads.DecodeFrame(rd)
 		if err != nil {
 			return
 		}
@@ -130,8 +146,7 @@ func (r *Router) cleanupConn(ac *amsConn) {
 func (r *Router) handleFrame(src *amsConn, hdr ads.Header, payload []byte) {
 	// A data frame from a conn with no internal port can only come from a
 	// route conn (route conns forward requests/responses and legitimately
-	// run port 0). Any other port-0 frame — e.g. data sent after
-	// CmdClosePort cleared conn.port — is rejected: dispatching it would
+	// run port 0). Any other port-0 frame is rejected: dispatching it would
 	// let two port-0 conns collide on pendingKey{port:0, invokeId} and
 	// cross-deliver each other's responses.
 	if src.port == 0 && !src.isRoute {

@@ -266,9 +266,9 @@ func (r *Router) deliverPush(src *amsConn, hdr ads.Header, payload []byte) {
 	// what identifies it. A local client conn owns only a pool port and
 	// is rejected: it cannot push notifications. Testing on !isRoute
 	// (rather than src.port != 0) also closes the loophole where a client
-	// conn whose port was cleared by CmdClosePort would pass the old
-	// check; handleFrame's port-0 guard already rejects such frames
-	// earlier, this is belt-and-suspenders.
+	// conn with a cleared port identity would pass the old check;
+	// handleFrame's port-0 guard already rejects such frames earlier,
+	// this is belt-and-suspenders.
 	if !src.isRoute && !r.ownsServerPort(src) {
 		r.mu.Unlock()
 		return // Drop: local clients cannot push

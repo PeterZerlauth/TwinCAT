@@ -1,6 +1,7 @@
 package router
 
 import (
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -70,8 +71,8 @@ func startServer(t *testing.T, r *Router, port uint16) net.Conn {
 	return c
 }
 
-// openClientPort dials the router and opens a client port via the control
-// plane, returning the conn and the assigned port.
+// openClientPort dials the router and completes the PortConnect
+// handshake, returning the conn and the assigned port.
 func openClientPort(t *testing.T, r *Router) (net.Conn, uint16) {
 	t.Helper()
 	c, err := net.Dial("tcp", r.Address())
@@ -79,18 +80,21 @@ func openClientPort(t *testing.T, r *Router) (net.Conn, uint16) {
 		t.Fatalf("client dial: %v", err)
 	}
 	t.Cleanup(func() { c.Close() })
+	c.SetDeadline(time.Now().Add(10 * time.Second))
 
-	openPay := ads.OpenPortRequest{NetId: r.NetId()}.Encode()
-	req := requestHeader(ads.CmdOpenPort, 1, r.NetId(), 0, 0, openPay)
-	if _, err := c.Write(ads.EncodeFrame(req, openPay)); err != nil {
-		t.Fatalf("open port write: %v", err)
+	if _, err := c.Write(ads.EncodePortConnectRequest()); err != nil {
+		t.Fatalf("PortConnect write: %v", err)
 	}
-	_, resp := readFrame(t, c)
-	or, err := ads.ParseOpenPortResponse(resp)
-	if err != nil || or.Result != 0 {
-		t.Fatalf("open port result = %+v, %v; want 0", or, err)
+	buf := make([]byte, ads.PortConnectResponseSize)
+	if _, err := io.ReadFull(c, buf); err != nil {
+		t.Fatalf("PortConnect read: %v", err)
 	}
-	return c, or.Port
+	netId, port, err := ads.ParsePortConnectResponse(buf)
+	if err != nil || netId != r.NetId() {
+		t.Fatalf("PortConnect response = (%v, %d), %v; want router %v",
+			netId, port, err, r.NetId())
+	}
+	return c, port
 }
 
 // sendRequest writes one request frame on c.
@@ -186,10 +190,10 @@ func TestIntegrationTwoRouters(t *testing.T) {
 }
 
 // TestIntegrationClientPortReleased checks that closing the client conn
-// releases its port for reuse (cleanup path over real TCP). The control
-// plane reports the port serveConn allocated for the conn, so on a fresh
-// router the first open deterministically yields 30000; the release/reuse
-// assertions below are what matter.
+// releases its port for reuse (cleanup path over real TCP). The
+// PortConnect handshake reports the port serveConn allocated for the
+// conn, so on a fresh router the first open deterministically yields
+// 30000; the release/reuse assertions below are what matter.
 func TestIntegrationClientPortReleased(t *testing.T) {
 	r := startRouter(t, testNetId)
 

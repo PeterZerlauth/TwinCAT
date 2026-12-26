@@ -26,7 +26,7 @@ import (
 
 const (
 	// routerNetIDStr is the Go router's identity; the client learns it from
-	// the OpenPort response and addresses the server's port under it.
+	// the PortConnect response and addresses the server's port under it.
 	routerNetIDStr = "192.168.100.10.1.1"
 
 	// serverPort is the AMS port the Go server registers (outside the
@@ -595,7 +595,11 @@ func TestClientErrorPropagation(t *testing.T) {
 	}
 }
 
-func TestClientPortReopen(t *testing.T) {
+// TestClientPortFromPortConnect replaces the old ClosePort/OpenPort
+// reopen test: the port is now opened once, by the PortConnect handshake
+// during Dial. The handshake yields the router's NetId and a pool port,
+// and reads work against the bound target.
+func TestClientPortFromPortConnect(t *testing.T) {
 	netID, err := ads.ParseNetId(routerNetIDStr)
 	if err != nil {
 		t.Fatalf("parse router netid: %v", err)
@@ -605,29 +609,23 @@ func TestClientPortReopen(t *testing.T) {
 
 	c := newTestClient(t, r)
 
-	first := c.LocalAddr().Port
-
-	// Close the port, reopen it: the router allocates from the client pool
-	// again (it may hand back the same number — the allocator takes the
-	// lowest free port) and reads work. The client's handle cache is
-	// cleared by ClosePort, so names re-resolve.
-	if err := c.ClosePort(); err != nil {
-		t.Fatalf("ClosePort: %v", err)
+	// The PortConnect response carries the router's NetId and the
+	// router-allocated port (lowest free in the client pool).
+	addr := c.LocalAddr()
+	if addr.NetId != netID {
+		t.Errorf("LocalAddr netId = %v, want %v", addr.NetId, netID)
 	}
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
-	second := c.LocalAddr().Port
-	if second < ads.PortBase || second >= ads.PortBase+ads.NumPortsMax {
-		t.Errorf("reopened port = %d (was %d), want a pool port", second, first)
+	if addr.Port < ads.PortBase || addr.Port >= ads.PortBase+ads.NumPortsMax {
+		t.Errorf("port = %d, want a pool port (%d..%d)",
+			addr.Port, ads.PortBase, ads.PortBase+ads.NumPortsMax-1)
 	}
 
 	data, err := c.ReadByName("MAIN.nCounter", 4)
 	if err != nil {
-		t.Fatalf("ReadByName after reopen: %v", err)
+		t.Fatalf("ReadByName: %v", err)
 	}
 	if data[0] != 42 {
-		t.Errorf("read after reopen = %v, want 42", data)
+		t.Errorf("read = %v, want 42", data)
 	}
 }
 

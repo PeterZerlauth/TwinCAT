@@ -91,16 +91,18 @@ func TestRouterResync(t *testing.T) {
 		t.Fatalf("write mismatched frame: %v", err)
 	}
 
-	// 3. Valid control frame: must be answered after the resync.
-	openPay := ads.OpenPortRequest{NetId: routerNetID}.Encode()
+	// 3. Valid control frame: must be answered after the resync. Port 0
+	// registers this conn as a client (it already owns its accept-time
+	// pool port), answered with a ResultResponse.
+	zeroPay := ads.RegisterPortRequest{NetId: routerNetID, Port: 0}.Encode()
 	req := ads.Header{
 		SourceNetId: routerNetID,
 		SourcePort:  30000,
-		CmdId:       ads.CmdOpenPort,
+		CmdId:       ads.CmdRegisterPort,
 		InvokeId:    77,
-		Length:      uint32(len(openPay)),
+		Length:      uint32(len(zeroPay)),
 	}
-	if _, err := conn.Write(ads.EncodeFrame(req, openPay)); err != nil {
+	if _, err := conn.Write(ads.EncodeFrame(req, zeroPay)); err != nil {
 		t.Fatalf("write valid frame: %v", err)
 	}
 
@@ -108,12 +110,12 @@ func TestRouterResync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("router did not answer the valid frame after resync: %v", err)
 	}
-	if hdr.CmdId != ads.CmdOpenPort || hdr.InvokeId != 77 || hdr.StateFlags != ads.StateFlagResponse {
+	if hdr.CmdId != ads.CmdRegisterPort || hdr.InvokeId != 77 || hdr.StateFlags != ads.StateFlagResponse {
 		t.Fatalf("first answered frame = %+v, want the response to invoke 77", hdr)
 	}
-	or, err := ads.ParseOpenPortResponse(payload)
-	if err != nil || or.Result != 0 {
-		t.Fatalf("open response = %+v, %v; want result 0", or, err)
+	rr, err := ads.ParseResultResponse(payload)
+	if err != nil || rr.Result != 0 {
+		t.Fatalf("register response = %+v, %v; want result 0", rr, err)
 	}
 }
 

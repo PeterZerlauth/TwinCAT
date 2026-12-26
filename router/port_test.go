@@ -7,6 +7,7 @@ import (
 	"net"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
@@ -142,95 +143,82 @@ func TestAllocatePortExhausted(t *testing.T) {
 	}
 }
 
-// TestOpenPortControl exercises the CmdOpenPort/CmdClosePort control plane
-// under the per-conn port model: an open reports the conn's own port
-// (idempotent — one client port per conn), a second conn gets the next free
-// port, and closing releases the port for reuse.
-func TestOpenPortControl(t *testing.T) {
-	r := newTestRouter()
-	ac, pc := newPipeConn()
+// TestPortConnectHandshake replaces the old CmdOpenPort control-plane
+// test: a client dials, sends the raw 8-byte PortConnect request and
+// gets the router's NetId plus an allocated pool port (30000–30127),
+// bound to the conn as a client port.
+func TestPortConnectHandshake(t *testing.T) {
+	r := startRouter(t, testNetId)
 
-	// First open → port 30000, bound to this conn as a client port.
-	payload := ads.OpenPortRequest{NetId: testNetId}.Encode()
-	req := requestHeader(ads.CmdOpenPort, 1, testNetId, 0, 0, payload)
-	r.handleControlFrame(ac, req, payload)
-	hdr, resp := pc.nextFrame(t)
-	if hdr.StateFlags != ads.StateFlagResponse || hdr.InvokeId != 1 || hdr.ErrorCode != 0 {
-		t.Fatalf("open response header = %+v", hdr)
+	c, err := net.Dial("tcp", r.Address())
+	if err != nil {
+		t.Fatalf("dial router: %v", err)
 	}
-	or, err := ads.ParseOpenPortResponse(resp)
-	if err != nil || or.Result != 0 || or.Port != 30000 {
-		t.Fatalf("open response = %+v, %v; want {0 30000}", or, err)
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(10 * time.Second))
+
+	if _, err := c.Write(ads.EncodePortConnectRequest()); err != nil {
+		t.Fatalf("write PortConnect request: %v", err)
+	}
+	buf := make([]byte, ads.PortConnectResponseSize)
+	if _, err := io.ReadFull(c, buf); err != nil {
+		t.Fatalf("read PortConnect response: %v", err)
+	}
+	netId, port, err := ads.ParsePortConnectResponse(buf)
+	if err != nil {
+		t.Fatalf("parse PortConnect response: %v", err)
+	}
+	if netId != testNetId {
+		t.Fatalf("router NetId = %v, want %v", netId, testNetId)
+	}
+	if port < ads.PortBase || port >= ads.PortBase+ads.NumPortsMax {
+		t.Fatalf("port = %d, want one in %d..%d", port,
+			ads.PortBase, ads.PortBase+ads.NumPortsMax-1)
 	}
 
 	r.mu.Lock()
-	p := r.portOf(30000)
+	p := r.portOf(port)
 	r.mu.Unlock()
-	if p == nil || p.kind != kindClient || p.conn != ac {
-		t.Fatalf("port 30000 not bound to conn as client port: %+v", p)
-	}
-
-	// Opening again on the same conn returns the same port: the conn's
-	// internal port is its wire identity, not a fresh allocation.
-	r.handleControlFrame(ac, requestHeader(ads.CmdOpenPort, 2, testNetId, 0, 0, payload), payload)
-	_, resp = pc.nextFrame(t)
-	or, _ = ads.ParseOpenPortResponse(resp)
-	if or.Port != 30000 {
-		t.Fatalf("second open on same conn = %d, want 30000 (idempotent)", or.Port)
-	}
-
-	// A second conn gets the next free port while the first is held.
-	ac2, pc2 := newPipeConn()
-	r.handleControlFrame(ac2, requestHeader(ads.CmdOpenPort, 1, testNetId, 0, 0, payload), payload)
-	_, resp = pc2.nextFrame(t)
-	or, _ = ads.ParseOpenPortResponse(resp)
-	if or.Port != 30001 {
-		t.Fatalf("second conn open port = %d, want 30001", or.Port)
-	}
-
-	// Close 30000 → released; reopening yields 30000 again.
-	closePay := ads.ClosePortRequest{Port: 30000}.Encode()
-	r.handleControlFrame(ac, requestHeader(ads.CmdClosePort, 3, testNetId, 0, 0, closePay),
-		closePay)
-	_, resp = pc.nextFrame(t)
-	rr, _ := ads.ParseResultResponse(resp)
-	if rr.Result != 0 {
-		t.Fatalf("close result = %d, want 0", rr.Result)
-	}
-	r.mu.Lock()
-	p = r.portOf(30000)
-	r.mu.Unlock()
-	if p != nil {
-		t.Fatal("port 30000 still bound after close")
-	}
-
-	r.handleControlFrame(ac, requestHeader(ads.CmdOpenPort, 4, testNetId, 0, 0, payload), payload)
-	_, resp = pc.nextFrame(t)
-	or, _ = ads.ParseOpenPortResponse(resp)
-	if or.Port != 30000 {
-		t.Fatalf("reopened port = %d, want 30000 (reuse)", or.Port)
+	if p == nil || p.kind != kindClient {
+		t.Fatalf("port %d not bound as client port: %+v", port, p)
 	}
 }
 
-// TestOpenPortExhaustion checks the client port pool exhaustion error.
-func TestOpenPortExhaustion(t *testing.T) {
-	r := newTestRouter()
-	ac, pc := newPipeConn()
+// TestPortConnectNotUnsolicited checks the router never sends a
+// PortConnect response on accept — AdsLib clients would misparse an
+// unsolicited 14-byte blob as an AoE frame. The response only ever
+// follows an actual request.
+func TestPortConnectNotUnsolicited(t *testing.T) {
+	r := startRouter(t, testNetId)
 
-	r.mu.Lock()
-	for i := 0; i < ads.NumPortsMax; i++ {
-		port, _ := r.allocatePort()
-		_ = r.bindPort(port, kindClient, ac, nil)
+	c, err := net.Dial("tcp", r.Address())
+	if err != nil {
+		t.Fatalf("dial router: %v", err)
 	}
-	r.mu.Unlock()
+	defer c.Close()
 
-	openPay := ads.OpenPortRequest{NetId: testNetId}.Encode()
-	r.handleControlFrame(ac, requestHeader(ads.CmdOpenPort, 1, testNetId, 0, 0, openPay),
-		openPay)
-	_, resp := pc.nextFrame(t)
-	or, _ := ads.ParseOpenPortResponse(resp)
-	if or.Result != ads.ErrNoMoreQueues.Code {
-		t.Fatalf("exhausted open result = 0x%04X, want 0x%04X", or.Result, ads.ErrNoMoreQueues.Code)
+	// No request sent: the router must stay silent.
+	c.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if n, err := c.Read(make([]byte, 1)); err == nil {
+		t.Fatalf("router sent %d unsolicited byte(s) on accept", n)
+	} else {
+		var ne net.Error
+		if !errors.As(err, &ne) || !ne.Timeout() {
+			t.Fatalf("read on idle conn = %v, want a timeout", err)
+		}
+	}
+
+	// After the request, the 14-byte response arrives.
+	c.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := c.Write(ads.EncodePortConnectRequest()); err != nil {
+		t.Fatalf("write PortConnect request: %v", err)
+	}
+	buf := make([]byte, ads.PortConnectResponseSize)
+	if _, err := io.ReadFull(c, buf); err != nil {
+		t.Fatalf("read PortConnect response: %v", err)
+	}
+	if _, _, err := ads.ParsePortConnectResponse(buf); err != nil {
+		t.Fatalf("parse PortConnect response: %v", err)
 	}
 }
 
@@ -309,40 +297,86 @@ func TestRegisterPortControl(t *testing.T) {
 	}
 }
 
-// TestClosePortForeign checks that a conn cannot close a port owned by
-// another conn.
-func TestClosePortForeign(t *testing.T) {
-	r := newTestRouter()
-	acA, pcA := newPipeConn()
-	acB, pcB := newPipeConn()
+// TestAdsLibStyleSourcePortPreserved is the safety requirement for the
+// C++ harnesses: an AdsLib-style client — raw AoE frames with a
+// self-chosen source port, NO PortConnect — still works end-to-end
+// through the router, and responses preserve its SourcePort.
+func TestAdsLibStyleSourcePortPreserved(t *testing.T) {
+	r := startRouter(t, testNetId)
+	startServer(t, r, 851)
 
-	openPay := ads.OpenPortRequest{NetId: testNetId}.Encode()
-	r.handleControlFrame(acA, requestHeader(ads.CmdOpenPort, 1, testNetId, 0, 0, openPay),
-		openPay)
-	pcA.nextFrame(t) // port 30000 owned by acA
+	c, err := net.Dial("tcp", r.Address())
+	if err != nil {
+		t.Fatalf("dial router: %v", err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(10 * time.Second))
 
-	closePay := ads.ClosePortRequest{Port: 30000}.Encode()
-	r.handleControlFrame(acB, requestHeader(ads.CmdClosePort, 2, testNetId, 0, 0, closePay),
-		closePay)
-	_, resp := pcB.nextFrame(t)
-	rr, _ := ads.ParseResultResponse(resp)
-	if rr.Result != ads.ErrPortNotRegistered.Code {
-		t.Fatalf("foreign close result = 0x%04X, want 0x%04X", rr.Result, ads.ErrPortNotRegistered.Code)
+	// AdsLib opens its port locally: no handshake, a self-chosen source
+	// port stamped straight onto ordinary AoE frames.
+	const srcPort = uint16(30055)
+	payload := []byte("adslib-read")
+	req := requestHeader(ads.CmdRead, 5, testNetId, 851, srcPort, payload)
+	if _, err := c.Write(ads.EncodeFrame(req, payload)); err != nil {
+		t.Fatalf("request write: %v", err)
 	}
 
-	r.mu.Lock()
-	p := r.portOf(30000)
-	r.mu.Unlock()
-	if p == nil {
-		t.Fatal("port 30000 released by foreign close")
+	// Decoding the reply as an AoE frame also proves the router sent no
+	// unsolicited PortConnect blob in front of it.
+	hdr, resp := readFrame(t, c)
+	if hdr.StateFlags != ads.StateFlagResponse || hdr.InvokeId != 5 || hdr.ErrorCode != 0 {
+		t.Fatalf("response header = %+v", hdr)
+	}
+	if hdr.TargetPort != srcPort {
+		t.Fatalf("response TargetPort = %d, want the client's claimed %d",
+			hdr.TargetPort, srcPort)
+	}
+	if hdr.SourcePort != 851 {
+		t.Fatalf("response SourcePort = %d, want 851", hdr.SourcePort)
+	}
+	if string(resp) != "pong" {
+		t.Fatalf("response payload = %q, want %q", resp, "pong")
+	}
+}
+
+// TestPlainFirstFrameNotPortConnect checks a plain AoE frame as the very
+// first bytes on a conn is not misread as a PortConnect request: it falls
+// through to the normal frame loop and gets a normal AoE response.
+func TestPlainFirstFrameNotPortConnect(t *testing.T) {
+	r := startRouter(t, testNetId)
+
+	c, err := net.Dial("tcp", r.Address())
+	if err != nil {
+		t.Fatalf("dial router: %v", err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(10 * time.Second))
+
+	// Data frame first, no server on 851: the router must answer with
+	// ErrPortNotRegistered — as an AoE frame, not a PortConnect blob.
+	payload := []byte("first-bytes")
+	req := requestHeader(ads.CmdRead, 11, testNetId, 851, 30000, payload)
+	if _, err := c.Write(ads.EncodeFrame(req, payload)); err != nil {
+		t.Fatalf("request write: %v", err)
+	}
+
+	hdr, _ := readFrame(t, c)
+	if hdr.CmdId != ads.CmdRead || hdr.InvokeId != 11 || hdr.StateFlags != ads.StateFlagResponse {
+		t.Fatalf("response = %+v, want the AoE reply to the first frame", hdr)
+	}
+	if hdr.ErrorCode != ads.ErrPortNotRegistered.Code {
+		t.Fatalf("error code = 0x%04X, want 0x%04X",
+			hdr.ErrorCode, ads.ErrPortNotRegistered.Code)
 	}
 }
 
 // TestServeConnPoolExhaustion checks the known-limitation path in
 // serveConn: with the client pool full, an inbound conn gets a bare TCP
-// close instead of the 0x0508 error openPort would return lazily (the
-// rejection is logged; see serveConn's doc comment). The exhausted path
-// never reads from the conn, so calling serveConn synchronously is safe.
+// close instead of an error frame (the rejection is logged; see
+// serveConn's doc comment). The exhausted path never reads from the conn,
+// so calling serveConn synchronously is safe. This also covers the old
+// CmdOpenPort exhaustion case: with PortConnect, a full pool simply never
+// reaches the handshake.
 func TestServeConnPoolExhaustion(t *testing.T) {
 	r := newTestRouter()
 

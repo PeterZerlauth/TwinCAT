@@ -326,7 +326,7 @@ func (rt *route) readLoop() {
 	if c.isTLS {
 		rt.owner.readFramesSecure(c)
 	} else {
-		rt.owner.readFrames(c)
+		rt.owner.readFrames(c, c)
 	}
 
 	rt.mu.Lock()
