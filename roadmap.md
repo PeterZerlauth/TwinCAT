@@ -438,7 +438,11 @@ User said "all" — executing every split serially, one per phase.
 - **ads/errors.go — DONE (4e03212):** code tables + codeName -> `errors_tables.go`.
 - **benchmark/sweep.go — DONE (bca8064):** orchestration (runGoSweep/result/sweepSetup/Options/windows) kept; workers+measurement -> `sweep_ops.go`; CSV/percentile/naming/makePayload -> `sweep_report.go`.
 - **server/handler.go — DONE (279387a):** dispatch core (arenaPool/HandleFrame/dispatch/responseHeader) kept; read/write ops + clampRead -> `handler_ops.go`.
-- the test splits — TODO.
+- **router/dispatch_test.go — DONE (1af4ba9):** dispatch core + lifecycle + handleFrame kept; 6 TestDeliver* -> `dispatch_deliver_test.go`.
+- **server/handler_test.go — DONE (249a580):** core/control + helpers kept; read/write ops -> `handler_ops_test.go`; symbol download/bigtype -> `handler_symbol_test.go`.
+- **integration/client/client_test.go — DONE (2673504):** core + shared helpers/consts kept; symbol tests -> `client_symbols_test.go`; notification tests -> `client_notify_test.go`.
+- **client/api_test.go — DONE (9cf2eda):** fake/dial/connect kept; -> `api_device_test.go`, `api_symbol_test.go`, `api_rw_test.go`, `api_error_test.go`.
+- client/notify_test.go (610) — intentionally skipped: cohesive notification suite, barely over threshold (user decision).
 
 ### Production (>400) — proposed splits
 - **ads/symbol.go (415)** -> `symbol.go` (SymbolEntry type, ParseSymbolEntries/
