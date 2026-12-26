@@ -406,9 +406,13 @@ StartProcess, DeviceInfo, AddDevNote/DelDevNote, FileFindData). Remaining gaps
   index-group split is NOT clean (groups are inline switch cases calling other
   methods) — responsibility split chosen instead. Re-grep handler.go for current
   line numbers before moving.
-- **Phase 3 — TODO:** file-op request/response codecs into `ads/` (ads/ has
-  FileFindData + FOpenFlags but NOT the FOpen/FRead/FWrite/FDelete/FRename op
-  codecs). Refactor `client/adsfile.go` + `server/adsfile.go` to use them.
+- **Phase 3 — DONE (19f877c):** file-service codecs moved into `ads/`. Recon
+  showed FOpen/FRead/FWrite/FDelete already share ads.ReadWriteRequest; the
+  real gaps were the TcFileFindData encoder and the FRENAME NUL pair. Added
+  `ads.EncodeFileFindData` (pairs with ParseFileFindData), `ads.EncodeNulPair`
+  + `ads.SplitNulPair`, and `ads/adsfile_test.go`. `server/adsfile.go`
+  (fileFindDataImage, splitNulPair), `client/adsfile.go` (RenameFile) and its
+  test now use the shared codecs.
 - **Phase 4 — TODO:** split `server/adsfile.go` (507 lines) by operation.
 
 Constraints: comments ≤2 lines / ~50 chars (binding); serial only (no
