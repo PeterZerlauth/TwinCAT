@@ -251,6 +251,20 @@ func (c *Client) SetTimeout(d time.Duration) error {
 }
 
 // Refactor, because it was not working on windows
+
+// go run .
+// 2026/12/26 14:46:11 Connecting to TwinCAT...
+// 2026/12/26 14:46:11 [ADS] connectRouter: starting
+// 2026/12/26 14:46:11 [ADS] dialing router: 127.0.0.1:48898
+// 2026/12/26 14:46:11 [ADS] TCP connected: 127.0.0.1:55926 -> 127.0.0.1:48898
+// 2026/12/26 14:46:11 [ADS] PortConnect TX: 00 10 02 00 00 00 00 00
+// 2026/12/26 14:46:11 [ADS] PortConnect RX header: 00 10 08 00 00 00
+// 2026/12/26 14:46:11 [ADS] PortConnect RX payload: C0 A8 38 01 01 01 3D 80
+// 2026/12/26 14:46:11 [ADS] PortConnect SUCCESS: NetID=192.168.56.1.1.1 Port=32829
+// 2026/12/26 14:46:11 [ADS] router ready: NetID=192.168.56.1.1.1 Port=32829
+// 2026/12/26 14:46:11 Connected successfully
+// 2026/12/26 14:46:11 [ADS] readLoop started
+// 2026/12/26 14:46:21 Closing ADS connection
 func (c *Client) Connect(netId string, port uint16) error {
 	var nid ads.NetId
 
