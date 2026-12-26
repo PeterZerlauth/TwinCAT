@@ -265,7 +265,7 @@ surrounding bugs:
 18. **Re-verify against real TwinCAT (cannot be done from the sandbox).** The synchronous
     `request` is exactly what the rewrite replaced because "it was not working on windows."
     The working theory is that the failure was the **OpenPort handshake**, not the async
-    transport itself — but confirm once this lands: re-run `Connect` + `GetHandle` +
+    transport itself — but confirm once this lands: re-run `Connect` + `CreateVariableHandle` +
     Read/Write + a notification subscription against the real router. If the channel-based
     `request` regresses on Windows, the fallback is the inline push-demux variant (keep
     `request` synchronous but skip/serve `CmdDevNote` frames until the matching response

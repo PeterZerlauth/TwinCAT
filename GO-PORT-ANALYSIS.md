@@ -527,8 +527,8 @@ func (c *Client) ReadGroup(group uint16, offset, size uint32) ([]byte, error)
 func (c *Client) WriteGroup(group uint16, offset uint32, data []byte) error
 func (c *Client) ReadByHandle(handle, size uint32) ([]byte, error)
 func (c *Client) WriteByHandle(handle uint32, data []byte) error
-func (c *Client) GetHandle(name string) (uint32, error)
-func (c *Client) ReleaseHandle(handle uint32) error
+func (c *Client) CreateVariableHandle(name string) (uint32, error)
+func (c *Client) DeleteVariableHandle(handle uint32) error
 // device, state and symbol metadata:
 func (c *Client) GetState() (State, error)
 func (c *Client) SetState(st State, data ...byte) error

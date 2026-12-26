@@ -81,9 +81,9 @@ C++ source: `SymbolAccess.cpp` (`SymbolAccess::GetSymbolInfo` etc.),
 `AdsDevice::GetHandle`.
 
 ```go
-func (c *Client) GetHandle(dst ads.Addr, name string) (uint32, error)
+func (c *Client) CreateVariableHandle(dst ads.Addr, name string) (uint32, error)
 //   READ group=IGrpSymHndByName offset=0 payload=name → u32 handle
-func (c *Client) ReleaseHandle(dst ads.Addr, handle uint32) error
+func (c *Client) DeleteVariableHandle(dst ads.Addr, handle uint32) error
 //   group=IGrpSymReleaseHnd
 func (c *Client) ListSymbols(dst ads.Addr) ([]ads.SymbolEntry, error)
 //   SYM_UPLOADINFO → {count,size}; SYM_UPLOAD → blob; ads.ParseSymbolEntries
@@ -95,7 +95,7 @@ Handle cache: optional `map[string]uint32` on Client for repeated access
 `Client`, invalidate on error.
 
 Tests: against the `server` package's symbol table in an integration test
-(see root roadmap milestone 2): GetHandle known/unknown, ListSymbols count.
+(see root roadmap milestone 2): CreateVariableHandle known/unknown, ListSymbols count.
 
 ## C4. `read.go` — read operations
 

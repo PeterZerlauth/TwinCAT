@@ -26,7 +26,7 @@
   the "Secure ADS — full integration test" gap from roadmap.md.
 - **Handler benchmarks** (`server/benchmark_test.go`, `client/benchmark_test.go`):
   allocation rates for the Read/Write/ReadWrite/ReadDeviceInfo/ReadState handler
-  paths and the client `ReleaseHandle` path.
+  paths and the client `DeleteVariableHandle` path.
 
 ### Changed
 - **RPC registration**: the manual `RpcMethod`/`RpcParam`/`RegisterRpcMethod` are now
@@ -54,7 +54,7 @@
 - **`readErrorPayload` stale `ReadLength`**: reused arena memory could leave garbage
   in the unread `ReadLength` field (clients reject read errors with ReadLength ≠ 0);
   the field is now explicitly zeroed.
-- **Router/client shared arenas removed**: the TLS-handshake and `ReleaseHandle`
+- **Router/client shared arenas removed**: the TLS-handshake and `DeleteVariableHandle`
   allocations (rare, per-connection paths) use plain `make` again, removing the same
   race class from `router/` and `client/`.
 - **Router localhost NetId alias**: the router now treats `ads.NetIdLocalhost`

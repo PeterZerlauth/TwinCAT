@@ -20,7 +20,7 @@
 | `WriteControl` | ✅ | `WriteControl`, `handleWriteControl` |
 | `ReadDeviceInfo` | ✅ | `ReadDeviceInfo`, `deviceInfoPayload` |
 | `SymbolInfo` (raw 0xF009) | ✅ | `SymbolInfoRaw` — hits wire on **every** op, no cache |
-| `SymbolInfoByHandle` | ✅ | `GetHandle` / `ReleaseHandle` |
+| `SymbolInfoByHandle` | ✅ | `CreateVariableHandle` / `DeleteVariableHandle` |
 | `SymbolList` | ✅ | `ListSymbols`, `DataTypes` |
 | `DownloadSymbols` | ✅ | `DownloadSymbols` |
 | `RPCInvoke` | ✅ | `InvokeRpcMethod` with full wire format (0xF00D/0xF00E) |

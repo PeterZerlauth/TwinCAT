@@ -624,7 +624,7 @@ OnReadWrite func(indexGroup, indexOffset uint, readSize int, writeData []byte) (
   request header, so a hooked server cannot serve the name-based index
   groups (they carry the symbol name in the tail — e.g. IGrpSymValByName
   0xF004, and the 0xF003 name→handle lookup the client's `Read`/`Write` /
-  `GetHandle` go through). Custom groups and handle-based groups work.
+  `CreateVariableHandle` go through). Custom groups and handle-based groups work.
 - **Contract** (documented on the fields): set the hooks before
   `Start`/`Serve`, like the symbol table; hooks run without holding any
   server lock, so changing a hook while serving is a data race; `s.Table()`
