@@ -77,7 +77,7 @@ package, an AMS **router** service, a synchronous **client**, and an ADS
 
 ## Comment rework — HIGH priority (2026-12-26)
 
-**Status: IN FLIGHT — per-package sweep agents running; gate + commit pending.**
+**Status: DONE — sweep committed (7e22e25, pushed); all gates green, comments-only proven.**
 
 Rework ALL code comments to the new house style (AGENTS.md "Key
 conventions"): **LSP-tooltips only — max 2 lines, ~50 chars wide, first

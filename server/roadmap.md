@@ -577,15 +577,18 @@ To reach full functional parity with the range 0xF003–0xF00C specified in the
 standing directive, the following index groups must be handled by the server
 (wire formats: GO-PORT-ANALYSIS.md §15):
 
-- [ ] `IGrpSymInfoByName` (0xF007): Return basic symbol information (name, type,
+- [x] `IGrpSymInfoByName` (0xF007): Return basic symbol information (name, type,
   size) by name. (Investigation: `SymbolInfoByName` is the non-extended version
   of 0xF009).
-- [ ] `IGrpSymVersion` (0xF008): Return the version/revision of a symbol.
-- [ ] `IGrpSymDownload` (0xF00A): Handle symbol table download requests. In an
+- [x] `IGrpSymVersion` (0xF008): Return the version/revision of a symbol.
+- [x] `IGrpSymDownload` (0xF00A): Handle symbol table download requests. In an
   in-memory server, this might be a no-op or an error (ERR_NOT_SUPPORTED)
   unless a mechanism to "load" symbols is added.
 
 Tests: Table-driven tests in `handler_test.go` covering each group's request/response.
+
+**Status: DONE — all three handled in `server/handler.go` (0xF007/0xF008/0xF00A)
+with table-driven tests; checkboxes updated 2026-12-26.**
 
 ---
 
