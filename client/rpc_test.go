@@ -43,18 +43,10 @@ func rpcErrPayload(code uint32) []byte {
 }
 
 // rpcTestClient connects a fake-routed client to the test target; the
-// handler answers the RPC queries, the wrapper answers the port open.
+// handler answers the RPC queries (the fake's PortConnect opened the port).
 func rpcTestClient(t *testing.T, handle func(ads.Header, []byte) *fakeResp) *Client {
 	t.Helper()
-	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
-		if hdr.CmdId == ads.CmdOpenPort {
-			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
-		}
-		return handle(hdr, payload)
-	})
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
+	c := newFakeClient(t, time.Second, handle)
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}

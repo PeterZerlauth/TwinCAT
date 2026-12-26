@@ -3,7 +3,6 @@ package client
 import (
 	"encoding/binary"
 	"fmt"
-	"log"
 	"sort"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
@@ -15,17 +14,9 @@ import (
 // round-trip to learn it.
 const symbolInfoReadSize = 1 << 16
 
-// GetHandle resolves a symbol name to its handle (index group 0xF003,
-// IGrpSymHndByName): a READ whose payload is the 12-byte request header
-// followed by the name; the response data is the u32 handle.
-//
-// Successful lookups are cached (name→handle plus the reverse handle→name
-// map); a failed lookup invalidates any cached entry for the name, since a
-// stale handle is the usual cause. Handles are port-scoped: they are
-// dropped when the port closes.
+// GetHandle resolves a symbol name to its u32 handle (0xF003),
+// caching the result. Handles are port-scoped.
 func (c *Client) GetHandle(name string) (uint32, error) {
-	log.Printf("[ADS] GetHandle: name=%q", name)
-
 	if name == "" {
 		return 0, fmt.Errorf("client: empty symbol name")
 	}
@@ -36,11 +27,8 @@ func (c *Client) GetHandle(name string) (uint32, error) {
 	c.cacheMu.Unlock()
 
 	if ok {
-		log.Printf("[ADS] GetHandle: cache hit name=%q handle=0x%08X", name, h)
 		return h, nil
 	}
-
-	log.Printf("[ADS] GetHandle: cache miss name=%q", name)
 
 	// Symbol name with NULL terminator.
 	writeData := append([]byte(name), 0)
@@ -53,7 +41,6 @@ func (c *Client) GetHandle(name string) (uint32, error) {
 		writeData,
 	)
 	if err != nil {
-		log.Printf("[ADS] GetHandle: ReadWrite failed: %v", err)
 		return 0, err
 	}
 
@@ -67,8 +54,6 @@ func (c *Client) GetHandle(name string) (uint32, error) {
 	handle := binary.LittleEndian.Uint32(data)
 
 	c.cachePut(name, handle)
-
-	log.Printf("[ADS] GetHandle: success name=%q handle=0x%08X", name, handle)
 
 	return handle, nil
 }

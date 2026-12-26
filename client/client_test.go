@@ -46,16 +46,8 @@ func newFakeClient(t *testing.T, timeout time.Duration, handle func(ads.Header, 
 	return c
 }
 
-// openPortHandler answers CmdOpenPort with the given port and ignores
-// everything else.
-func openPortHandler(port uint16) func(ads.Header, []byte) *fakeResp {
-	return func(hdr ads.Header, payload []byte) *fakeResp {
-		if hdr.CmdId == ads.CmdOpenPort {
-			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: port}.Encode()}
-		}
-		return nil
-	}
-}
+// silentHandler never answers a request frame (timeout tests).
+func silentHandler(ads.Header, []byte) *fakeResp { return nil }
 
 // readDataPayload builds a CmdRead success payload: {result, length, data}.
 func readDataPayload(data []byte) []byte {
@@ -91,112 +83,26 @@ func parseReadWriteReq(t *testing.T, payload []byte) (group, offset, readSize, w
 	return group, offset, readSize, writeSize, payload[16:]
 }
 
-func TestOpenPort(t *testing.T) {
-	c := newFakeClient(t, time.Second, openPortHandler(testPort))
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
+// handleLookupReq converts a GetHandle ReadWrite (0xF003, name as write
+// data) into the CmdRead shape the test handlers script.
+func handleLookupReq(hdr ads.Header, payload []byte) (ads.Header, []byte, bool) {
+	if hdr.CmdId != ads.CmdReadWrite || len(payload) < 16 ||
+		binary.LittleEndian.Uint32(payload[0:4]) != ads.IGrpSymHndByName {
+		return hdr, nil, false
 	}
-	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
-		t.Fatalf("Connect: %v", err)
-	}
-	addr := c.LocalAddr()
-	if addr.Port != testPort {
-		t.Errorf("port = %d, want %d", addr.Port, testPort)
-	}
-	want := mustTestNetId(t)
-	if addr.NetId != want {
-		t.Errorf("netId = %v, want %v", addr.NetId, want)
-	}
-}
-
-func TestOpenPortIdempotent(t *testing.T) {
-	var opens int
-	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
-		if hdr.CmdId == ads.CmdOpenPort {
-			opens++
-			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
-		}
-		return nil
-	})
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("first OpenPort: %v", err)
-	}
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("second OpenPort: %v", err)
-	}
-	if opens != 2 {
-		t.Errorf("router saw %d opens, want 2", opens)
-	}
-	if c.LocalAddr().Port != testPort {
-		t.Errorf("port = %d, want %d", c.LocalAddr().Port, testPort)
-	}
-}
-
-func TestOpenPortExhausted(t *testing.T) {
-	code := uint32(ads.ErrNoMoreQueues.Code)
-	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
-		if hdr.CmdId == ads.CmdOpenPort {
-			return &fakeResp{
-				code:    code,
-				payload: ads.OpenPortResponse{Result: code}.Encode(),
-			}
-		}
-		return nil
-	})
-	err := c.OpenPort()
-	if !errors.Is(err, ads.ErrNoMoreQueues) {
-		t.Fatalf("OpenPort error = %v, want ErrNoMoreQueues", err)
-	}
-	if c.LocalAddr().Port != 0 {
-		t.Errorf("port = %d after failed open, want 0", c.LocalAddr().Port)
-	}
-}
-
-func TestClosePort(t *testing.T) {
-	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
-		switch hdr.CmdId {
-		case ads.CmdOpenPort:
-			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
-		case ads.CmdClosePort:
-			return &fakeResp{payload: ads.ResultResponse{Result: 0}.Encode()}
-		}
-		return nil
-	})
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
-	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
-		t.Fatalf("Connect: %v", err)
-	}
-	if err := c.ClosePort(); err != nil {
-		t.Fatalf("ClosePort: %v", err)
-	}
-	if c.LocalAddr().Port != 0 {
-		t.Errorf("port = %d after ClosePort, want 0", c.LocalAddr().Port)
-	}
-	// Closing a closed port is a no-op (no frame sent, no error).
-	if err := c.ClosePort(); err != nil {
-		t.Fatalf("second ClosePort: %v", err)
-	}
-}
-
-func TestDataRequestRequiresPort(t *testing.T) {
-	c := newFakeClient(t, time.Second, openPortHandler(testPort))
-	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
-		t.Fatalf("Connect: %v", err)
-	}
-	_, err := c.ReadByHandle(1, 4)
-	if !errors.Is(err, ads.ErrPortNotOpen) {
-		t.Fatalf("ReadByHandle without port: err = %v, want ErrPortNotOpen", err)
-	}
+	out := make([]byte, 12, 12+len(payload)-16)
+	binary.LittleEndian.PutUint32(out[0:4], ads.IGrpSymHndByName)
+	binary.LittleEndian.PutUint32(out[4:8], binary.LittleEndian.Uint32(payload[4:8]))
+	binary.LittleEndian.PutUint32(out[8:12], binary.LittleEndian.Uint32(payload[8:12]))
+	out = append(out, payload[16:]...)
+	hdr.CmdId = ads.CmdRead
+	return hdr, out, true
 }
 
 func TestReadMatching(t *testing.T) {
 	value := []byte{42, 0, 0, 0}
 	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
-		case ads.CmdOpenPort:
-			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
 		case ads.CmdRead:
 			group, offset, size, _ := parseReadReq(t, payload)
 			if group != ads.IGrpSymValByHnd || offset != 1 || size != 4 {
@@ -213,9 +119,6 @@ func TestReadMatching(t *testing.T) {
 		}
 		return nil
 	})
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -235,8 +138,6 @@ func TestStaleResponseDiscarded(t *testing.T) {
 	var reqs int
 	c := newFakeClient(t, 150*time.Millisecond, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
-		case ads.CmdOpenPort:
-			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
 		case ads.CmdRead:
 			reqs++
 			switch reqs {
@@ -249,9 +150,6 @@ func TestStaleResponseDiscarded(t *testing.T) {
 		}
 		return nil
 	})
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -273,15 +171,7 @@ func TestStaleResponseDiscarded(t *testing.T) {
 }
 
 func TestNoResponseTimeout(t *testing.T) {
-	c := newFakeClient(t, 100*time.Millisecond, func(hdr ads.Header, payload []byte) *fakeResp {
-		if hdr.CmdId == ads.CmdOpenPort {
-			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
-		}
-		return nil // never answer data requests
-	})
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
+	c := newFakeClient(t, 100*time.Millisecond, silentHandler)
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -298,16 +188,11 @@ func TestNoResponseTimeout(t *testing.T) {
 func TestCloseDuringRequest(t *testing.T) {
 	c := newFakeClient(t, 5*time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
-		case ads.CmdOpenPort:
-			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
 		case ads.CmdRead:
 			return &fakeResp{payload: readDataPayload([]byte{0}), delay: 300 * time.Millisecond}
 		}
 		return nil
 	})
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -333,10 +218,7 @@ func TestCloseDuringRequest(t *testing.T) {
 }
 
 func TestOperationsAfterClose(t *testing.T) {
-	c := newFakeClient(t, time.Second, openPortHandler(testPort))
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
+	c := newFakeClient(t, time.Second, silentHandler)
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -363,16 +245,11 @@ func TestHeaderErrorCode(t *testing.T) {
 	// Router errors arrive in the header ErrorCode (empty payload).
 	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
-		case ads.CmdOpenPort:
-			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
 		case ads.CmdRead:
 			return &fakeResp{code: uint32(ads.ErrPortNotRegistered.Code)}
 		}
 		return nil
 	})
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -386,8 +263,6 @@ func TestPayloadResultError(t *testing.T) {
 	// Server data errors arrive in the payload Result; the header stays 0.
 	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
-		case ads.CmdOpenPort:
-			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
 		case ads.CmdRead:
 			p := make([]byte, 8)
 			binary.LittleEndian.PutUint32(p[0:4], uint32(ads.ErrSymbolNotFound.Code))
@@ -395,9 +270,6 @@ func TestPayloadResultError(t *testing.T) {
 		}
 		return nil
 	})
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -408,7 +280,7 @@ func TestPayloadResultError(t *testing.T) {
 }
 
 func TestNextInvokeIdSkipsZero(t *testing.T) {
-	c := newFakeClient(t, time.Second, openPortHandler(testPort))
+	c := newFakeClient(t, time.Second, silentHandler)
 	c.invokeId = ^uint32(0) // wrap on the next call
 	if got := c.nextInvokeId(); got != 1 {
 		t.Errorf("nextInvokeId after wrap = %d, want 1", got)
@@ -424,17 +296,12 @@ func TestStateFlagsMismatch(t *testing.T) {
 	// error (ads.ErrSyncResInvalid).
 	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
-		case ads.CmdOpenPort:
-			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
 		case ads.CmdRead:
 			// A misbehaving peer answering with the REQUEST flag set.
 			return &fakeResp{payload: readDataPayload([]byte{0}), stateRequest: true}
 		}
 		return nil
 	})
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}

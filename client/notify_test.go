@@ -3,6 +3,7 @@ package client
 import (
 	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -22,19 +23,39 @@ import (
 // caller's goroutine while responses are written from the fake's reader
 // goroutine; net.Pipe serializes concurrent writes, and frames arrive (and
 // are processed) in write order.
+//
+// The fake answers the PortConnect handshake (raw bytes, before any frame)
+// and then runs the DecodeFrame response loop.
 func newPushFake(t *testing.T, timeout time.Duration, handle func(ads.Header, []byte) *fakeResp) (*Client, func(invokeId uint32, payload []byte)) {
 	t.Helper()
 	cconn, sconn := net.Pipe()
 	routNetId := mustTestNetId(t)
 
-	c := newClient(cconn, timeout)
+	// Built without newClient: the readLoop must start only after the
+	// PortConnect handshake, which reads raw bytes off the conn.
+	c := NewClient()
+	c.timeout = timeout
+	c.conn = cconn
 	go func() {
+		if _, err := io.ReadFull(sconn, make([]byte, ads.PortConnectRequestSize)); err != nil {
+			return
+		}
+		if _, err := sconn.Write(ads.EncodePortConnectResponse(routNetId, testPort)); err != nil {
+			return
+		}
 		for {
 			hdr, payload, err := ads.DecodeFrame(sconn)
 			if err != nil {
 				return
 			}
 			resp := handle(hdr, payload)
+			if resp == nil && hdr.CmdId == ads.CmdReadWrite {
+				// GetHandle resolves via ReadWrite 0xF003; retry
+				// handlers that script the CmdRead lookup shape.
+				if h2, p2, ok := handleLookupReq(hdr, payload); ok {
+					resp = handle(h2, p2)
+				}
+			}
 			if resp == nil {
 				continue
 			}
@@ -63,6 +84,10 @@ func newPushFake(t *testing.T, timeout time.Duration, handle func(ads.Header, []
 			}
 		}
 	}()
+	if err := c.portConnect(); err != nil {
+		t.Fatalf("portConnect: %v", err)
+	}
+	go c.readLoop(cconn)
 	t.Cleanup(func() {
 		_ = sconn.Close()
 		_ = c.Close()
@@ -164,14 +189,13 @@ func notifyHandler(t *testing.T, name string, want ads.AddDevNoteRequest, addRes
 	t.Helper()
 	return func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
-		case ads.CmdOpenPort:
-			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
 		case ads.CmdRead:
 			group, _, _, tail := parseReadReq(t, payload)
 			switch group {
 			case ads.IGrpSymHndByName:
-				if string(tail) != name {
-					t.Errorf("GetHandle name = %q, want %q", tail, name)
+				// 0xF003 lookups carry the name NUL-terminated.
+				if string(tail) != name+"\x00" {
+					t.Errorf("GetHandle name = %q, want %q", tail, name+"\x00")
 				}
 				return &fakeResp{payload: readDataPayload([]byte{1, 0, 0, 0})}
 			case ads.IGrpSymInfoByNameEx:
@@ -223,9 +247,6 @@ func TestNotificationsCycleDelivery(t *testing.T) {
 		CycleTime: 100000, // 10ms in 100ns wire units
 	}
 	c, push := newPushFake(t, time.Second, notifyHandler(t, "MAIN.nCounter", want, addDevNoteResp(0, 77)))
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -283,9 +304,6 @@ func TestNotificationsOnCha(t *testing.T) {
 		TransMode: ads.TransServerOnCha,
 	}
 	c, push := newPushFake(t, time.Second, notifyHandler(t, "MAIN.byFlag", want, addDevNoteResp(0, 78)))
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -311,8 +329,6 @@ func TestNotificationsErrors(t *testing.T) {
 		var addSeen bool
 		c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 			switch hdr.CmdId {
-			case ads.CmdOpenPort:
-				return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
 			case ads.CmdRead:
 				group, _, _, _ := parseReadReq(t, payload)
 				if group == ads.IGrpSymHndByName {
@@ -323,9 +339,6 @@ func TestNotificationsErrors(t *testing.T) {
 			}
 			return nil
 		})
-		if err := c.OpenPort(); err != nil {
-			t.Fatalf("OpenPort: %v", err)
-		}
 		if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 			t.Fatalf("Connect: %v", err)
 		}
@@ -341,8 +354,6 @@ func TestNotificationsErrors(t *testing.T) {
 	t.Run("AddPayloadError", func(t *testing.T) {
 		c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 			switch hdr.CmdId {
-			case ads.CmdOpenPort:
-				return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
 			case ads.CmdRead:
 				group, _, _, _ := parseReadReq(t, payload)
 				switch group {
@@ -356,9 +367,6 @@ func TestNotificationsErrors(t *testing.T) {
 			}
 			return nil
 		})
-		if err := c.OpenPort(); err != nil {
-			t.Fatalf("OpenPort: %v", err)
-		}
 		if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 			t.Fatalf("Connect: %v", err)
 		}
@@ -373,8 +381,6 @@ func TestNotificationsErrors(t *testing.T) {
 		// request returns it before the payload is parsed.
 		c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 			switch hdr.CmdId {
-			case ads.CmdOpenPort:
-				return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
 			case ads.CmdRead:
 				group, _, _, _ := parseReadReq(t, payload)
 				switch group {
@@ -388,9 +394,6 @@ func TestNotificationsErrors(t *testing.T) {
 			}
 			return nil
 		})
-		if err := c.OpenPort(); err != nil {
-			t.Fatalf("OpenPort: %v", err)
-		}
 		if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 			t.Fatalf("Connect: %v", err)
 		}
@@ -403,8 +406,6 @@ func TestNotificationsErrors(t *testing.T) {
 	t.Run("AddResponseWithoutHandle", func(t *testing.T) {
 		c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 			switch hdr.CmdId {
-			case ads.CmdOpenPort:
-				return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
 			case ads.CmdRead:
 				group, _, _, _ := parseReadReq(t, payload)
 				switch group {
@@ -418,9 +419,6 @@ func TestNotificationsErrors(t *testing.T) {
 			}
 			return nil
 		})
-		if err := c.OpenPort(); err != nil {
-			t.Fatalf("OpenPort: %v", err)
-		}
 		if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 			t.Fatalf("Connect: %v", err)
 		}
@@ -448,9 +446,6 @@ func TestDelNotification(t *testing.T) {
 		}
 		return notify(hdr, payload)
 	})
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -486,16 +481,11 @@ func TestDelNotification(t *testing.T) {
 	// comes down too (the server has no such notification either).
 	c2 := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
-		case ads.CmdOpenPort:
-			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
 		case ads.CmdDelDevNote:
 			return &fakeResp{payload: resultPayload(ads.ErrNotifyHandleInvalid.Code)}
 		}
 		return nil
 	})
-	if err := c2.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
 	if err := c2.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -532,9 +522,6 @@ func TestNotificationsClose(t *testing.T) {
 		TransMode: ads.TransServerOnCha,
 	}
 	c := newFakeClient(t, time.Second, notifyHandler(t, "MAIN.nCounter", want, addDevNoteResp(0, 77)))
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -564,8 +551,9 @@ func TestDeliverSampleOverflow(t *testing.T) {
 	// White-box: register a channel directly and overflow it. The ring
 	// policy drops the oldest undelivered sample, so after more than
 	// notifyChanBuf deliveries exactly the newest notifyChanBuf samples
-	// remain, in order.
-	c := newFakeClient(t, time.Second, openPortHandler(testPort))
+	// remain, in order. The fake's PortConnect already opened the port;
+	// the silent handler keeps deliverSample off the wire.
+	c := newFakeClient(t, time.Second, func(ads.Header, []byte) *fakeResp { return nil })
 	ch := make(chan ads.Sample, notifyChanBuf)
 	c.notifyMu.Lock()
 	c.notifies[1] = ch
@@ -605,8 +593,6 @@ func TestPushDoesNotDisturbRequest(t *testing.T) {
 	invokeCh := make(chan uint32, 1)
 	c, push := newPushFake(t, 2*time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
-		case ads.CmdOpenPort:
-			return &fakeResp{payload: ads.OpenPortResponse{Result: 0, Port: testPort}.Encode()}
 		case ads.CmdRead:
 			invokeCh <- hdr.InvokeId
 			time.Sleep(50 * time.Millisecond)
@@ -614,9 +600,6 @@ func TestPushDoesNotDisturbRequest(t *testing.T) {
 		}
 		return nil
 	})
-	if err := c.OpenPort(); err != nil {
-		t.Fatalf("OpenPort: %v", err)
-	}
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
