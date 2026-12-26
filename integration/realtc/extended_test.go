@@ -1,0 +1,245 @@
+//go:build realtc
+
+package realtc
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/client"
+)
+
+// TestRpcMethod: 0xF00D/0xF00E; opt-in via REALTC_RPC.
+func TestRpcMethod(t *testing.T) {
+	if !envSet("REALTC_RPC") {
+		t.Skip("set REALTC_RPC + REALTC_RPC_METHOD to run")
+	}
+	method := os.Getenv("REALTC_RPC_METHOD")
+	if method == "" {
+		t.Skip("set REALTC_RPC_METHOD to run")
+	}
+	c := connect(t)
+	ret, out, err := c.InvokeRpcMethod(testSymbol(), method)
+	if err != nil {
+		t.Fatalf("InvokeRpcMethod: %v", err)
+	}
+	t.Logf("RPC %s.%s ret=%v out=%v", testSymbol(), method, ret, out)
+}
+
+// TestFileService: open/write/read/close/delete; opt-in.
+func TestFileService(t *testing.T) {
+	if !envSet("REALTC_ALLOW_FILE") {
+		t.Skip("set REALTC_ALLOW_FILE=1 to run")
+	}
+	c := connect(t)
+	path := env("REALTC_FILE_PATH", `C:\TEMP\ads-go-conformance.bin`)
+	data := []byte("ads-go-realtc-conformance")
+	f, err := c.OpenFile(path,
+		ads.FOpenWrite|ads.FOpenBinary|ads.FOpenOverwrite)
+	if err != nil {
+		t.Fatalf("OpenFile(%s): %v", path, err)
+	}
+	if err := f.Write(data); err != nil {
+		t.Fatalf("File.Write: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("File.Close: %v", err)
+	}
+	f2, err := c.OpenFile(path, ads.FOpenRead|ads.FOpenBinary)
+	if err != nil {
+		t.Fatalf("OpenFile ro: %v", err)
+	}
+	got, err := f2.Read(uint32(len(data)))
+	if err != nil {
+		t.Fatalf("File.Read: %v", err)
+	}
+	if err := f2.Close(); err != nil {
+		t.Fatalf("File.Close ro: %v", err)
+	}
+	if string(got) != string(data) {
+		t.Fatalf("file roundtrip: got %q want %q", got, data)
+	}
+	if err := c.DeleteFile(path, 0); err != nil {
+		t.Logf("DeleteFile: %v (leftover %s)", err, path)
+	}
+}
+
+// TestFileFind: FindFirst/Find; opt-in.
+func TestFileFind(t *testing.T) {
+	if !envSet("REALTC_ALLOW_FILE") {
+		t.Skip("set REALTC_ALLOW_FILE=1 to run")
+	}
+	c := connect(t)
+	dir := env("REALTC_FILE_DIR", `C:\TEMP`)
+	fd, err := c.FindFirst(dir)
+	if err != nil {
+		t.Fatalf("FindFirst(%s): %v", dir, err)
+	}
+	t.Logf("FindFirst: %s attrs=0x%08X dir=%v", fd.Name,
+		fd.FileAttributes, fd.IsDirectory())
+	var count int
+	err = c.Find(dir, 1, func(e client.FindEntry) error {
+		count++
+		if count <= 5 {
+			t.Logf("find: %s dir=%v", e.Path, e.Item.IsDirectory())
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	t.Logf("Find returned %d entries", count)
+}
+
+// TestSetNumProc: 1200; opt-in.
+func TestSetNumProc(t *testing.T) {
+	if !envSet("REALTC_ALLOW_PROC") {
+		t.Skip("set REALTC_ALLOW_PROC=1 to run")
+	}
+	c := connect(t)
+	n, err := strconv.ParseUint(env("REALTC_NUMPROC", "0"), 10, 32)
+	if err != nil {
+		t.Fatalf("REALTC_NUMPROC: %v", err)
+	}
+	if err := c.SetNumProc(uint32(n)); err != nil {
+		t.Fatalf("SetNumProc: %v", err)
+	}
+}
+
+// TestStartProcess: 500; opt-in, spawns a real process.
+func TestStartProcess(t *testing.T) {
+	if !envSet("REALTC_ALLOW_PROC") || !envSet("REALTC_PROC_CMDLINE") {
+		t.Skip("set REALTC_ALLOW_PROC=1 + REALTC_PROC_CMDLINE to run")
+	}
+	c := connect(t)
+	cmdline := os.Getenv("REALTC_PROC_CMDLINE")
+	parts := strings.SplitN(cmdline, " ", 2)
+	app, args := parts[0], ""
+	if len(parts) > 1 {
+		args = parts[1]
+	}
+	if err := c.StartProcess(app, "", args, true); err != nil {
+		t.Fatalf("StartProcess: %v", err)
+	}
+}
+
+// zeroValue returns a zero Go value for a data type.
+func zeroValue(dt uint32, size int) any {
+	switch dt {
+	case ads.DTBool:
+		return false
+	case ads.DTReal:
+		return float32(0)
+	case ads.DTByte:
+		return uint8(0)
+	case ads.DTWord:
+		return uint16(0)
+	case ads.DTDWord:
+		return uint32(0)
+	case ads.DTInt:
+		return int16(0)
+	case ads.DTDInt:
+		return int32(0)
+	case ads.DTLInt:
+		return int64(0)
+	case ads.DTString:
+		return strings.Repeat("A", size)
+	case ads.DTWString:
+		return strings.Repeat("A", size)
+	}
+	return nil
+}
+
+// parseFields parses "name:dt:size,..." into struct fields.
+func parseFields(spec string) ([]ads.StructField, error) {
+	if spec == "" {
+		return nil, fmt.Errorf("empty spec")
+	}
+	var out []ads.StructField
+	for _, part := range strings.Split(spec, ",") {
+		f := strings.Split(part, ":")
+		if len(f) != 3 {
+			return nil, fmt.Errorf("bad field %q", part)
+		}
+		dt, err := strconv.ParseUint(strings.TrimSpace(f[1]), 0, 32)
+		if err != nil {
+			return nil, err
+		}
+		size, err := strconv.Atoi(strings.TrimSpace(f[2]))
+		if err != nil {
+			return nil, err
+		}
+		name := strings.TrimSpace(f[0])
+		out = append(out, ads.Field(name, uint32(dt),
+			zeroValue(uint32(dt), size)))
+	}
+	return out, nil
+}
+
+// TestStructIO: ReadStruct + WriteStruct; opt-in, overwrites.
+func TestStructIO(t *testing.T) {
+	if !envSet("REALTC_STRUCT") {
+		t.Skip("set REALTC_STRUCT + REALTC_STRUCT_FIELDS to run")
+	}
+	c := connect(t)
+	name := os.Getenv("REALTC_STRUCT")
+	fields, err := parseFields(env("REALTC_STRUCT_FIELDS", ""))
+	if err != nil {
+		t.Fatalf("REALTC_STRUCT_FIELDS: %v", err)
+	}
+	vals, err := c.ReadStruct(name, fields...)
+	if err != nil {
+		t.Fatalf("ReadStruct: %v", err)
+	}
+	if len(vals) != len(fields) {
+		t.Fatalf("ReadStruct returned %d values, want %d",
+			len(vals), len(fields))
+	}
+	for i, v := range vals {
+		t.Logf("field %s = %v", fields[i].Name, v)
+	}
+	if err := c.WriteStruct(name, fields...); err != nil {
+		t.Fatalf("WriteStruct: %v", err)
+	}
+}
+
+// TestArrayIO: WriteArray + ReadArray; opt-in, overwrites.
+func TestArrayIO(t *testing.T) {
+	if !envSet("REALTC_ARRAY") {
+		t.Skip("set REALTC_ARRAY to run")
+	}
+	c := connect(t)
+	name := os.Getenv("REALTC_ARRAY")
+	elemDT, err := strconv.ParseUint(env("REALTC_ARRAY_DT", "3"), 10, 32)
+	if err != nil {
+		t.Fatalf("REALTC_ARRAY_DT: %v", err)
+	}
+	length, err := strconv.ParseUint(env("REALTC_ARRAY_LEN", "4"), 10, 32)
+	if err != nil {
+		t.Fatalf("REALTC_ARRAY_LEN: %v", err)
+	}
+	values := make([]any, length)
+	for i := range values {
+		values[i] = int32(i)
+	}
+	if err := c.WriteArray(name, uint32(elemDT), values); err != nil {
+		t.Fatalf("WriteArray: %v", err)
+	}
+	got, err := c.ReadArray(name, uint32(elemDT))
+	if err != nil {
+		t.Fatalf("ReadArray: %v", err)
+	}
+	if len(got) != len(values) {
+		t.Fatalf("ReadArray returned %d values, want %d",
+			len(got), len(values))
+	}
+	for i, v := range got {
+		if v != values[i] {
+			t.Fatalf("element %d: got %v want %v", i, v, values[i])
+		}
+	}
+}

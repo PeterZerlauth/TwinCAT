@@ -234,6 +234,13 @@ surrounding bugs:
     `request` synchronous but skip/serve `CmdDevNote` frames until the matching response
     arrives).
 
+    The conformance suite now lives in `integration/realtc/` (build tag `realtc`). On the
+    Windows machine: `go test -tags realtc ./integration/realtc/` with `REALTC_NETID`
+    set — it covers DEVICE_INFO, STATE/WRITE_CONTROL, reads/writes (name, handle, raw,
+    typed, atomic ReadWrite), symbol info/upload/download, notifications (cycle +
+    on-change), RPC, file service, and process spawning; invasive tests are env-gated
+    (REALTC_ALLOW_WRITE/STATE/FILE/PROC/DOWNLOAD, REALTC_RPC/STRUCT/ARRAY).
+
 ## CI / release pipeline (2026-12-22)
 
 Added `.github/workflows/ci.yml` and `.github/workflows/release.yml`:
