@@ -5,39 +5,38 @@ import (
 	"fmt"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
-	zalloc "github.com/PeterZerlauth/TwinCAT/server/internal_zalloc"
 )
 
 // handleRead serves one CmdRead request.
 // Errors use an 8-byte read-error payload shape.
-func (s *Server) handleRead(a *zalloc.Arena, payload []byte) []byte {
+func (s *Server) handleRead(payload []byte) []byte {
 	req, tail, err := parseReadRequest(payload)
 	if err != nil {
-		return readErrorPayload(a, err)
+		return s.readErrorPayload(err)
 	}
 	if name := hookReadName(req.IGroup, tail); name != "" {
 		if s.OnReadBySymbol != nil {
 			data, err := s.OnReadBySymbol(name, int(req.Size))
 			if err != nil && errorCode(err) != 0 {
-				return readErrorPayload(a, err)
+				return s.readErrorPayload(err)
 			}
-			return readDataPayload(a, clampRead(data, req.Size))
+			return s.readDataPayload(clampRead(data, req.Size))
 		}
 	} else if s.OnRead != nil {
 		data, err := s.OnRead(uint(req.IGroup), uint(req.IOffset), int(req.Size))
 		if err != nil && errorCode(err) != 0 {
-			return readErrorPayload(a, err)
+			return s.readErrorPayload(err)
 		}
-		return readDataPayload(a, clampRead(data, req.Size))
+		return s.readDataPayload(clampRead(data, req.Size))
 	}
-	data, err := s.read(a, req.IGroup, req.IOffset, req.Size, tail)
+	data, err := s.read(req.IGroup, req.IOffset, req.Size, tail)
 	if err != nil {
-		return readErrorPayload(a, err)
+		return s.readErrorPayload(err)
 	}
-	return readDataPayload(a, data)
+	return s.readDataPayload(data)
 }
 
-func (s *Server) read(a *zalloc.Arena, iGroup, iOffset, size uint32, tail []byte) ([]byte, error) {
+func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error) {
 	// read resolves one read index group to its bytes.
 	// The OnRead hook, when set, serves CmdRead before this.
 	switch iGroup {
@@ -52,7 +51,7 @@ func (s *Server) read(a *zalloc.Arena, iGroup, iOffset, size uint32, tail []byte
 		if err != nil {
 			return nil, err
 		}
-		h, _ := a.Alloc(4)
+		h := s.alloc.Alloc(4)
 		binary.LittleEndian.PutUint32(h, sym.Handle)
 		return h, nil
 	case ads.IGrpSymValByName:
@@ -93,7 +92,7 @@ func (s *Server) read(a *zalloc.Arena, iGroup, iOffset, size uint32, tail []byte
 		}
 		// Value length is the wire size; typeSize would
 		// report 0 for variable-length types.
-		b, _ := a.Alloc(8)
+		b := s.alloc.Alloc(8)
 		binary.LittleEndian.PutUint32(b[0:4], sym.DataType)
 		binary.LittleEndian.PutUint32(b[4:8], uint32(len(sym.Value)))
 		return clampRead(b, size), nil
@@ -106,7 +105,7 @@ func (s *Server) read(a *zalloc.Arena, iGroup, iOffset, size uint32, tail []byte
 		if _, err := s.table.Get(name); err != nil {
 			return nil, err
 		}
-		b, _ := a.Alloc(4)
+		b := s.alloc.Alloc(4)
 		binary.LittleEndian.PutUint32(b, 1)
 		return clampRead(b, size), nil
 	case ads.IGrpSymUpload:
@@ -117,7 +116,7 @@ func (s *Server) read(a *zalloc.Arena, iGroup, iOffset, size uint32, tail []byte
 		return clampRead(blob, size), nil
 	case ads.IGrpSymUploadInfo:
 		count, blobSize := s.table.UploadInfo()
-		b, _ := a.Alloc(8)
+		b := s.alloc.Alloc(8)
 		binary.LittleEndian.PutUint32(b[0:4], count)
 		binary.LittleEndian.PutUint32(b[4:8], blobSize)
 		return clampRead(b, size), nil
@@ -146,7 +145,7 @@ func (s *Server) read(a *zalloc.Arena, iGroup, iOffset, size uint32, tail []byte
 			return nil, symError(ads.ErrDeviceInvalidParam.Code,
 				fmt.Sprintf("read devdata offset 0x%X", iOffset))
 		}
-		b, _ := a.Alloc(2)
+		b := s.alloc.Alloc(2)
 		binary.LittleEndian.PutUint16(b, v)
 		return clampRead(b, size), nil
 	default:
@@ -156,32 +155,32 @@ func (s *Server) read(a *zalloc.Arena, iGroup, iOffset, size uint32, tail []byte
 }
 
 // handleWrite serves one CmdWrite request.
-func (s *Server) handleWrite(a *zalloc.Arena, payload []byte) []byte {
+func (s *Server) handleWrite(payload []byte) []byte {
 	req, err := parseWriteRequest(payload)
 	if err != nil {
-		return resultPayload(a, errorCode(err))
+		return s.resultPayload(errorCode(err))
 	}
 	if req.IGroup == ads.IGrpSymValByName {
 		if s.OnWriteBySymbol != nil {
 			name, value, err := splitWriteByName(req.Data)
 			if err != nil {
-				return resultPayload(a, errorCode(err))
+				return s.resultPayload(errorCode(err))
 			}
 			if err := s.OnWriteBySymbol(name, value); err != nil && errorCode(err) != 0 {
-				return resultPayload(a, errorCode(err))
+				return s.resultPayload(errorCode(err))
 			}
-			return resultPayload(a, 0)
+			return s.resultPayload(0)
 		}
 	} else if s.OnWrite != nil {
 		if err := s.OnWrite(uint(req.IGroup), uint(req.IOffset), req.Data); err != nil && errorCode(err) != 0 {
-			return resultPayload(a, errorCode(err))
+			return s.resultPayload(errorCode(err))
 		}
-		return resultPayload(a, 0)
+		return s.resultPayload(0)
 	}
 	if err := s.write(req.IGroup, req.IOffset, req.Data); err != nil {
-		return resultPayload(a, errorCode(err))
+		return s.resultPayload(errorCode(err))
 	}
-	return resultPayload(a, 0)
+	return s.resultPayload(0)
 }
 func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 
@@ -241,9 +240,9 @@ func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 
 // handleReadState serves CmdReadState.
 // The client enforces the exact 8-byte size.
-func (s *Server) handleReadState(a *zalloc.Arena) []byte {
+func (s *Server) handleReadState() []byte {
 	st := s.State()
-	b, _ := a.Alloc(8)
+	b := s.alloc.Alloc(8)
 	binary.LittleEndian.PutUint32(b[0:4], 0)
 	binary.LittleEndian.PutUint16(b[4:6], st.AdsState)
 	binary.LittleEndian.PutUint16(b[6:8], st.DevState)
@@ -252,54 +251,54 @@ func (s *Server) handleReadState(a *zalloc.Arena) []byte {
 
 // handleWriteControl serves CmdWriteControl.
 // Stores the state pair; any values < 20 accepted.
-func (s *Server) handleWriteControl(a *zalloc.Arena, payload []byte) []byte {
+func (s *Server) handleWriteControl(payload []byte) []byte {
 	req, err := parseWriteControlRequest(payload)
 	if err != nil {
-		return resultPayload(a, errorCode(err))
+		return s.resultPayload(errorCode(err))
 	}
 	// RECONFIG restarts the device rather than being
 	// stored; SysServAccess::Reconfig drives this.
 	if req.AdsState == ads.StateReconfig {
 		if err := s.Reconfig(req.DevState); err != nil {
-			return resultPayload(a, errorCode(err))
+			return s.resultPayload(errorCode(err))
 		}
-		return resultPayload(a, 0)
+		return s.resultPayload(0)
 	}
 	if err := s.SetState(req.AdsState, req.DevState); err != nil {
-		return resultPayload(a, errorCode(err))
+		return s.resultPayload(errorCode(err))
 	}
-	return resultPayload(a, 0)
+	return s.resultPayload(0)
 }
 
 // handleReadWrite serves one CmdReadWrite request.
 // Failures use the 8-byte read-error shape.
-func (s *Server) handleReadWrite(a *zalloc.Arena, payload []byte) []byte {
+func (s *Server) handleReadWrite(payload []byte) []byte {
 	req, err := parseReadWriteRequest(payload)
 	if err != nil {
-		return readErrorPayload(a, err)
+		return s.readErrorPayload(err)
 	}
 	if name := hookReadWriteName(req.IGroup, req.WriteData); name != "" {
 		if s.OnReadWriteBySymbol != nil {
 			data, err := s.OnReadWriteBySymbol(name, int(req.ReadSize), req.WriteData)
 			if err != nil && errorCode(err) != 0 {
-				return readErrorPayload(a, err)
+				return s.readErrorPayload(err)
 			}
-			return readDataPayload(a, clampRead(data, req.ReadSize))
+			return s.readDataPayload(clampRead(data, req.ReadSize))
 		}
 	} else if s.OnReadWrite != nil {
 		data, err := s.OnReadWrite(uint(req.IGroup), uint(req.IOffset), int(req.ReadSize), req.WriteData)
 		if err != nil && errorCode(err) != 0 {
-			return readErrorPayload(a, err)
+			return s.readErrorPayload(err)
 		}
-		return readDataPayload(a, clampRead(data, req.ReadSize))
+		return s.readDataPayload(clampRead(data, req.ReadSize))
 	}
-	data, err := s.readWrite(a, req)
+	data, err := s.readWrite(req)
 	if err != nil {
-		return readErrorPayload(a, err)
+		return s.readErrorPayload(err)
 	}
-	return readDataPayload(a, data)
+	return s.readDataPayload(data)
 }
-func (s *Server) readWrite(a *zalloc.Arena, req ads.ReadWriteRequest) ([]byte, error) {
+func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
 
 	// readWrite applies one READ_WRITE index group.
 	// The OnReadWrite hook takes priority when set.
@@ -313,7 +312,7 @@ func (s *Server) readWrite(a *zalloc.Arena, req ads.ReadWriteRequest) ([]byte, e
 		if err != nil {
 			return nil, err
 		}
-		h, _ := a.Alloc(4)
+		h := s.alloc.Alloc(4)
 		binary.LittleEndian.PutUint32(h, sym.Handle)
 		return h, nil
 	case ads.IGrpSymValByName:

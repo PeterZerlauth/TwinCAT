@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
-	zalloc "github.com/PeterZerlauth/TwinCAT/server/internal_zalloc"
 )
 
 // Device notifications: ADD (0x06) registers a watch,
@@ -69,28 +68,28 @@ func filetimeNow() uint64 {
 
 // handleAddDevNote serves CmdAddDevNote.
 // The 8-byte response carries {Result, hNotify}.
-func (s *Server) handleAddDevNote(a *zalloc.Arena, src ads.Addr, payload []byte) []byte {
+func (s *Server) handleAddDevNote(src ads.Addr, payload []byte) []byte {
 	req, err := parseAddDevNote(payload)
 	if err != nil {
-		return resultPayload(a, errorCode(err))
+		return s.resultPayload(errorCode(err))
 	}
 	if req.TransMode != ads.TransServerCycle && req.TransMode != ads.TransServerOnCha {
-		return resultPayload(a, uint32(ads.ErrTransModeNotSupported.Code))
+		return s.resultPayload(uint32(ads.ErrTransModeNotSupported.Code))
 	}
 	if req.IGroup != ads.IGrpSymValByHnd {
-		return resultPayload(a, uint32(ads.ErrInvalidGroup.Code))
+		return s.resultPayload(uint32(ads.ErrInvalidGroup.Code))
 	}
 	sym, err := s.table.GetByHandle(req.IOffset)
 	if err != nil {
-		return resultPayload(a, errorCode(err))
+		return s.resultPayload(errorCode(err))
 	}
 	// A watch smaller than the symbol is rejected:
 	// the client aborts the push stream otherwise.
 	if req.CbSample < uint32(len(sym.Value)) {
-		return resultPayload(a, uint32(ads.ErrInvalidWatchSize.Code))
+		return s.resultPayload(uint32(ads.ErrInvalidWatchSize.Code))
 	}
 	if req.TransMode == ads.TransServerCycle && req.CycleTime < minCycleTime {
-		return resultPayload(a, uint32(ads.ErrDeviceInvalidParam.Code))
+		return s.resultPayload(uint32(ads.ErrDeviceInvalidParam.Code))
 	}
 
 	s.notifyMu.Lock()
@@ -98,7 +97,7 @@ func (s *Server) handleAddDevNote(a *zalloc.Arena, src ads.Addr, payload []byte)
 	// path has none, so ADD fails there.
 	if s.connW == nil {
 		s.notifyMu.Unlock()
-		return resultPayload(a, uint32(ads.ErrNotifyClientUnknown.Code))
+		return s.resultPayload(uint32(ads.ErrNotifyClientUnknown.Code))
 	}
 	h := s.nextNotify + 1
 	if h == 0 { // wrapped: 0 is never a valid hNotify
@@ -129,9 +128,9 @@ func (s *Server) handleAddDevNote(a *zalloc.Arena, src ads.Addr, payload []byte)
 
 // handleDelDevNote serves CmdDelDevNote.
 // An unknown handle is ErrNotifyHandleInvalid.
-func (s *Server) handleDelDevNote(a *zalloc.Arena, payload []byte) []byte {
+func (s *Server) handleDelDevNote(payload []byte) []byte {
 	if len(payload) < 4 {
-		return resultPayload(a, uint32(ads.ErrDeviceInvalidParam.Code))
+		return s.resultPayload(uint32(ads.ErrDeviceInvalidParam.Code))
 	}
 	h := binary.LittleEndian.Uint32(payload[0:4])
 	s.notifyMu.Lock()
@@ -142,9 +141,9 @@ func (s *Server) handleDelDevNote(a *zalloc.Arena, payload []byte) []byte {
 	}
 	s.notifyMu.Unlock()
 	if !ok {
-		return resultPayload(a, uint32(ads.ErrNotifyHandleInvalid.Code))
+		return s.resultPayload(uint32(ads.ErrNotifyHandleInvalid.Code))
 	}
-	return resultPayload(a, 0)
+	return s.resultPayload(0)
 }
 
 // parseAddDevNote parses a 40-byte ADD request.

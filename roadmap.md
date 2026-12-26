@@ -483,3 +483,20 @@ it; fix per-file imports (Go errors on unused); gofmt -w; gates `gofmt -l .`,
 mark DONE here. Production splits preserve behavior; test splits are mechanical.
 Honor the max-3-closures rule (extract flat helpers). Serial only (no subagents).
 Do NOT modify .cpp/.h/third_party.
+
+## Allocator rework — arena removed (2026-12-27)
+
+Replaced the server's pooled arena allocator with the standard Go allocator.
+- Removed `server/internal_zalloc` (Zig-style arena + `sync.Pool` `arenaPool`)
+  and the per-`Serve` local arena; handlers now allocate through a
+  per-instance `allocator.Allocator` (`allocator.NewAllocator()`) owned by each
+  `Server` — no package-level singleton.
+- `allocator/` was a pre-existing separate `module zalloc` (an unused duplicate
+  of `internal_zalloc`); as a module boundary it could not be imported as
+  `.../TwinCAT/allocator`, so its `go.mod` + duplicate files were removed and it
+  is now the real `package allocator`. Old files remain in git history (be651d1).
+- Benchmark-validated (benchstat, n=6): no regression — server `HandleFrame`
+  ~4% faster, handler micro-benchmarks 12-31% faster. Only cost: +1 alloc/op on
+  the `Serve` path (payload now `make()`d instead of arena'd), no speed change.
+- Why: the arena forced a `make(out)` copy on `HandleFrame` plus pool overhead;
+  `make`+GC for small short-lived payloads is leaner and faster.

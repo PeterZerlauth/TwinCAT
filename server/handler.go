@@ -1,52 +1,38 @@
 package server
 
 import (
-	"sync"
-
 	"github.com/PeterZerlauth/TwinCAT/ads"
-	zalloc "github.com/PeterZerlauth/TwinCAT/server/internal_zalloc"
 )
-
-// arenaPool supplies per-call scratch arenas.
-// Each checkout is exclusive and reset before reuse.
-var arenaPool = sync.Pool{
-	New: func() any { return zalloc.NewArena(zalloc.Heap{}, 64*1024) }, // 64 KiB chunks
-}
 
 // HandleFrame dispatches one inbound request frame.
 // Protocol errors travel in the payload Result code.
 func (s *Server) HandleFrame(src ads.Addr, hdr ads.Header, payload []byte) (ads.Header, []byte, error) {
-	a := arenaPool.Get().(*zalloc.Arena)
-	a.Reset()
-	respPayload := s.dispatch(a, src, hdr.CmdId, payload)
-	out := make([]byte, len(respPayload))
-	copy(out, respPayload)
-	arenaPool.Put(a)
-	return responseHeader(hdr, out), out, nil
+	respPayload := s.dispatch(src, hdr.CmdId, payload)
+	return responseHeader(hdr, respPayload), respPayload, nil
 }
 
 // dispatch routes one request frame by cmdId.
 // Unknown cmds answer ErrServiceNotSupported.
-func (s *Server) dispatch(a *zalloc.Arena, src ads.Addr, cmdId uint16, payload []byte) []byte {
+func (s *Server) dispatch(src ads.Addr, cmdId uint16, payload []byte) []byte {
 	switch cmdId {
 	case ads.CmdReadDeviceInfo:
 		return s.deviceInfoPayload()
 	case ads.CmdRead:
-		return s.handleRead(a, payload)
+		return s.handleRead(payload)
 	case ads.CmdWrite:
-		return s.handleWrite(a, payload)
+		return s.handleWrite(payload)
 	case ads.CmdReadState:
-		return s.handleReadState(a)
+		return s.handleReadState()
 	case ads.CmdWriteControl:
-		return s.handleWriteControl(a, payload)
+		return s.handleWriteControl(payload)
 	case ads.CmdReadWrite:
-		return s.handleReadWrite(a, payload)
+		return s.handleReadWrite(payload)
 	case ads.CmdAddDevNote:
-		return s.handleAddDevNote(a, src, payload)
+		return s.handleAddDevNote(src, payload)
 	case ads.CmdDelDevNote:
-		return s.handleDelDevNote(a, payload)
+		return s.handleDelDevNote(payload)
 	default:
-		return resultPayload(a, uint32(ads.ErrServiceNotSupported.Code))
+		return s.resultPayload(uint32(ads.ErrServiceNotSupported.Code))
 	}
 }
 

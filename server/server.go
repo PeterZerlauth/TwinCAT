@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/allocator"
 )
 
 // maxStates is the exclusive bound for valid states.
@@ -33,6 +34,9 @@ type Server struct {
 	mu    sync.Mutex
 	table *SymbolTable
 	state State
+	// alloc is this Server's scratch-buffer source;
+	// it wraps the standard Go allocator (no singleton).
+	alloc *allocator.Allocator
 	// restartCounter is the 4-bit restart generation
 	// reported in index group 240; never reports 0.
 	restartCounter uint8
@@ -84,6 +88,7 @@ func NewServer(name string, port uint16) *Server {
 	return &Server{
 		name:           name,
 		port:           port,
+		alloc:          allocator.NewAllocator(),
 		table:          NewSymbolTable(),
 		state:          State{AdsState: ads.StateConfig, DevState: 0},
 		restartCounter: 1, // initial start done; the counter never reports 0

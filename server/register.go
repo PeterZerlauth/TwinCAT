@@ -6,7 +6,6 @@ import (
 	"sync/atomic"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
-	zalloc "github.com/PeterZerlauth/TwinCAT/server/internal_zalloc"
 )
 
 // registerInvokeID supplies registration invoke ids;
@@ -74,11 +73,6 @@ func (s *Server) Serve(conn net.Conn) error {
 	s.notifyMu.Unlock()
 	defer s.stopNotifications()
 
-	// One arena per Serve goroutine: dispatch allocates
-	// from it lock-free; Reset frees old responses.
-	a := zalloc.NewArena(zalloc.Heap{}, 64*1024) // 64 KiB chunks
-	defer a.Deinit()
-
 	for {
 		hdr, payload, err := ads.DecodeFrame(conn)
 		if err != nil {
@@ -87,8 +81,7 @@ func (s *Server) Serve(conn net.Conn) error {
 		if hdr.StateFlags == ads.StateFlagResponse {
 			continue
 		}
-		a.Reset()
-		respPayload := s.dispatch(a,
+		respPayload := s.dispatch(
 			ads.Addr{NetId: hdr.SourceNetId, Port: hdr.SourcePort}, hdr.CmdId, payload)
 		respHdr := responseHeader(hdr, respPayload)
 		// dispatch has no Go-error path: failures travel
