@@ -384,7 +384,12 @@ StartProcess, DeviceInfo, AddDevNote/DelDevNote, FileFindData). Remaining gaps
   duplicated hand-rolled codec is removed. `ads/rpc.go` RpcEncodeParam/RpcDecodeParam
   (param VALUE codecs) untouched. Client keeps rpcMethodInfo/rpcParamInfo cache
   types (Option A); rpcMethod/rpcParam/rpcKey stay server-side.
-- **Phase 2 — TODO:** split `server/handler.go` (597 lines). KEEP the dispatch
+- **Phase 2 — DONE (381f553):** split `server/handler.go` (597→425 lines).
+  Dispatch core stayed in handler.go; the contiguous helper block moved into
+  handler_parse.go / handler_payload.go / handler_symbol.go (imports fixed per
+  file; `bytes`+`errors` dropped from handler.go). Default + cxx gates green.
+  Original plan kept below for reference:
+  KEEP the dispatch
   core (HandleFrame / dispatch / responseHeader / handleRead / read /
   handleWrite / write / handleReadState / handleWriteControl / handleReadWrite /
   readWrite / clampRead). MOVE the contiguous helper block (line numbers as of
