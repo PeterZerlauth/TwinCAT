@@ -52,7 +52,10 @@
 package client
 
 import (
+	"encoding/binary"
 	"fmt"
+	"io"
+	"log"
 	"net"
 	"sync"
 	"time"
@@ -152,7 +155,6 @@ func NewClient() *Client {
 
 // DialTimeout is Dial with an explicit per-request timeout; the router dial
 // itself uses ads.DefaultTimeout.
-
 
 func DialTimeout(gateway string, timeout time.Duration) (*Client, error) {
 	if gateway == "" {
@@ -265,6 +267,7 @@ func (c *Client) SetTimeout(d time.Duration) error {
 // 2026/12/26 14:46:11 Connected successfully
 // 2026/12/26 14:46:11 [ADS] readLoop started
 // 2026/12/26 14:46:21 Closing ADS connection
+
 func (c *Client) Connect(netId string, port uint16) error {
 	var nid ads.NetId
 
@@ -276,6 +279,7 @@ func (c *Client) Connect(netId string, port uint16) error {
 			return fmt.Errorf("client: Connect: %w", err)
 		}
 	}
+	_ = nid
 
 	// Connect to local ADS Router.
 	conn, err := net.DialTimeout("tcp", "127.0.0.1:48898", 5*time.Second)
@@ -311,13 +315,13 @@ func (c *Client) Connect(netId string, port uint16) error {
 	}
 
 	// Extract router-assigned local AMS Net ID.
-	localNetId := ads.NetId{
+	c.netId = ads.NetId{
 		response[6], response[7], response[8],
 		response[9], response[10], response[11],
 	}
 
 	// Extract router-assigned local ADS port.
-	localPort := binary.LittleEndian.Uint16(response[12:14])
+	c.port = binary.LittleEndian.Uint16(response[12:14])
 
 	c.stateMu.Lock()
 
@@ -329,16 +333,9 @@ func (c *Client) Connect(netId string, port uint16) error {
 
 	// Store router connection information.
 	c.conn = conn
-	c.netId = localNetId
-	c.localPort = localPort
-
-	// Default target to local router.
-	if netId == "" {
-		nid = localNetId
-	}
 
 	c.targetAddr = ads.Addr{
-		NetId: nid,
+		NetId: c.netId,
 		Port:  port,
 	}
 
@@ -351,7 +348,6 @@ func (c *Client) Connect(netId string, port uint16) error {
 
 	return nil
 }
-
 
 // target returns the device bound via Connect. It fails with ads.ErrClosed
 // once Close has been called and with ads.ErrNotConnected until Connect has
@@ -471,7 +467,13 @@ func isControlCmd(cmd uint16) bool {
 // nonzero header ErrorCode is returned as an *ads.Error (router errors).
 // Otherwise the caller receives the frame and parses the payload Result
 // itself.
-func (c *Client) request(dst ads.Addr, cmd uint16, payload []byte) (ads.Header, []byte, error) {
+
+func (c *Client) request(
+	dst ads.Addr,
+	cmd uint16,
+	payload []byte,
+) (ads.Header, []byte, error) {
+
 	c.reqMu.Lock()
 	defer c.reqMu.Unlock()
 
@@ -479,24 +481,15 @@ func (c *Client) request(dst ads.Addr, cmd uint16, payload []byte) (ads.Header, 
 		return ads.Header{}, nil, ads.ErrClosed
 	}
 
-	c.stateMu.Lock()
-	port := c.port
-	timeout := c.timeout
-	conn := c.conn
-	c.stateMu.Unlock()
-
-	if conn == nil {
-		// A NewClient client that never dialled: Connect (or Dial) first.
+	if c.conn == nil {
 		return ads.Header{}, nil, ads.ErrNotConnected
-	}
-	if port == 0 && !isControlCmd(cmd) {
-		return ads.Header{}, nil, ads.Check(ads.ErrPortNotOpen.Code, "client.request")
 	}
 
 	hdr := ads.Header{
 		TargetNetId: dst.NetId,
 		TargetPort:  dst.Port,
-		SourcePort:  port,
+		SourceNetId: c.netId,
+		SourcePort:  c.port,
 		CmdId:       cmd,
 		StateFlags:  ads.StateFlagRequest,
 		Length:      uint32(len(payload)),
@@ -504,31 +497,156 @@ func (c *Client) request(dst ads.Addr, cmd uint16, payload []byte) (ads.Header, 
 	}
 
 	frame := ads.EncodeFrame(hdr, payload)
-	_ = conn.SetWriteDeadline(time.Now().Add(timeout))
-	if _, err := conn.Write(frame); err != nil {
+
+	log.Printf("[ADS] TX: Cmd=0x%04X InvokeID=%d", cmd, hdr.InvokeId)
+	log.Printf("[ADS] TX: Source=%s:%d", c.netId, c.port)
+	log.Printf("[ADS] TX: Target=%s:%d", dst.NetId, dst.Port)
+	log.Printf("[ADS] TX: Payload=%d bytes Frame=%d bytes",
+		len(payload), len(frame))
+
+	if err := c.conn.SetDeadline(time.Now().Add(c.timeout)); err != nil {
+		return ads.Header{}, nil, fmt.Errorf("client: set deadline: %w", err)
+	}
+	defer c.conn.SetDeadline(time.Time{})
+
+	// Send complete AMS/TCP frame.
+	n, err := c.conn.Write(frame)
+	if err != nil {
 		return ads.Header{}, nil, fmt.Errorf("client: write: %w", err)
 	}
 
-	deadline := time.After(timeout)
-	for {
-		select {
-		case f := <-c.resp:
-			if f.Header.InvokeId != hdr.InvokeId {
-				// Stale frame from an earlier, timed-out request:
-				// discard and keep waiting (C++ AmsConnection).
-				continue
-			}
-			if f.Header.StateFlags != ads.StateFlagResponse {
-				return ads.Header{}, nil, ads.Check(ads.ErrSyncResInvalid.Code, "client.request")
-			}
-			if f.Header.ErrorCode != 0 {
-				return ads.Header{}, nil, ads.Check(f.Header.ErrorCode, "client.request")
-			}
-			return f.Header, f.Payload, nil
-		case <-deadline:
-			return ads.Header{}, nil, ads.Check(ads.ErrSyncTimeout.Code, "client.request")
-		case <-c.closedCh:
-			return ads.Header{}, nil, ads.ErrClosed
-		}
+	if n != len(frame) {
+		return ads.Header{}, nil, io.ErrShortWrite
 	}
+
+	log.Printf("[ADS] TX OK: wrote %d bytes", n)
+
+	// Read AMS/TCP header (6 bytes).
+	var tcpHeader [6]byte
+
+	if _, err := io.ReadFull(c.conn, tcpHeader[:]); err != nil {
+		return ads.Header{}, nil, fmt.Errorf("client: read TCP header: %w", err)
+	}
+
+	// AMS/TCP: first 2 bytes are reserved, next 4 bytes are length.
+	frameLen := binary.LittleEndian.Uint32(tcpHeader[2:6])
+
+	log.Printf("[ADS] RX: AMS/TCP frame length=%d", frameLen)
+
+	// AMS header (32 bytes) + ADS payload.
+	if frameLen < 32 {
+		return ads.Header{}, nil, fmt.Errorf(
+			"client: invalid AMS/TCP frame length: %d",
+			frameLen,
+		)
+	}
+
+	if frameLen > 32+16*1024*1024 {
+		return ads.Header{}, nil, fmt.Errorf(
+			"client: AMS/TCP frame too large: %d",
+			frameLen,
+		)
+	}
+
+	body := make([]byte, frameLen)
+
+	if _, err := io.ReadFull(c.conn, body); err != nil {
+		return ads.Header{}, nil, fmt.Errorf("client: read AMS frame: %w", err)
+	}
+
+	// Decode AMS header and payload.
+	respHeader, respPayload, err := DecodeFrameBody(body)
+	if err != nil {
+		return ads.Header{}, nil, fmt.Errorf("client: decode AMS response: %w", err)
+	}
+
+	log.Printf("[ADS] RX: Cmd=0x%04X InvokeID=%d Flags=0x%04X Error=0x%08X Payload=%d",
+		respHeader.CmdId,
+		respHeader.InvokeId,
+		respHeader.StateFlags,
+		respHeader.ErrorCode,
+		len(respPayload))
+
+	if respHeader.InvokeId != hdr.InvokeId {
+		return ads.Header{}, nil, fmt.Errorf(
+			"client: invoke ID mismatch: expected=%d received=%d",
+			hdr.InvokeId,
+			respHeader.InvokeId,
+		)
+	}
+
+	if respHeader.StateFlags != ads.StateFlagResponse {
+		return ads.Header{}, nil, ads.Check(
+			ads.ErrSyncResInvalid.Code,
+			"client.request",
+		)
+	}
+
+	if respHeader.ErrorCode != 0 {
+		return ads.Header{}, nil, ads.Check(
+			respHeader.ErrorCode,
+			"client.request",
+		)
+	}
+
+	log.Printf("[ADS] RX OK: InvokeID=%d", respHeader.InvokeId)
+
+	return respHeader, respPayload, nil
+}
+
+// DecodeFrameBody decodes an AMS frame body.
+//
+// The body consists of:
+//   - 32-byte AMS header
+//   - ADS payload (variable length)
+//
+// The 6-byte AMS/TCP header must already have been removed.
+func DecodeFrameBody(body []byte) (ads.Header, []byte, error) {
+	const amsHeaderSize = 32
+
+	if len(body) < amsHeaderSize {
+		return ads.Header{}, nil, fmt.Errorf(
+			"ads: AMS frame body too short: %d < %d",
+			len(body),
+			amsHeaderSize,
+		)
+	}
+
+	hdr := ads.Header{
+		TargetNetId: ads.NetId{
+			body[0],
+			body[1],
+			body[2],
+			body[3],
+			body[4],
+			body[5],
+		},
+		TargetPort: binary.LittleEndian.Uint16(body[6:8]),
+		SourceNetId: ads.NetId{
+			body[8],
+			body[9],
+			body[10],
+			body[11],
+			body[12],
+			body[13],
+		},
+		SourcePort: binary.LittleEndian.Uint16(body[14:16]),
+		CmdId:      binary.LittleEndian.Uint16(body[16:18]),
+		StateFlags: binary.LittleEndian.Uint16(body[18:20]),
+		Length:     binary.LittleEndian.Uint32(body[20:24]),
+		ErrorCode:  binary.LittleEndian.Uint32(body[24:28]),
+		InvokeId:   binary.LittleEndian.Uint32(body[28:32]),
+	}
+
+	if uint64(hdr.Length) != uint64(len(body)-amsHeaderSize) {
+		return ads.Header{}, nil, fmt.Errorf(
+			"ads: invalid AMS payload length: header=%d actual=%d",
+			hdr.Length,
+			len(body)-amsHeaderSize,
+		)
+	}
+
+	payload := body[amsHeaderSize:]
+
+	return hdr, payload, nil
 }

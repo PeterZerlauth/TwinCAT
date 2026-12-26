@@ -3,6 +3,7 @@ package client
 import (
 	"encoding/binary"
 	"fmt"
+	"log"
 	"sort"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
@@ -23,42 +24,52 @@ const symbolInfoReadSize = 1 << 16
 // stale handle is the usual cause. Handles are port-scoped: they are
 // dropped when the port closes.
 func (c *Client) GetHandle(name string) (uint32, error) {
+	log.Printf("[ADS] GetHandle: name=%q", name)
+
 	if name == "" {
 		return 0, fmt.Errorf("client: empty symbol name")
 	}
 
+	// Check handle cache.
 	c.cacheMu.Lock()
 	h, ok := c.handles[name]
 	c.cacheMu.Unlock()
+
 	if ok {
+		log.Printf("[ADS] GetHandle: cache hit name=%q handle=0x%08X", name, h)
 		return h, nil
 	}
 
-	dst, err := c.target()
+	log.Printf("[ADS] GetHandle: cache miss name=%q", name)
+
+	// Symbol name with NULL terminator.
+	writeData := append([]byte(name), 0)
+
+	// ADS ReadWrite: Get Symbol Handle by Name.
+	data, err := c.ReadWrite(
+		ads.IGrpSymHndByName,
+		0,
+		4,
+		writeData,
+	)
 	if err != nil {
+		log.Printf("[ADS] GetHandle: ReadWrite failed: %v", err)
 		return 0, err
-	}
-	req := ads.ReadRequest{IGroup: ads.IGrpSymHndByName, Size: 4}
-	payload := append(req.Encode(), []byte(name)...)
-	_, respPayload, err := c.request(dst, ads.CmdRead, payload)
-	if err != nil {
-		c.invalidateName(name)
-		return 0, err
-	}
-	rr, err := ads.ParseReadResponse(respPayload)
-	if err != nil {
-		return 0, err
-	}
-	if rr.Result != 0 {
-		c.invalidateName(name)
-		return 0, ads.Check(rr.Result, "client.GetHandle")
-	}
-	if len(rr.Data) < 4 {
-		return 0, fmt.Errorf("client: short handle response: %d bytes", len(rr.Data))
 	}
 
-	handle := binary.LittleEndian.Uint32(rr.Data)
+	if len(data) != 4 {
+		return 0, fmt.Errorf(
+			"client: invalid handle response size: %d",
+			len(data),
+		)
+	}
+
+	handle := binary.LittleEndian.Uint32(data)
+
 	c.cachePut(name, handle)
+
+	log.Printf("[ADS] GetHandle: success name=%q handle=0x%08X", name, handle)
+
 	return handle, nil
 }
 

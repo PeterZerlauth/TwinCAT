@@ -174,14 +174,28 @@ type ReadWriteResponse struct {
 	Data     []byte
 }
 
-// ParseReadWriteResponse parses a CmdReadWrite response payload.
 func ParseReadWriteResponse(payload []byte) (ReadWriteResponse, error) {
 	if len(payload) < 8 {
-		return ReadWriteResponse{}, fmt.Errorf("ads: read/write response too short: %d < 8", len(payload))
+		return ReadWriteResponse{}, fmt.Errorf(
+			"ads: read/write response too short: %d < 8",
+			len(payload),
+		)
 	}
+
+	result := binary.LittleEndian.Uint32(payload[0:4])
+	readSize := binary.LittleEndian.Uint32(payload[4:8])
+
+	if uint32(len(payload)-8) != readSize {
+		return ReadWriteResponse{}, fmt.Errorf(
+			"ads: invalid read/write response size: declared=%d actual=%d",
+			readSize,
+			len(payload)-8,
+		)
+	}
+
 	return ReadWriteResponse{
-		Result:   binary.LittleEndian.Uint32(payload[0:4]),
-		ReadSize: binary.LittleEndian.Uint32(payload[4:8]),
+		Result:   result,
+		ReadSize: readSize,
 		Data:     payload[8:],
 	}, nil
 }
