@@ -75,6 +75,23 @@ package, an AMS **router** service, a synchronous **client**, and an ADS
    where) it belongs. See SECURE_ADS_SPEC.md §9.4 for the investigation
    notes.
 
+## Comment rework — HIGH priority (2026-12-26)
+
+Rework ALL code comments to the new house style (AGENTS.md "Key
+conventions"): **LSP-tooltips only — max 2 lines, ~50 chars wide, first
+line stands alone.** No essays, no wire-format tables in prose, no log
+transcripts, no step-by-step narration.
+
+1. **[ALL] Sweep every package** (`ads/`, `client/`, `server/`, `router/`,
+   `integration/`, `cmd/`): package docs, exported-symbol docs, and inline
+   comments → ≤2 lines, ≤~50 chars. Keep the FIRST sentence of each exported
+   doc (LSP hover) complete and self-contained; delete the rest or move
+   rationale to this roadmap / docs/.
+2. **[ads] portconnect.go**: header block (wire-format table) → 2-line
+   summary; the byte layout belongs in the test, not the doc.
+3. Verify: `gofmt -l .` + `go vet ./...` + `go test -race -count=1 ./...`
+   after the sweep (comments only — no behavior change).
+
 ## Client transport rework — bugs & fix roadmap (2026-12-26)
 
 The manual Windows-debugging commits (`8bbb8a0`, `3359ec5`, `02519ae`) rewrote the client
@@ -92,10 +109,11 @@ synchronous/blocking (ground rule) — the readLoop is internal demultiplexing, 
 API. **Scope = (b): remove `CmdOpenPort` entirely.** PortConnect becomes the only
 port-open mechanism: the Go router drops the `CmdOpenPort`/`CmdClosePort` control plane and
 handles the 8-byte PortConnect frame; the client drops `OpenPort()` and unifies `Dial`/
-`Connect` on PortConnect; the ~15 mocks/tests are rewritten to PortConnect; and the C++
-AdsLib **router harness is deleted** (real AdsLib speaks `CmdOpenPort` and cannot speak
-PortConnect, so it cannot be reworked) — this removes the test-against-real-AdsLib CI gate
-for the router. `CmdRegisterPort` (server registration) is kept.
+`Connect` on PortConnect; the ~15 mocks/tests are rewritten to PortConnect. **Amended
+(user, 2026-12-26): all C++ harnesses are kept** — AdsLib investigation showed real AdsLib
+never speaks `CmdOpenPort` (it opens ports locally, no wire handshake), so dropping the
+control plane cannot break the C++ harnesses. `CmdRegisterPort` (server registration) is
+kept.
 
 ### A. Client transport — `client/client.go`
 
@@ -171,14 +189,14 @@ surrounding bugs:
     gets a usable port.
 
 14. **[router] Remove the `CmdOpenPort`/`CmdClosePort` control plane** (`router/register.go`
-    `isControlFrame`/dispatch + `router/port.go` allocation) — PortConnect replaces it — and
-    **delete the C++ AdsLib router harness** (`integration/router/cxx/`): `client.cpp` drives
-    real AdsLib, which opens ports via `CmdOpenPort` and cannot speak PortConnect, so it
-    cannot be reworked. This removes the test-against-real-AdsLib CI gate for the router (the
-    `client`/`server` cxx harnesses use a wire-protocol mock and remain). Keep
-    `CmdRegisterPort` (server registration). Verify: `router/port_test.go`
+    `isControlFrame`/dispatch + `router/port.go` allocation) — PortConnect replaces it. Keep
+    `CmdRegisterPort` (server registration). **All C++ harnesses stay** (user decision):
+    AdsLib investigation shows `AdsPortOpenEx` picks ports locally (30000+first-free) and
+    sends no handshake, so PortConnect detection is strictly request-triggered (peek) and
+    additive — AdsLib clients are unaffected, and the router already preserves their
+    self-chosen `SourcePort` on responses. Verify: `router/port_test.go`
     (TestOpenPortControl/TestOpenPortExhaustion) rewritten to PortConnect; the C++ job stays
-    green for the remaining harnesses.
+    green for all harnesses.
 
 ### D. Integration coverage, cleanup & verification
 
@@ -187,16 +205,19 @@ surrounding bugs:
     `c.OpenPort()` call sites (`client/api_test.go`, `router/port_test.go`,
     `integration/router/router_test.go`, `integration/client/client_test.go`); plus
     `Dial`/PortConnect round-trip, notification delivery (server push → client channel), and
-    remote-target addressing (non-local NetId).
+    remote-target addressing (non-local NetId). Plus a new cxx interop test: **Go client →
+    Go router → mock_server.cpp** (C++ far end), exercising all ADS commands the mock
+    supports — the user's compatibility goal; a real C++ router does not exist (AdsLib is
+    client-only), so real-TwinCAT interop stays a manual/Windows test.
 
 16. **[integration] Clear the test-environment hazards before re-running:** the stray
     `client.test` listener on `127.0.0.1:48898` (leftover test binary) and any hung
     `go test` jobs — both cause spurious hangs.
 
 17. **[ci] Full verification gate:** `gofmt -l .` · `go vet ./...` ·
-    `go test -race -count=1 ./...` · C++ harness — the **router** harness is deleted (item
-    14); the `client`/`server` cxx harnesses remain (`./integration/{server,client}/cxx/build.sh`
-    then `go test -tags cxx -race -count=1 ./integration/...`).
+    `go test -race -count=1 ./...` · C++ harness — all cxx harnesses remain (item 14):
+    `./integration/{router,server,client}/cxx/build.sh` then
+    `go test -tags cxx -race -count=1 ./integration/...`.
 
 18. **Re-verify against real TwinCAT (cannot be done from the sandbox).** The synchronous
     `request` is exactly what the rewrite replaced because "it was not working on windows."
