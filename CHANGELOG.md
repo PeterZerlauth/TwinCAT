@@ -29,7 +29,8 @@
 - **`-maxconc` benchmark flag**: caps the Go concurrency sweep (e.g. `-maxconc
   16` drops the 64-worker level) to cut benchmark CPU load. The C++ sweep's
   concurrency is fixed in the prebuilt binary.
-- **Benchmark snapshot** `benchmark/results/2026-12-27.csv` (post-refactor run).
+- **Benchmark snapshot** `benchmark/results/2026-12-27.csv` (post-optimization
+  full run; supersedes the earlier same-day pre-optimization snapshot).
 
 ## [Unreleased — 2026-12-24]
 

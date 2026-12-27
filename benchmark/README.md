@@ -83,19 +83,21 @@ C++ client (`cxx/bench_client.cpp`) builds custom `AmsRequest` frames byte-for-b
 
 ## Results
 
-280 rows (140 Go + 140 C++), zero errors. Go sustains ~93% of AdsLib C++ throughput average (range 67–146%). Push rate matches within a few percent (~950 pushes/s at conc=1).
+280 rows (140 Go + 140 C++), zero errors. Go sustains ~88% of AdsLib C++ throughput (geomean over 140 cells; range 70–122%). Push rate matches within a few percent (notify_push geomean 97%).
 
-**Full-run summary** (2026-12-24): Go matches or exceeds C++ on many cells (large reads, state/control at high concurrency). Only systematic gap: 64 KiB–1 MiB writes at conc=64 (~67–76% — payload-copy/memory-bandwidth cost).
+**Full-run summary** (2026-12-27, post write-path fusion + TCP_NODELAY): the old systematic gap — 64 KiB–1 MiB writes at conc=64 (~67–76%) — lifted: worst large-write cell now 74%, write_hnd 1 MiB at 97%, most cells ≥80%. A controlled back-to-back comparison put the fusion at +12.9% geomean on large-write cells (17/18 up). Remaining weak spot: small-payload ops at conc=1 (~70–73% — fixed per-request cost, not payload copy). Go leads on large single-client reads (up to 122% at conc=1).
 
 ### Size-swept throughput (Go % of C++ at conc=64)
 
-| Size | control | deviceinfo | download | dtypes | hnd_by_name | list | notify_push | notify | read_hnd |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 B | 95% | 96% | 96% | 93% | 97% | 97% | 95% | 97% | 100% |
-| 64 B | 95% | 96% | 96% | 93% | 97% | 97% | 95% | 97% | 100% |
-| 1 KiB | 94% | 95% | 95% | 89% | 96% | 96% | 93% | 96% | 98% |
-| 64 KiB | 92% | 92% | 92% | 81% | 93% | 92% | 89% | 92% | 93% |
-| 1 MiB | 88% | 89% | 89% | 71% | 89% | 88% | 85% | 90% | 89% |
+| Size | read_hnd | read_name | write_hnd | write_name | rw_hnd |
+|---|---|---|---|---|---|
+| 1 B | 94% | 99% | 99% | 101% | 100% |
+| 64 B | 96% | 101% | 100% | 97% | 100% |
+| 1 KiB | 96% | 104% | 90% | 89% | 96% |
+| 64 KiB | 85% | 83% | 82% | 80% | 84% |
+| 1 MiB | 93% | 90% | 97% | 78% | 74% |
+
+Fixed-size commands at conc=64: control 99%, deviceinfo 92%, download 94%, dtypes 99%, hnd_by_name 101%, list 98%, notify 95%, notify_push 95%, state 98%, syminfo 100%.
 
 Roadmap improvement points tracked in `benchmark/README.md` under "Roadmap Improvement Points".
 
