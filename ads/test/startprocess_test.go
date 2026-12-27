@@ -1,13 +1,15 @@
-package ads
+package ads_test
 
 import (
 	"bytes"
 	"testing"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// StartProcessRequest Encode/Parse round-trip.
+// ads.StartProcessRequest Encode/Parse round-trip.
 func TestStartProcessRequestRoundTrip(t *testing.T) {
-	cases := []StartProcessRequest{
+	cases := []ads.StartProcessRequest{
 		{
 			Application: "/usr/bin/ls",
 			Directory:   "/var/log",
@@ -18,7 +20,7 @@ func TestStartProcessRequestRoundTrip(t *testing.T) {
 		{},
 	}
 	for _, want := range cases {
-		got, err := ParseStartProcessRequest(want.Encode())
+		got, err := ads.ParseStartProcessRequest(want.Encode())
 		if err != nil {
 			t.Errorf("Parse(%+v): %v", want, err)
 			continue
@@ -29,9 +31,9 @@ func TestStartProcessRequestRoundTrip(t *testing.T) {
 	}
 }
 
-// StartProcessRequest wire image: LE lengths + NULs.
+// ads.StartProcessRequest wire image: LE lengths + NULs.
 func TestStartProcessRequestEncoding(t *testing.T) {
-	enc := StartProcessRequest{
+	enc := ads.StartProcessRequest{
 		Application: "ab",
 		Directory:   "",
 		Commandline: "c",
@@ -47,14 +49,14 @@ func TestStartProcessRequestEncoding(t *testing.T) {
 	if !bytes.Equal(enc, want) {
 		t.Errorf("Encode = % x, want % x", enc, want)
 	}
-	if got := len(StartProcessRequest{}.Encode()); got != 15 {
+	if got := len(ads.StartProcessRequest{}.Encode()); got != 15 {
 		t.Errorf("empty request encodes to %d bytes, want 15", got)
 	}
 }
 
-// ParseStartProcessRequest rejects malformed input.
+// ads.ParseStartProcessRequest rejects malformed input.
 func TestParseStartProcessRequestErrors(t *testing.T) {
-	good := StartProcessRequest{
+	good := ads.StartProcessRequest{
 		Application: "app",
 		Directory:   "dir",
 		Commandline: "cmd",
@@ -85,7 +87,7 @@ func TestParseStartProcessRequestErrors(t *testing.T) {
 		}()},
 	}
 	for _, c := range cases {
-		if _, err := ParseStartProcessRequest(c.data); err == nil {
+		if _, err := ads.ParseStartProcessRequest(c.data); err == nil {
 			t.Errorf("%s: Parse succeeded, want error", c.name)
 		}
 	}

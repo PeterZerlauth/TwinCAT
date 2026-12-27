@@ -1,22 +1,24 @@
-package ads
+package ads_test
 
 import (
 	"bytes"
 	"reflect"
 	"testing"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // Round-trip: Encode then Parse preserves the declaration.
 func TestRpcMethodInfoRoundTrip(t *testing.T) {
-	m := RpcMethodInfo{
-		Ret: RpcParamInfo{DataType: 0x03, Size: 4},
-		In: []RpcParamInfo{
+	m := ads.RpcMethodInfo{
+		Ret: ads.RpcParamInfo{DataType: 0x03, Size: 4},
+		In: []ads.RpcParamInfo{
 			{DataType: 0x11, Size: 1},
 			{DataType: 0x04, Size: 8},
 		},
-		Out: []RpcParamInfo{{DataType: 0x03, Size: 4}},
+		Out: []ads.RpcParamInfo{{DataType: 0x03, Size: 4}},
 	}
-	got, err := ParseRpcMethodInfo(EncodeRpcMethodInfo(m))
+	got, err := ads.ParseRpcMethodInfo(ads.EncodeRpcMethodInfo(m))
 	if err != nil {
 		t.Fatalf("ParseRpcMethodInfo: %v", err)
 	}
@@ -27,9 +29,9 @@ func TestRpcMethodInfoRoundTrip(t *testing.T) {
 
 // Exact bytes: the 0xF00E wire layout is pinned.
 func TestEncodeRpcMethodInfoBytes(t *testing.T) {
-	m := RpcMethodInfo{
-		Ret: RpcParamInfo{DataType: 0x03, Size: 4},
-		In:  []RpcParamInfo{{DataType: 0x11, Size: 1}},
+	m := ads.RpcMethodInfo{
+		Ret: ads.RpcParamInfo{DataType: 0x03, Size: 4},
+		In:  []ads.RpcParamInfo{{DataType: 0x11, Size: 1}},
 	}
 	want := []byte{
 		0x03, 0, 0, 0, // ret DataType
@@ -39,21 +41,21 @@ func TestEncodeRpcMethodInfoBytes(t *testing.T) {
 		0x01, 0, 0, 0, // in[0] Size
 		0, 0, 0, 0, // outCount
 	}
-	if got := EncodeRpcMethodInfo(m); !bytes.Equal(want, got) {
+	if got := ads.EncodeRpcMethodInfo(m); !bytes.Equal(want, got) {
 		t.Errorf("bytes\n want % X\n got  % X", want, got)
 	}
 }
 
 // Truncation: short buffers error, never panic.
 func TestParseRpcMethodInfoTruncated(t *testing.T) {
-	full := EncodeRpcMethodInfo(RpcMethodInfo{
-		Ret: RpcParamInfo{DataType: 3, Size: 4},
-		In:  []RpcParamInfo{{DataType: 0x11, Size: 1}},
+	full := ads.EncodeRpcMethodInfo(ads.RpcMethodInfo{
+		Ret: ads.RpcParamInfo{DataType: 3, Size: 4},
+		In:  []ads.RpcParamInfo{{DataType: 0x11, Size: 1}},
 	})
-	if _, err := ParseRpcMethodInfo(full[:4]); err == nil {
+	if _, err := ads.ParseRpcMethodInfo(full[:4]); err == nil {
 		t.Error("short ret: want error")
 	}
-	if _, err := ParseRpcMethodInfo(full[:12]); err == nil {
+	if _, err := ads.ParseRpcMethodInfo(full[:12]); err == nil {
 		t.Error("short params: want error")
 	}
 }

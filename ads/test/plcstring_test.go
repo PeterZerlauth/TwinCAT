@@ -1,10 +1,12 @@
-package ads
+package ads_test
 
 import (
 	"bytes"
 	"strings"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 func TestEncodePlcString(t *testing.T) {
@@ -26,21 +28,21 @@ func TestEncodePlcString(t *testing.T) {
 		{"invalid utf-8", string([]byte{'a', 0xFF, 'b'}), 4, nil, "invalid UTF-8"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := EncodePlcString(tc.s, tc.size)
+			got, err := ads.EncodePlcString(tc.s, tc.size)
 			if tc.wantErr != "" {
 				if err == nil {
-					t.Fatalf("EncodePlcString(%q, %d) = %v, nil; want error containing %q", tc.s, tc.size, got, tc.wantErr)
+					t.Fatalf("ads.EncodePlcString(%q, %d) = %v, nil; want error containing %q", tc.s, tc.size, got, tc.wantErr)
 				}
 				if !strings.Contains(err.Error(), tc.wantErr) {
-					t.Errorf("EncodePlcString(%q, %d) error = %q, want it to contain %q", tc.s, tc.size, err, tc.wantErr)
+					t.Errorf("ads.EncodePlcString(%q, %d) error = %q, want it to contain %q", tc.s, tc.size, err, tc.wantErr)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("EncodePlcString(%q, %d): %v", tc.s, tc.size, err)
+				t.Fatalf("ads.EncodePlcString(%q, %d): %v", tc.s, tc.size, err)
 			}
 			if !bytes.Equal(got, tc.want) {
-				t.Errorf("EncodePlcString(%q, %d) = %v, want %v", tc.s, tc.size, got, tc.want)
+				t.Errorf("ads.EncodePlcString(%q, %d) = %v, want %v", tc.s, tc.size, got, tc.want)
 			}
 		})
 	}
@@ -60,21 +62,21 @@ func TestDecodePlcString(t *testing.T) {
 		{"empty", nil, "", "empty buffer"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := DecodePlcString(tc.b)
+			got, err := ads.DecodePlcString(tc.b)
 			if tc.wantErr != "" {
 				if err == nil {
-					t.Fatalf("DecodePlcString(%v) = %q, nil; want error containing %q", tc.b, got, tc.wantErr)
+					t.Fatalf("ads.DecodePlcString(%v) = %q, nil; want error containing %q", tc.b, got, tc.wantErr)
 				}
 				if !strings.Contains(err.Error(), tc.wantErr) {
-					t.Errorf("DecodePlcString(%v) error = %q, want it to contain %q", tc.b, err, tc.wantErr)
+					t.Errorf("ads.DecodePlcString(%v) error = %q, want it to contain %q", tc.b, err, tc.wantErr)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("DecodePlcString(%v): %v", tc.b, err)
+				t.Fatalf("ads.DecodePlcString(%v): %v", tc.b, err)
 			}
 			if got != tc.want {
-				t.Errorf("DecodePlcString(%v) = %q, want %q", tc.b, got, tc.want)
+				t.Errorf("ads.DecodePlcString(%v) = %q, want %q", tc.b, got, tc.want)
 			}
 		})
 	}
@@ -99,21 +101,21 @@ func TestEncodePlcWString(t *testing.T) {
 		{"size zero", "", 0, nil, "even size"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := EncodePlcWString(tc.s, tc.size)
+			got, err := ads.EncodePlcWString(tc.s, tc.size)
 			if tc.wantErr != "" {
 				if err == nil {
-					t.Fatalf("EncodePlcWString(%q, %d) = %v, nil; want error containing %q", tc.s, tc.size, got, tc.wantErr)
+					t.Fatalf("ads.EncodePlcWString(%q, %d) = %v, nil; want error containing %q", tc.s, tc.size, got, tc.wantErr)
 				}
 				if !strings.Contains(err.Error(), tc.wantErr) {
-					t.Errorf("EncodePlcWString(%q, %d) error = %q, want it to contain %q", tc.s, tc.size, err, tc.wantErr)
+					t.Errorf("ads.EncodePlcWString(%q, %d) error = %q, want it to contain %q", tc.s, tc.size, err, tc.wantErr)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("EncodePlcWString(%q, %d): %v", tc.s, tc.size, err)
+				t.Fatalf("ads.EncodePlcWString(%q, %d): %v", tc.s, tc.size, err)
 			}
 			if !bytes.Equal(got, tc.want) {
-				t.Errorf("EncodePlcWString(%q, %d) = %v, want %v", tc.s, tc.size, got, tc.want)
+				t.Errorf("ads.EncodePlcWString(%q, %d) = %v, want %v", tc.s, tc.size, got, tc.want)
 			}
 		})
 	}
@@ -135,21 +137,21 @@ func TestDecodePlcWString(t *testing.T) {
 		{"odd length", []byte{'a', 0, 'b'}, "", "odd buffer length"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := DecodePlcWString(tc.b)
+			got, err := ads.DecodePlcWString(tc.b)
 			if tc.wantErr != "" {
 				if err == nil {
-					t.Fatalf("DecodePlcWString(%v) = %q, nil; want error containing %q", tc.b, got, tc.wantErr)
+					t.Fatalf("ads.DecodePlcWString(%v) = %q, nil; want error containing %q", tc.b, got, tc.wantErr)
 				}
 				if !strings.Contains(err.Error(), tc.wantErr) {
-					t.Errorf("DecodePlcWString(%v) error = %q, want it to contain %q", tc.b, err, tc.wantErr)
+					t.Errorf("ads.DecodePlcWString(%v) error = %q, want it to contain %q", tc.b, err, tc.wantErr)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("DecodePlcWString(%v): %v", tc.b, err)
+				t.Fatalf("ads.DecodePlcWString(%v): %v", tc.b, err)
 			}
 			if got != tc.want {
-				t.Errorf("DecodePlcWString(%v) = %q, want %q", tc.b, got, tc.want)
+				t.Errorf("ads.DecodePlcWString(%v) = %q, want %q", tc.b, got, tc.want)
 			}
 		})
 	}
@@ -160,11 +162,11 @@ func TestPlcStringRoundTrips(t *testing.T) {
 	for _, s := range []string{"", "a", "hello world", "café", "Ünïcödé"} {
 		t.Run("string/"+s, func(t *testing.T) {
 			size := len(s) + 1 // exact-fit STRING buffer
-			enc, err := EncodePlcString(s, size)
+			enc, err := ads.EncodePlcString(s, size)
 			if err != nil {
-				t.Fatalf("EncodePlcString(%q, %d): %v", s, size, err)
+				t.Fatalf("ads.EncodePlcString(%q, %d): %v", s, size, err)
 			}
-			got, err := DecodePlcString(enc)
+			got, err := ads.DecodePlcString(enc)
 			if err != nil {
 				t.Fatalf("DecodePlcString: %v", err)
 			}
@@ -177,11 +179,11 @@ func TestPlcStringRoundTrips(t *testing.T) {
 	for _, s := range []string{"", "a", "hello world", "café", "Ünïcödé", "\U0001F600 grins"} {
 		t.Run("wstring/"+s, func(t *testing.T) {
 			// Buffer holds UTF-16 units of s plus a NUL word.
-			enc, err := EncodePlcWString(s, 2*(len(utf16.Encode([]rune(s)))+1))
+			enc, err := ads.EncodePlcWString(s, 2*(len(utf16.Encode([]rune(s)))+1))
 			if err != nil {
-				t.Fatalf("EncodePlcWString(%q): %v", s, err)
+				t.Fatalf("ads.EncodePlcWString(%q): %v", s, err)
 			}
-			got, err := DecodePlcWString(enc)
+			got, err := ads.DecodePlcWString(enc)
 			if err != nil {
 				t.Fatalf("DecodePlcWString: %v", err)
 			}

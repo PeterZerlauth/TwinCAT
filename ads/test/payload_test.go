@@ -1,13 +1,15 @@
-package ads
+package ads_test
 
 import (
 	"bytes"
 	"encoding/binary"
 	"testing"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 func TestReadRequestEncode(t *testing.T) {
-	r := ReadRequest{IGroup: 0xF003, IOffset: 0x1234, Size: 4}
+	r := ads.ReadRequest{IGroup: 0xF003, IOffset: 0x1234, Size: 4}
 	got := r.Encode()
 	want := []byte{
 		0x03, 0xf0, 0x00, 0x00, // iGroup 0xF003
@@ -20,7 +22,7 @@ func TestReadRequestEncode(t *testing.T) {
 }
 
 func TestWriteRequestEncode(t *testing.T) {
-	w := WriteRequest{IGroup: 0xF002, IOffset: 0, Size: 3, Data: []byte{1, 2, 3}}
+	w := ads.WriteRequest{IGroup: 0xF002, IOffset: 0, Size: 3, Data: []byte{1, 2, 3}}
 	got := w.Encode()
 	want := []byte{
 		0x02, 0xf0, 0x00, 0x00,
@@ -34,7 +36,7 @@ func TestWriteRequestEncode(t *testing.T) {
 }
 
 func TestReadWriteRequestEncode(t *testing.T) {
-	r := ReadWriteRequest{
+	r := ads.ReadWriteRequest{
 		IGroup: 0xF005, IOffset: 0x10, ReadSize: 8, WriteSize: 2,
 		WriteData: []byte{0xAA, 0xBB},
 	}
@@ -52,7 +54,7 @@ func TestReadWriteRequestEncode(t *testing.T) {
 }
 
 func TestWriteControlRequestEncode(t *testing.T) {
-	w := WriteControlRequest{AdsState: 5, DevState: 4, Data: []byte{1, 2}}
+	w := ads.WriteControlRequest{AdsState: 5, DevState: 4, Data: []byte{1, 2}}
 	got := w.Encode()
 	want := []byte{
 		0x05, 0x00, // ads state 5
@@ -66,7 +68,7 @@ func TestWriteControlRequestEncode(t *testing.T) {
 }
 
 func TestAddDevNoteRequestEncode(t *testing.T) {
-	a := AddDevNoteRequest{
+	a := ads.AddDevNoteRequest{
 		IGroup: 0xF002, IOffset: 0x20, CbSample: 4, TransMode: 3,
 		MaxDelay: 100, CycleTime: 10,
 	}
@@ -82,7 +84,7 @@ func TestAddDevNoteRequestEncode(t *testing.T) {
 }
 
 func TestDelDevNoteRequestEncode(t *testing.T) {
-	d := DelDevNoteRequest{Handle: 0x12345678}
+	d := ads.DelDevNoteRequest{Handle: 0x12345678}
 	got := d.Encode()
 	want := []byte{0x78, 0x56, 0x34, 0x12}
 	if !bytes.Equal(got, want) {
@@ -91,11 +93,11 @@ func TestDelDevNoteRequestEncode(t *testing.T) {
 }
 
 func TestEmptyRequestPayloads(t *testing.T) {
-	if got := (ReadStateRequest{}).Encode(); len(got) != 0 {
-		t.Errorf("ReadStateRequest payload = %x, want empty", got)
+	if got := (ads.ReadStateRequest{}).Encode(); len(got) != 0 {
+		t.Errorf("ads.ReadStateRequest payload = %x, want empty", got)
 	}
-	if got := (ReadDeviceInfoRequest{}).Encode(); len(got) != 0 {
-		t.Errorf("ReadDeviceInfoRequest payload = %x, want empty", got)
+	if got := (ads.ReadDeviceInfoRequest{}).Encode(); len(got) != 0 {
+		t.Errorf("ads.ReadDeviceInfoRequest payload = %x, want empty", got)
 	}
 }
 
@@ -105,35 +107,35 @@ func TestParseReadResponse(t *testing.T) {
 		0x04, 0x00, 0x00, 0x00, // read length 4
 		0xDE, 0xAD, 0xBE, 0xEF, // data
 	}
-	r, err := ParseReadResponse(payload)
+	r, err := ads.ParseReadResponse(payload)
 	if err != nil {
 		t.Fatalf("ParseReadResponse: %v", err)
 	}
 	if r.Result != 0 || !bytes.Equal(r.Data, []byte{0xDE, 0xAD, 0xBE, 0xEF}) {
-		t.Errorf("ParseReadResponse = %+v", r)
+		t.Errorf("ads.ParseReadResponse = %+v", r)
 	}
 
-	// Error codes still parse; Check decides.
+	// ads.Error codes still parse; ads.Check decides.
 	payload[0] = 0x10
-	r, err = ParseReadResponse(payload)
+	r, err = ads.ParseReadResponse(payload)
 	if err != nil {
 		t.Fatalf("ParseReadResponse: %v", err)
 	}
-	if err := Check(r.Result, "read"); err == nil {
-		t.Errorf("non-zero result did not produce an error via Check")
+	if err := ads.Check(r.Result, "read"); err == nil {
+		t.Errorf("non-zero result did not produce an error via ads.Check")
 	}
 
-	if _, err := ParseReadResponse(payload[:7]); err == nil {
+	if _, err := ads.ParseReadResponse(payload[:7]); err == nil {
 		t.Errorf("short payload: want error")
 	}
 }
 
 func TestParseWriteResponse(t *testing.T) {
-	r, err := ParseWriteResponse([]byte{0x00, 0x00, 0x00, 0x00})
+	r, err := ads.ParseWriteResponse([]byte{0x00, 0x00, 0x00, 0x00})
 	if err != nil || r.Result != 0 {
-		t.Errorf("ParseWriteResponse = %+v, %v", r, err)
+		t.Errorf("ads.ParseWriteResponse = %+v, %v", r, err)
 	}
-	if _, err := ParseWriteResponse([]byte{0x00}); err == nil {
+	if _, err := ads.ParseWriteResponse([]byte{0x00}); err == nil {
 		t.Errorf("short payload: want error")
 	}
 }
@@ -144,14 +146,14 @@ func TestParseReadWriteResponse(t *testing.T) {
 		0x02, 0x00, 0x00, 0x00, // read length
 		0x01, 0x02,
 	}
-	r, err := ParseReadWriteResponse(payload)
+	r, err := ads.ParseReadWriteResponse(payload)
 	if err != nil {
 		t.Fatalf("ParseReadWriteResponse: %v", err)
 	}
 	if r.ReadSize != 2 || !bytes.Equal(r.Data, []byte{1, 2}) {
-		t.Errorf("ParseReadWriteResponse = %+v", r)
+		t.Errorf("ads.ParseReadWriteResponse = %+v", r)
 	}
-	if _, err := ParseReadWriteResponse(payload[:7]); err == nil {
+	if _, err := ads.ParseReadWriteResponse(payload[:7]); err == nil {
 		t.Errorf("short payload: want error")
 	}
 }
@@ -162,14 +164,14 @@ func TestParseStateResponse(t *testing.T) {
 		0x05, 0x00, // ads state RUN
 		0x04, 0x00, // dev state
 	}
-	r, err := ParseStateResponse(payload)
+	r, err := ads.ParseStateResponse(payload)
 	if err != nil {
 		t.Fatalf("ParseStateResponse: %v", err)
 	}
-	if r.AdsState != StateRun || r.DevState != 4 {
-		t.Errorf("ParseStateResponse = %+v", r)
+	if r.AdsState != ads.StateRun || r.DevState != 4 {
+		t.Errorf("ads.ParseStateResponse = %+v", r)
 	}
-	if _, err := ParseStateResponse(payload[:7]); err == nil {
+	if _, err := ads.ParseStateResponse(payload[:7]); err == nil {
 		t.Errorf("short payload: want error")
 	}
 }
@@ -185,7 +187,7 @@ func TestParseDeviceInfoResponse(t *testing.T) {
 		0x2C, 0x01, // build 300
 	)
 	payload = append(payload, name...)
-	r, err := ParseDeviceInfoResponse(payload)
+	r, err := ads.ParseDeviceInfoResponse(payload)
 	if err != nil {
 		t.Fatalf("ParseDeviceInfoResponse: %v", err)
 	}
@@ -195,12 +197,12 @@ func TestParseDeviceInfoResponse(t *testing.T) {
 	if r.Name != "TwinCAT 3 PLC" {
 		t.Errorf("Name = %q", r.Name)
 	}
-	if _, err := ParseDeviceInfoResponse(payload[:23]); err == nil {
+	if _, err := ads.ParseDeviceInfoResponse(payload[:23]); err == nil {
 		t.Errorf("short payload: want error")
 	}
 }
 
-// ParseDeviceInfoResponse cuts name at first NUL.
+// ads.ParseDeviceInfoResponse cuts name at first NUL.
 func TestParseDeviceInfoResponseNameTerminatesAtNUL(t *testing.T) {
 	name := []byte("AB\x00garbage\x00\x00\x00\x00\x00\x00") // 10 + 6 = 16 bytes
 	payload := make([]byte, 0, 8+len(name))
@@ -209,7 +211,7 @@ func TestParseDeviceInfoResponseNameTerminatesAtNUL(t *testing.T) {
 		0x01, 0x02, 0x03, 0x04, // version/revision/build
 	)
 	payload = append(payload, name...)
-	r, err := ParseDeviceInfoResponse(payload)
+	r, err := ads.ParseDeviceInfoResponse(payload)
 	if err != nil {
 		t.Fatalf("ParseDeviceInfoResponse: %v", err)
 	}
@@ -218,28 +220,28 @@ func TestParseDeviceInfoResponseNameTerminatesAtNUL(t *testing.T) {
 	}
 }
 
-// EncodeDevNotePush/ParseDevNotePush round-trip.
+// ads.EncodeDevNotePush/ads.ParseDevNotePush round-trip.
 func TestEncodeDecodeDevNotePushRoundTrip(t *testing.T) {
-	stamps := []DevNoteStamp{
+	stamps := []ads.DevNoteStamp{
 		{
 			Timestamp: 116444736000000000 + 12345,
-			Samples: []DevNoteSample{
+			Samples: []ads.DevNoteSample{
 				{Handle: 42, Data: []byte{0xAB, 0xCD}},
 				{Handle: 7, Data: []byte{1, 2, 3, 4, 5, 6, 7, 8}},
 			},
 		},
 		{
 			Timestamp: 116444736000000000 + 67890,
-			Samples: []DevNoteSample{
+			Samples: []ads.DevNoteSample{
 				{Handle: 42, Data: nil}, // empty sample: size 0, no bytes
 			},
 		},
 	}
-	payload := EncodeDevNotePush(stamps)
+	payload := ads.EncodeDevNotePush(stamps)
 	if l := binary.LittleEndian.Uint32(payload[0:4]); int(l) != len(payload)-4 {
 		t.Errorf("L = %d, want len(payload)-4 = %d", l, len(payload)-4)
 	}
-	got, err := ParseDevNotePush(payload)
+	got, err := ads.ParseDevNotePush(payload)
 	if err != nil {
 		t.Fatalf("ParseDevNotePush: %v", err)
 	}
@@ -264,7 +266,7 @@ func TestEncodeDecodeDevNotePushRoundTrip(t *testing.T) {
 	}
 }
 
-// ParseDevNotePush matches the C++ ring layout.
+// ads.ParseDevNotePush matches the C++ ring layout.
 func TestParseDevNotePushGolden(t *testing.T) {
 	// One stamp, one sample; L = 4 + 12 + 8 + 2 bytes.
 	payload := []byte{
@@ -276,12 +278,12 @@ func TestParseDevNotePushGolden(t *testing.T) {
 		0x02, 0, 0, 0, // sample size
 		0xAB, 0xCD, // sample data
 	}
-	n, err := ParseDevNotePush(payload)
+	n, err := ads.ParseDevNotePush(payload)
 	if err != nil {
 		t.Fatalf("ParseDevNotePush: %v", err)
 	}
 	if len(n.Stamps) != 1 || len(n.Stamps[0].Samples) != 1 {
-		t.Fatalf("ParseDevNotePush = %+v", n)
+		t.Fatalf("ads.ParseDevNotePush = %+v", n)
 	}
 	st := n.Stamps[0]
 	if st.Timestamp != 1 {
@@ -293,52 +295,52 @@ func TestParseDevNotePushGolden(t *testing.T) {
 	}
 }
 
-// ParseDevNotePush rejects malformed payloads.
+// ads.ParseDevNotePush rejects malformed payloads.
 func TestParseDevNotePushErrors(t *testing.T) {
-	good := EncodeDevNotePush([]DevNoteStamp{{
+	good := ads.EncodeDevNotePush([]ads.DevNoteStamp{{
 		Timestamp: 1,
-		Samples:   []DevNoteSample{{Handle: 42, Data: []byte{0xAB, 0xCD}}},
+		Samples:   []ads.DevNoteSample{{Handle: 42, Data: []byte{0xAB, 0xCD}}},
 	}})
 
 	bad := append([]byte{}, good...)
 	bad[0] = 0xFF // L no longer matches len(payload)-4
-	if _, err := ParseDevNotePush(bad); err == nil {
+	if _, err := ads.ParseDevNotePush(bad); err == nil {
 		t.Errorf("L mismatch: want error")
 	}
-	if _, err := ParseDevNotePush(good[:8]); err == nil {
+	if _, err := ads.ParseDevNotePush(good[:8]); err == nil {
 		t.Errorf("truncated stamp header: want error")
 	}
 	// Truncated data, L kept valid: sample bound err.
 	trunc := append([]byte{}, good[:len(good)-1]...)
 	binary.LittleEndian.PutUint32(trunc[0:4], uint32(len(trunc)-4))
-	if _, err := ParseDevNotePush(trunc); err == nil {
+	if _, err := ads.ParseDevNotePush(trunc); err == nil {
 		t.Errorf("truncated sample data: want error")
 	}
-	if _, err := ParseDevNotePush(good[:7]); err == nil {
+	if _, err := ads.ParseDevNotePush(good[:7]); err == nil {
 		t.Errorf("undersized payload: want error")
 	}
 	// Trailing bytes, L valid: must not be swallowed.
 	trailing := append([]byte{}, good...)
 	trailing = append(trailing, 0x00, 0x00, 0x00)
 	binary.LittleEndian.PutUint32(trailing[0:4], uint32(len(trailing)-4))
-	if _, err := ParseDevNotePush(trailing); err == nil {
+	if _, err := ads.ParseDevNotePush(trailing); err == nil {
 		t.Errorf("trailing bytes: want error")
 	}
 }
 
-// Request builders survive EncodeFrame/DecodeFrame.
+// Request builders survive ads.EncodeFrame/ads.DecodeFrame.
 func TestRequestRoundTripThroughFrame(t *testing.T) {
-	req := WriteRequest{IGroup: 0xF002, IOffset: 8, Size: 2, Data: []byte{7, 8}}
+	req := ads.WriteRequest{IGroup: 0xF002, IOffset: 8, Size: 2, Data: []byte{7, 8}}
 	h := goldenHeaderStruct()
-	h.CmdId = CmdWrite
+	h.CmdId = ads.CmdWrite
 	h.Length = uint32(len(req.Encode()))
 
-	frame := EncodeFrame(h, req.Encode())
-	gotHeader, payload, err := DecodeFrame(bytes.NewReader(frame))
+	frame := ads.EncodeFrame(h, req.Encode())
+	gotHeader, payload, err := ads.DecodeFrame(bytes.NewReader(frame))
 	if err != nil {
 		t.Fatalf("DecodeFrame: %v", err)
 	}
-	if gotHeader.CmdId != CmdWrite {
+	if gotHeader.CmdId != ads.CmdWrite {
 		t.Errorf("cmdId = %#04X", gotHeader.CmdId)
 	}
 	if binary.LittleEndian.Uint32(payload[0:4]) != 0xF002 ||
@@ -356,14 +358,14 @@ func TestFrameRoundTripAllRequestTypes(t *testing.T) {
 		cmdId   uint16
 		payload []byte
 	}{
-		{"ReadRequest", CmdRead, ReadRequest{IGroup: 0xF002, IOffset: 8, Size: 4}.Encode()},
-		{"WriteRequest", CmdWrite, WriteRequest{IGroup: 0xF002, IOffset: 8, Size: 2, Data: []byte{7, 8}}.Encode()},
-		{"ReadWriteRequest", CmdReadWrite, ReadWriteRequest{IGroup: 0xF002, IOffset: 0, ReadSize: 4, WriteSize: 2, WriteData: []byte{1, 2}}.Encode()},
-		{"ReadStateRequest", CmdReadState, ReadStateRequest{}.Encode()},
-		{"WriteControlRequest", CmdWriteControl, WriteControlRequest{AdsState: 0x0004, DevState: 0x0000, Data: []byte{9}}.Encode()},
-		{"ReadDeviceInfoRequest", CmdReadDeviceInfo, ReadDeviceInfoRequest{}.Encode()},
-		{"AddDevNoteRequest", CmdAddDevNote, AddDevNoteRequest{IGroup: 0xF100, IOffset: 0, CbSample: 1, TransMode: 1, MaxDelay: 100, CycleTime: 1000000}.Encode()},
-		{"DelDevNoteRequest", CmdDelDevNote, DelDevNoteRequest{Handle: 42}.Encode()},
+		{"ads.ReadRequest", ads.CmdRead, ads.ReadRequest{IGroup: 0xF002, IOffset: 8, Size: 4}.Encode()},
+		{"ads.WriteRequest", ads.CmdWrite, ads.WriteRequest{IGroup: 0xF002, IOffset: 8, Size: 2, Data: []byte{7, 8}}.Encode()},
+		{"ads.ReadWriteRequest", ads.CmdReadWrite, ads.ReadWriteRequest{IGroup: 0xF002, IOffset: 0, ReadSize: 4, WriteSize: 2, WriteData: []byte{1, 2}}.Encode()},
+		{"ads.ReadStateRequest", ads.CmdReadState, ads.ReadStateRequest{}.Encode()},
+		{"ads.WriteControlRequest", ads.CmdWriteControl, ads.WriteControlRequest{AdsState: 0x0004, DevState: 0x0000, Data: []byte{9}}.Encode()},
+		{"ads.ReadDeviceInfoRequest", ads.CmdReadDeviceInfo, ads.ReadDeviceInfoRequest{}.Encode()},
+		{"ads.AddDevNoteRequest", ads.CmdAddDevNote, ads.AddDevNoteRequest{IGroup: 0xF100, IOffset: 0, CbSample: 1, TransMode: 1, MaxDelay: 100, CycleTime: 1000000}.Encode()},
+		{"ads.DelDevNoteRequest", ads.CmdDelDevNote, ads.DelDevNoteRequest{Handle: 42}.Encode()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -371,8 +373,8 @@ func TestFrameRoundTripAllRequestTypes(t *testing.T) {
 			h.CmdId = tt.cmdId
 			h.Length = uint32(len(tt.payload))
 
-			frame := EncodeFrame(h, tt.payload)
-			gotHeader, gotPayload, err := DecodeFrame(bytes.NewReader(frame))
+			frame := ads.EncodeFrame(h, tt.payload)
+			gotHeader, gotPayload, err := ads.DecodeFrame(bytes.NewReader(frame))
 			if err != nil {
 				t.Fatalf("DecodeFrame: %v", err)
 			}

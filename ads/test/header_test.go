@@ -1,15 +1,17 @@
-package ads
+package ads_test
 
 import (
 	"bytes"
 	"testing"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // goldenHeader is the 32-byte golden AoE header.
 var goldenHeader = []byte{
-	0xc0, 0xa8, 0x00, 0x02, 0x01, 0x01, // target NetId
+	0xc0, 0xa8, 0x00, 0x02, 0x01, 0x01, // target ads.NetId
 	0x53, 0x03, // target port 851 (LE)
-	0xc0, 0xa8, 0x00, 0x01, 0x01, 0x01, // source NetId
+	0xc0, 0xa8, 0x00, 0x01, 0x01, 0x01, // source ads.NetId
 	0x30, 0x75, // source port 30000 (LE)
 	0x02, 0x00, // cmdId 0x0002 (LE)
 	0x04, 0x00, // state flags 0x0004 request (LE)
@@ -18,14 +20,14 @@ var goldenHeader = []byte{
 	0x2a, 0x00, 0x00, 0x00, // invoke id 42 (LE)
 }
 
-func goldenHeaderStruct() Header {
-	return Header{
-		TargetNetId: NetId{192, 168, 0, 2, 1, 1},
+func goldenHeaderStruct() ads.Header {
+	return ads.Header{
+		TargetNetId: ads.NetId{192, 168, 0, 2, 1, 1},
 		TargetPort:  851,
-		SourceNetId: NetId{192, 168, 0, 1, 1, 1},
+		SourceNetId: ads.NetId{192, 168, 0, 1, 1, 1},
 		SourcePort:  30000,
-		CmdId:       CmdRead,
-		StateFlags:  StateFlagRequest,
+		CmdId:       ads.CmdRead,
+		StateFlags:  ads.StateFlagRequest,
 		Length:      12,
 		ErrorCode:   0,
 		InvokeId:    42,
@@ -37,35 +39,35 @@ func TestHeaderEncodeGolden(t *testing.T) {
 	if !bytes.Equal(got, goldenHeader) {
 		t.Errorf("Encode() =\n %x\nwant\n %x", got, goldenHeader)
 	}
-	if len(got) != HeaderSize {
-		t.Errorf("Encode() length = %d, want %d", len(got), HeaderSize)
+	if len(got) != ads.HeaderSize {
+		t.Errorf("Encode() length = %d, want %d", len(got), ads.HeaderSize)
 	}
 }
 
 func TestHeaderDecodeGolden(t *testing.T) {
-	h, err := DecodeHeader(goldenHeader)
+	h, err := ads.DecodeHeader(goldenHeader)
 	if err != nil {
 		t.Fatalf("DecodeHeader: %v", err)
 	}
 	want := goldenHeaderStruct()
 	if h != want {
-		t.Errorf("DecodeHeader = %+v, want %+v", h, want)
+		t.Errorf("ads.DecodeHeader = %+v, want %+v", h, want)
 	}
 }
 
 func TestHeaderRoundTrip(t *testing.T) {
-	h := Header{
-		TargetNetId: NetId{10, 20, 30, 40, 1, 1},
+	h := ads.Header{
+		TargetNetId: ads.NetId{10, 20, 30, 40, 1, 1},
 		TargetPort:  801,
-		SourceNetId: NetId{255, 254, 253, 252, 2, 2},
+		SourceNetId: ads.NetId{255, 254, 253, 252, 2, 2},
 		SourcePort:  30127,
-		CmdId:       CmdReadWrite,
-		StateFlags:  StateFlagResponse,
+		CmdId:       ads.CmdReadWrite,
+		StateFlags:  ads.StateFlagResponse,
 		Length:      0xDEADBEEF,
 		ErrorCode:   0x0710,
 		InvokeId:    0xFFFFFFFF,
 	}
-	got, err := DecodeHeader(h.Encode())
+	got, err := ads.DecodeHeader(h.Encode())
 	if err != nil {
 		t.Fatalf("DecodeHeader: %v", err)
 	}
@@ -75,28 +77,28 @@ func TestHeaderRoundTrip(t *testing.T) {
 }
 
 func TestHeaderDecodeTooShort(t *testing.T) {
-	for n := 0; n < HeaderSize; n++ {
-		_, err := DecodeHeader(make([]byte, n))
+	for n := 0; n < ads.HeaderSize; n++ {
+		_, err := ads.DecodeHeader(make([]byte, n))
 		if err == nil {
-			t.Errorf("DecodeHeader with %d bytes: want error", n)
+			t.Errorf("ads.DecodeHeader with %d bytes: want error", n)
 		}
 	}
 	// Extra bytes beyond 32 are fine.
-	_, err := DecodeHeader(append(goldenHeader, 0xFF))
+	_, err := ads.DecodeHeader(append(goldenHeader, 0xFF))
 	if err != nil {
-		t.Errorf("DecodeHeader with extra bytes: %v", err)
+		t.Errorf("ads.DecodeHeader with extra bytes: %v", err)
 	}
 }
 
 func TestTcpHeaderGolden(t *testing.T) {
 	// payload 12 bytes → AoE header 32 + 12 = 44 = 0x2C.
-	got := EncodeTcpHeader(12)
+	got := ads.EncodeTcpHeader(12)
 	want := []byte{0x00, 0x00, 0x2c, 0x00, 0x00, 0x00}
 	if !bytes.Equal(got, want) {
-		t.Errorf("EncodeTcpHeader(12) = %x, want %x", got, want)
+		t.Errorf("ads.EncodeTcpHeader(12) = %x, want %x", got, want)
 	}
 
-	th, err := DecodeTcpHeader(want)
+	th, err := ads.DecodeTcpHeader(want)
 	if err != nil {
 		t.Fatalf("DecodeTcpHeader: %v", err)
 	}
@@ -110,7 +112,7 @@ func TestTcpHeaderGolden(t *testing.T) {
 
 func TestTcpHeaderDecodeIgnoresReserved(t *testing.T) {
 	b := []byte{0xAB, 0xCD, 0x01, 0x00, 0x00, 0x00}
-	th, err := DecodeTcpHeader(b)
+	th, err := ads.DecodeTcpHeader(b)
 	if err != nil {
 		t.Fatalf("DecodeTcpHeader: %v", err)
 	}
@@ -120,10 +122,10 @@ func TestTcpHeaderDecodeIgnoresReserved(t *testing.T) {
 }
 
 func TestTcpHeaderDecodeTooShort(t *testing.T) {
-	for n := 0; n < TcpHeaderSize; n++ {
-		_, err := DecodeTcpHeader(make([]byte, n))
+	for n := 0; n < ads.TcpHeaderSize; n++ {
+		_, err := ads.DecodeTcpHeader(make([]byte, n))
 		if err == nil {
-			t.Errorf("DecodeTcpHeader with %d bytes: want error", n)
+			t.Errorf("ads.DecodeTcpHeader with %d bytes: want error", n)
 		}
 	}
 }

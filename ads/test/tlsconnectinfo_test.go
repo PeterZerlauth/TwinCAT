@@ -1,18 +1,20 @@
-package ads
+package ads_test
 
 import (
 	"bytes"
 	"testing"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 func TestTlsConnectInfoEncodeDecodeRoundTrip(t *testing.T) {
 	tests := []struct {
 		name string
-		info TlsConnectInfo
+		info ads.TlsConnectInfo
 	}{
 		{
 			name: "minimal no credentials",
-			info: TlsConnectInfo{
+			info: ads.TlsConnectInfo{
 				Flags:    0,
 				Error:    0,
 				NetId:    [6]byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06},
@@ -23,9 +25,9 @@ func TestTlsConnectInfoEncodeDecodeRoundTrip(t *testing.T) {
 		},
 		{
 			name: "with credentials",
-			info: TlsConnectInfo{
-				Flags:    FlagResponse | FlagAmsAllowed,
-				Error:    TlsErrNone,
+			info: ads.TlsConnectInfo{
+				Flags:    ads.FlagResponse | ads.FlagAmsAllowed,
+				Error:    ads.TlsErrNone,
 				NetId:    [6]byte{0x0A, 0x00, 0x01, 0x01, 0x00, 0x00},
 				Username: "admin",
 				Password: "secret",
@@ -34,9 +36,9 @@ func TestTlsConnectInfoEncodeDecodeRoundTrip(t *testing.T) {
 		},
 		{
 			name: "long hostname >32 bytes",
-			info: TlsConnectInfo{
-				Flags:    FlagSelfSigned | FlagIPAddr | FlagIgnoreCn,
-				Error:    TlsErrNone,
+			info: ads.TlsConnectInfo{
+				Flags:    ads.FlagSelfSigned | ads.FlagIPAddr | ads.FlagIgnoreCn,
+				Error:    ads.TlsErrNone,
 				NetId:    [6]byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF},
 				Username: "user",
 				Password: "pass",
@@ -45,9 +47,9 @@ func TestTlsConnectInfoEncodeDecodeRoundTrip(t *testing.T) {
 		},
 		{
 			name: "all flags set",
-			info: TlsConnectInfo{
-				Flags:    FlagResponse | FlagAmsAllowed | FlagServerInfo | FlagOwnFile | FlagSelfSigned | FlagIPAddr | FlagIgnoreCn | FlagAddRemote | FlagForcePwdChk,
-				Error:    TlsErrUnsupportedVer,
+			info: ads.TlsConnectInfo{
+				Flags:    ads.FlagResponse | ads.FlagAmsAllowed | ads.FlagServerInfo | ads.FlagOwnFile | ads.FlagSelfSigned | ads.FlagIPAddr | ads.FlagIgnoreCn | ads.FlagAddRemote | ads.FlagForcePwdChk,
+				Error:    ads.TlsErrUnsupportedVer,
 				NetId:    [6]byte{},
 				Username: "x",
 				Password: "y",
@@ -56,9 +58,9 @@ func TestTlsConnectInfoEncodeDecodeRoundTrip(t *testing.T) {
 		},
 		{
 			name: "empty hostname",
-			info: TlsConnectInfo{
-				Flags:    FlagResponse,
-				Error:    TlsErrBadUserOrPwd,
+			info: ads.TlsConnectInfo{
+				Flags:    ads.FlagResponse,
+				Error:    ads.TlsErrBadUserOrPwd,
 				NetId:    [6]byte{1, 2, 3, 4, 5, 6},
 				Username: "",
 				Password: "",
@@ -74,7 +76,7 @@ func TestTlsConnectInfoEncodeDecodeRoundTrip(t *testing.T) {
 				t.Fatalf("encoded length %d < 64", len(encoded))
 			}
 
-			decoded, err := DecodeTlsConnectInfo(encoded)
+			decoded, err := ads.DecodeTlsConnectInfo(encoded)
 			if err != nil {
 				t.Fatalf("DecodeTlsConnectInfo: %v", err)
 			}
@@ -83,10 +85,10 @@ func TestTlsConnectInfoEncodeDecodeRoundTrip(t *testing.T) {
 				t.Errorf("Flags = %#x, want %#x", decoded.Flags, tt.info.Flags)
 			}
 			if decoded.Error != tt.info.Error {
-				t.Errorf("Error = %d, want %d", decoded.Error, tt.info.Error)
+				t.Errorf("ads.Error = %d, want %d", decoded.Error, tt.info.Error)
 			}
 			if decoded.NetId != tt.info.NetId {
-				t.Errorf("NetId = %v, want %v", decoded.NetId, tt.info.NetId)
+				t.Errorf("ads.NetId = %v, want %v", decoded.NetId, tt.info.NetId)
 			}
 			if decoded.Username != tt.info.Username {
 				t.Errorf("Username = %q, want %q", decoded.Username, tt.info.Username)
@@ -102,7 +104,7 @@ func TestTlsConnectInfoEncodeDecodeRoundTrip(t *testing.T) {
 }
 
 func TestTlsConnectInfoEncodeLength(t *testing.T) {
-	info := TlsConnectInfo{
+	info := ads.TlsConnectInfo{
 		Flags:    0,
 		NetId:    [6]byte{},
 		Username: "",
@@ -117,31 +119,31 @@ func TestTlsConnectInfoEncodeLength(t *testing.T) {
 
 func TestTlsConnectInfoDecodeResponseValidation(t *testing.T) {
 	// Valid response: FLAG_RESPONSE + FLAG_AMS_ALLOWED
-	resp := TlsConnectInfo{
-		Flags: FlagResponse | FlagAmsAllowed,
-		Error: TlsErrNone,
+	resp := ads.TlsConnectInfo{
+		Flags: ads.FlagResponse | ads.FlagAmsAllowed,
+		Error: ads.TlsErrNone,
 		NetId: [6]byte{1, 2, 3, 4, 5, 6},
 	}
 	encoded := resp.Encode()
-	decoded, err := DecodeTlsConnectInfo(encoded)
+	decoded, err := ads.DecodeTlsConnectInfo(encoded)
 	if err != nil {
 		t.Fatalf("decode valid response: %v", err)
 	}
-	if decoded.Flags&FlagResponse == 0 {
+	if decoded.Flags&ads.FlagResponse == 0 {
 		t.Error("missing FLAG_RESPONSE")
 	}
-	if decoded.Flags&FlagAmsAllowed == 0 {
+	if decoded.Flags&ads.FlagAmsAllowed == 0 {
 		t.Error("missing FLAG_AMS_ALLOWED")
 	}
 
 	// Missing FLAG_RESPONSE
-	resp.Flags = FlagAmsAllowed
+	resp.Flags = ads.FlagAmsAllowed
 	encoded = resp.Encode()
-	decoded, err = DecodeTlsConnectInfo(encoded)
+	decoded, err = ads.DecodeTlsConnectInfo(encoded)
 	if err != nil {
 		t.Fatalf("decode response without FLAG_RESPONSE: %v", err)
 	}
-	if decoded.Flags&FlagResponse != 0 {
+	if decoded.Flags&ads.FlagResponse != 0 {
 		t.Error("FLAG_RESPONSE should not be set")
 	}
 }
@@ -151,36 +153,36 @@ func TestTlsConnectInfoDecodeErrorCodes(t *testing.T) {
 		name string
 		err  uint8
 	}{
-		{"no error", TlsErrNone},
-		{"unsupported version", TlsErrUnsupportedVer},
-		{"cert mismatch", TlsErrCertMismatch},
-		{"unknown cert", TlsErrUnknownCert},
-		{"bad user or pwd", TlsErrBadUserOrPwd},
+		{"no error", ads.TlsErrNone},
+		{"unsupported version", ads.TlsErrUnsupportedVer},
+		{"cert mismatch", ads.TlsErrCertMismatch},
+		{"unknown cert", ads.TlsErrUnknownCert},
+		{"bad user or pwd", ads.TlsErrBadUserOrPwd},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			info := TlsConnectInfo{
-				Flags: FlagResponse | FlagAmsAllowed,
+			info := ads.TlsConnectInfo{
+				Flags: ads.FlagResponse | ads.FlagAmsAllowed,
 				Error: tt.err,
 				NetId: [6]byte{},
 			}
 			encoded := info.Encode()
-			decoded, err := DecodeTlsConnectInfo(encoded)
+			decoded, err := ads.DecodeTlsConnectInfo(encoded)
 			if err != nil {
 				t.Fatalf("decode: %v", err)
 			}
 			if decoded.Error != tt.err {
-				t.Errorf("Error = %d, want %d", decoded.Error, tt.err)
+				t.Errorf("ads.Error = %d, want %d", decoded.Error, tt.err)
 			}
 		})
 	}
 }
 
 func TestTlsConnectInfoDecodeExtraBytesDiscarded(t *testing.T) {
-	info := TlsConnectInfo{
-		Flags:    FlagResponse | FlagAmsAllowed,
-		Error:    TlsErrNone,
+	info := ads.TlsConnectInfo{
+		Flags:    ads.FlagResponse | ads.FlagAmsAllowed,
+		Error:    ads.TlsErrNone,
 		NetId:    [6]byte{1, 2, 3, 4, 5, 6},
 		Username: "test",
 		Password: "pass",
@@ -191,7 +193,7 @@ func TestTlsConnectInfoDecodeExtraBytesDiscarded(t *testing.T) {
 	// Append extra bytes after the encoded info.
 	encoded = append(encoded, []byte("extra garbage")...)
 
-	decoded, err := DecodeTlsConnectInfo(encoded)
+	decoded, err := ads.DecodeTlsConnectInfo(encoded)
 	if err != nil {
 		t.Fatalf("decode with extra bytes: %v", err)
 	}
@@ -223,13 +225,13 @@ func TestParseHex(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := ParseHex(tt.input)
+			got, err := ads.ParseHex(tt.input)
 			if (err != nil) != tt.wantErr {
-				t.Errorf("ParseHex(%q) error = %v, wantErr %v", tt.input, err, tt.wantErr)
+				t.Errorf("ads.ParseHex(%q) error = %v, wantErr %v", tt.input, err, tt.wantErr)
 				return
 			}
 			if !tt.wantErr && !bytes.Equal(got, tt.want) {
-				t.Errorf("ParseHex(%q) = %v, want %v", tt.input, got, tt.want)
+				t.Errorf("ads.ParseHex(%q) = %v, want %v", tt.input, got, tt.want)
 			}
 		})
 	}
@@ -260,49 +262,49 @@ func TestFingerprintMatches(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := FingerprintMatches(emptyHash, tt.hexFingerprint)
+			got, err := ads.FingerprintMatches(emptyHash, tt.hexFingerprint)
 			// Bad hex or length errors; mismatch returns false.
 			if tt.name == "invalid hex" || tt.name == "too short" || tt.name == "too long" {
 				if err == nil {
-					t.Errorf("FingerprintMatches(%q) expected error, got nil", tt.hexFingerprint)
+					t.Errorf("ads.FingerprintMatches(%q) expected error, got nil", tt.hexFingerprint)
 				}
 				return
 			}
 			if err != nil {
-				t.Errorf("FingerprintMatches(%q) unexpected error: %v", tt.hexFingerprint, err)
+				t.Errorf("ads.FingerprintMatches(%q) unexpected error: %v", tt.hexFingerprint, err)
 				return
 			}
 			if got != tt.want {
-				t.Errorf("FingerprintMatches(emptyHash, %q) = %v, want %v", tt.hexFingerprint, got, tt.want)
+				t.Errorf("ads.FingerprintMatches(emptyHash, %q) = %v, want %v", tt.hexFingerprint, got, tt.want)
 			}
 		})
 	}
 }
 
 func TestTlsConnectInfoHostnameTruncation(t *testing.T) {
-	// Long hostnames truncate to HostnameMax-1.
+	// Long hostnames truncate to ads.HostnameMax-1.
 	longHost := string(make([]byte, 2000))
 	for i := range longHost {
 		longHost = longHost[:i] + string(rune('a'+i%26)) + longHost[i+1:]
 	}
 
-	info := TlsConnectInfo{
-		Flags:    FlagResponse,
+	info := ads.TlsConnectInfo{
+		Flags:    ads.FlagResponse,
 		NetId:    [6]byte{},
 		Hostname: longHost,
 	}
 
-	// Encode should truncate to HostnameMax-1 = 1023
+	// Encode should truncate to ads.HostnameMax-1 = 1023
 	encoded := info.Encode()
 
 	// Decode should give us back the truncated hostname
-	decoded, err := DecodeTlsConnectInfo(encoded)
+	decoded, err := ads.DecodeTlsConnectInfo(encoded)
 	if err != nil {
 		t.Fatalf("decode truncated hostname: %v", err)
 	}
 
-	if len(decoded.Hostname) != HostnameMax-1 {
-		t.Errorf("decoded hostname length = %d, want %d", len(decoded.Hostname), HostnameMax-1)
+	if len(decoded.Hostname) != ads.HostnameMax-1 {
+		t.Errorf("decoded hostname length = %d, want %d", len(decoded.Hostname), ads.HostnameMax-1)
 	}
 }
 
@@ -317,8 +319,8 @@ func TestTlsConnectInfoCredentialLengthLimit(t *testing.T) {
 		longPass = longPass[:i] + string(rune('p')) + longPass[i+1:]
 	}
 
-	info := TlsConnectInfo{
-		Flags:    FlagResponse | FlagAddRemote | FlagIPAddr | FlagIgnoreCn | FlagForcePwdChk,
+	info := ads.TlsConnectInfo{
+		Flags:    ads.FlagResponse | ads.FlagAddRemote | ads.FlagIPAddr | ads.FlagIgnoreCn | ads.FlagForcePwdChk,
 		NetId:    [6]byte{},
 		Username: longUser,
 		Password: longPass,
@@ -326,7 +328,7 @@ func TestTlsConnectInfoCredentialLengthLimit(t *testing.T) {
 	}
 
 	encoded := info.Encode()
-	decoded, err := DecodeTlsConnectInfo(encoded)
+	decoded, err := ads.DecodeTlsConnectInfo(encoded)
 	if err != nil {
 		t.Fatalf("decode long credentials: %v", err)
 	}

@@ -1,4 +1,4 @@
-package server
+package server_test
 
 import (
 	"bytes"
@@ -7,10 +7,11 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/server"
 )
 
 func TestSymbolTableAddGet(t *testing.T) {
-	tbl := NewSymbolTable()
+	tbl := server.NewSymbolTable()
 	sym, err := tbl.Add("MAIN.byByte", ads.DTByte, []byte{0x2A}, true)
 	if err != nil {
 		t.Fatalf("Add: %v", err)
@@ -51,7 +52,7 @@ func TestSymbolTableAddGet(t *testing.T) {
 }
 
 func TestSymbolTableAddErrors(t *testing.T) {
-	tbl := NewSymbolTable()
+	tbl := server.NewSymbolTable()
 	if _, err := tbl.Add("ok", ads.DTByte, []byte{1}, true); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
@@ -79,7 +80,7 @@ func TestSymbolTableAddErrors(t *testing.T) {
 }
 
 func TestSymbolTableGetErrors(t *testing.T) {
-	tbl := NewSymbolTable()
+	tbl := server.NewSymbolTable()
 	if _, err := tbl.Get("nope"); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("Get unknown: %v", err)
 	}
@@ -93,7 +94,7 @@ func TestSymbolTableGetErrors(t *testing.T) {
 
 // TestSymbolTableStrings pins STRING support.
 func TestSymbolTableStrings(t *testing.T) {
-	tbl := NewSymbolTable()
+	tbl := server.NewSymbolTable()
 	s, err := tbl.Add("MAIN.greeting", ads.DTString, []byte("hello\x00\x00"), true)
 	if err != nil {
 		t.Fatalf("Add STRING: %v", err)
@@ -137,7 +138,7 @@ func TestSymbolTableStrings(t *testing.T) {
 	}
 
 	// A download blob may define string symbols.
-	tbl2 := NewSymbolTable()
+	tbl2 := server.NewSymbolTable()
 	dl := ads.EncodeSymbolEntries([]ads.SymbolEntry{{
 		Name: "MAIN.dl", DataType: ads.DTString, Size: 5,
 	}})
@@ -167,7 +168,7 @@ func TestSymbolTableStrings(t *testing.T) {
 
 // TestSymbolTableBigType pins BIGTYPE support.
 func TestSymbolTableBigType(t *testing.T) {
-	tbl := NewSymbolTable()
+	tbl := server.NewSymbolTable()
 	s, err := tbl.Add("MAIN.point", ads.DTBigType, []byte{0x01, 0x02, 0x03, 0x04}, true)
 	if err != nil {
 		t.Fatalf("Add BIGTYPE: %v", err)
@@ -231,7 +232,7 @@ func TestSymbolTableBigType(t *testing.T) {
 	}
 
 	// A download blob may define BIGTYPE symbols.
-	tbl2 := NewSymbolTable()
+	tbl2 := server.NewSymbolTable()
 	dl := ads.EncodeSymbolEntries([]ads.SymbolEntry{{
 		Name: "MAIN.dl", DataType: ads.DTBigType, Size: 6,
 	}})
@@ -249,7 +250,7 @@ func TestSymbolTableBigType(t *testing.T) {
 
 // TestSymbolTableRelease pins stable handles.
 func TestSymbolTableRelease(t *testing.T) {
-	tbl := NewSymbolTable()
+	tbl := server.NewSymbolTable()
 	if _, err := tbl.Add("a", ads.DTByte, []byte{1}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +266,7 @@ func TestSymbolTableRelease(t *testing.T) {
 }
 
 func TestSymbolTableSet(t *testing.T) {
-	tbl := NewSymbolTable()
+	tbl := server.NewSymbolTable()
 	if _, err := tbl.Add("rw", ads.DTDInt, []byte{1, 0, 0, 0}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +294,7 @@ func TestSymbolTableSet(t *testing.T) {
 }
 
 func TestSymbolTableReadWrite(t *testing.T) {
-	tbl := NewSymbolTable()
+	tbl := server.NewSymbolTable()
 	if _, err := tbl.Add("ctr", ads.DTWord, []byte{10, 0}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +327,7 @@ func TestSymbolTableReadWrite(t *testing.T) {
 
 // TestSymbolTableUploadBlobRoundTrip checks the blob.
 func TestSymbolTableUploadBlobRoundTrip(t *testing.T) {
-	tbl := NewSymbolTable()
+	tbl := server.NewSymbolTable()
 	want := []struct {
 		name     string
 		dataType uint32
@@ -387,7 +388,7 @@ func TestSymbolTableUploadBlobRoundTrip(t *testing.T) {
 }
 
 func TestSymbolTableUploadInfo(t *testing.T) {
-	tbl := NewSymbolTable()
+	tbl := server.NewSymbolTable()
 	if _, err := tbl.Add("a", ads.DTByte, []byte{1}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +406,7 @@ func TestSymbolTableUploadInfo(t *testing.T) {
 }
 
 func TestSymbolTableInfoByName(t *testing.T) {
-	tbl := NewSymbolTable()
+	tbl := server.NewSymbolTable()
 	if _, err := tbl.Add("a", ads.DTWord, []byte{1, 2}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +428,7 @@ func TestSymbolTableInfoByName(t *testing.T) {
 
 // TestSymbolTableConcurrent hammers the table.
 func TestSymbolTableConcurrent(t *testing.T) {
-	tbl := NewSymbolTable()
+	tbl := server.NewSymbolTable()
 	if _, err := tbl.Add("counter", ads.DTDWord, []byte{0, 0, 0, 0}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +450,7 @@ func TestSymbolTableConcurrent(t *testing.T) {
 
 // TestSymbolTableTypeName verifies custom type names.
 func TestSymbolTableTypeName(t *testing.T) {
-	tbl := NewSymbolTable()
+	tbl := server.NewSymbolTable()
 	if _, err := tbl.AddWithTypeName("MAIN.gear", ads.DTDInt, "E_Gear", []byte{1, 0, 0, 0}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +494,7 @@ func TestSymbolTableTypeName(t *testing.T) {
 
 // TestSymbolTableDownloadTypeName round-trips names.
 func TestSymbolTableDownloadTypeName(t *testing.T) {
-	src := NewSymbolTable()
+	src := server.NewSymbolTable()
 	if _, err := src.AddWithTypeName("MAIN.gear", ads.DTDInt, "E_Gear", []byte{1, 0, 0, 0}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -502,7 +503,7 @@ func TestSymbolTableDownloadTypeName(t *testing.T) {
 		t.Fatalf("UploadBlob: %v", err)
 	}
 
-	dst := NewSymbolTable()
+	dst := server.NewSymbolTable()
 	if err := dst.Download(blob); err != nil {
 		t.Fatalf("Download: %v", err)
 	}

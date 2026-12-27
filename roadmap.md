@@ -613,6 +613,36 @@ User decisions after the open-points review:
 6. **First release:** all release prerequisites tracked in the checklist
    below.
 
+## Test reorg — black-box `<pkg>/test/` packages (2026-12-27)
+
+Mirrors the `client/test/` split (commit `739b27f`): black-box tests move
+to `<pkg>/test/` as `package <pkg>_test`, white-box tests stay in-package,
+shared helpers are duplicated. `router/` stays as-is (all 10 files are
+white-box). Scope approved by user 2026-12-27.
+
+- **ads:** 19 of 21 test files moved to `ads/test/` (`package ads_test`).
+  `errors_test.go` + `nulstring_test.go` stay internal (they touch
+  `codeName`, `nulTrimmed`, `parseNulString`).
+- **server:** 8 test files moved to `server/test/` (`package server_test`):
+  array, benchmark, handler, handler_ops, handler_symbol, lifecycle,
+  struct, symboltable. `register_test.go` was moved then reverted — it
+  asserts on the unexported `s.netId` field, so it stays internal. Nine
+  files stay white-box: adsfile, hooks, notification, register, rpc,
+  rpc2, server, startprocess, sysserv.
+- **New helper files:** `server/test/rpc_helpers_test.go` (copies of
+  `rpcResult`/`rpcRespData` for the moved array/struct tests) and
+  `server/helpers_test.go` (copies of `testServer`, `call`, `readPayload`,
+  `rwPayload`, `reqHeader`, `u16At`, `u32At` for the staying white-box
+  files, after `handler_test.go` moved out).
+- **Method:** `git mv` + package rename + identifier prefixing via
+  exported-name list (AST-extracted; `gofmt -r` cannot rewrite type
+  positions), struct-literal keys and `.`-prefixed selectors skipped.
+  Compiler-driven fixes only where needed.
+- **Parity:** all 227 Test/Benchmark function names preserved
+  (verified by name-set diff before/after). Gates green: gofmt, vet,
+  `go test -race ./...`, staticcheck, C++ harness
+  (`-tags cxx -race`, 55 PASS / 0 SKIP / 0 FAIL).
+
 ## First release checklist
 
 Everything needed before tagging a first (1.0.0) release:

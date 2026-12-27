@@ -1,31 +1,33 @@
-package ads
+package ads_test
 
 import (
 	"bytes"
 	"errors"
 	"testing"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// TestEncodeFrameSecureRoundTrip: no TcpHeader.
+// TestEncodeFrameSecureRoundTrip: no ads.TcpHeader.
 func TestEncodeFrameSecureRoundTrip(t *testing.T) {
 	payload := []byte("hello secure ads payload")
-	h := Header{
-		TargetNetId: NetId{192, 168, 1, 10, 1, 1},
+	h := ads.Header{
+		TargetNetId: ads.NetId{192, 168, 1, 10, 1, 1},
 		TargetPort:  30000,
-		SourceNetId: NetId{192, 168, 1, 10, 2, 1},
+		SourceNetId: ads.NetId{192, 168, 1, 10, 2, 1},
 		SourcePort:  851,
 		CmdId:       0xF005, // arbitrary data command
-		StateFlags:  StateFlagRequest,
+		StateFlags:  ads.StateFlagRequest,
 		Length:      uint32(len(payload)),
 		InvokeId:    42,
 	}
 
-	frame := EncodeFrameSecure(h, payload)
-	if len(frame) != HeaderSize+len(payload) {
-		t.Fatalf("frame length = %d, want %d (no TcpHeader)", len(frame), HeaderSize+len(payload))
+	frame := ads.EncodeFrameSecure(h, payload)
+	if len(frame) != ads.HeaderSize+len(payload) {
+		t.Fatalf("frame length = %d, want %d (no ads.TcpHeader)", len(frame), ads.HeaderSize+len(payload))
 	}
 
-	gotHdr, gotPayload, err := DecodeFrameSecure(bytes.NewReader(frame))
+	gotHdr, gotPayload, err := ads.DecodeFrameSecure(bytes.NewReader(frame))
 	if err != nil {
 		t.Fatalf("DecodeFrameSecure: %v", err)
 	}
@@ -47,29 +49,29 @@ func TestEncodeFrameSecureRoundTrip(t *testing.T) {
 	}
 }
 
-// TestDecodeFrameSecureTooLarge: ErrFrameTooLarge.
+// TestDecodeFrameSecureTooLarge: ads.ErrFrameTooLarge.
 func TestDecodeFrameSecureTooLarge(t *testing.T) {
-	h := Header{
-		Length: MaxFrameSize + 1,
+	h := ads.Header{
+		Length: ads.MaxFrameSize + 1,
 		CmdId:  0xF005,
 	}
 	// The size guard fires before any payload read.
-	_, _, err := DecodeFrameSecure(bytes.NewReader(h.Encode()))
-	if !errors.Is(err, ErrFrameTooLarge) {
-		t.Errorf("err = %v, want ErrFrameTooLarge", err)
+	_, _, err := ads.DecodeFrameSecure(bytes.NewReader(h.Encode()))
+	if !errors.Is(err, ads.ErrFrameTooLarge) {
+		t.Errorf("err = %v, want ads.ErrFrameTooLarge", err)
 	}
 }
 
 // TestDecodeFrameSecureShortRead: errors, no panic.
 func TestDecodeFrameSecureShortRead(t *testing.T) {
 	payload := []byte("truncated payload data that will not fully arrive")
-	h := Header{
+	h := ads.Header{
 		Length: uint32(len(payload)),
 		CmdId:  0xF005,
 	}
-	frame := EncodeFrameSecure(h, payload)
-	truncated := frame[:HeaderSize+2] // drop most of the payload
-	_, _, err := DecodeFrameSecure(bytes.NewReader(truncated))
+	frame := ads.EncodeFrameSecure(h, payload)
+	truncated := frame[:ads.HeaderSize+2] // drop most of the payload
+	_, _, err := ads.DecodeFrameSecure(bytes.NewReader(truncated))
 	if err == nil {
 		t.Error("expected error on truncated frame, got nil")
 	}
@@ -77,13 +79,13 @@ func TestDecodeFrameSecureShortRead(t *testing.T) {
 
 // TestDecodeFrameSecureEmptyPayload: zero length OK.
 func TestDecodeFrameSecureEmptyPayload(t *testing.T) {
-	h := Header{
+	h := ads.Header{
 		Length:   0,
 		CmdId:    0xF005,
 		InvokeId: 7,
 	}
-	frame := EncodeFrameSecure(h, nil)
-	gotHdr, gotPayload, err := DecodeFrameSecure(bytes.NewReader(frame))
+	frame := ads.EncodeFrameSecure(h, nil)
+	gotHdr, gotPayload, err := ads.DecodeFrameSecure(bytes.NewReader(frame))
 	if err != nil {
 		t.Fatalf("DecodeFrameSecure: %v", err)
 	}

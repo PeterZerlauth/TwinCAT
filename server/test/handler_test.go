@@ -1,16 +1,17 @@
-package server
+package server_test
 
 import (
 	"encoding/binary"
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/server"
 )
 
 // testServer builds a server with a fixed symbol layout.
-func testServer(t *testing.T) *Server {
+func testServer(t *testing.T) *server.Server {
 	t.Helper()
-	s := NewServer("TESTSERVER", 851)
+	s := server.NewServer("TESTSERVER", 851)
 	tbl := s.Table()
 	if _, err := tbl.Add("MAIN.nCounter", ads.DTDInt, []byte{42, 0, 0, 0}, true); err != nil {
 		t.Fatalf("Add nCounter: %v", err)
@@ -90,7 +91,7 @@ func reqHeader(cmdId uint16) ads.Header {
 }
 
 // call dispatches one request and fails on error.
-func call(t *testing.T, s *Server, cmdId uint16, payload []byte) (ads.Header, []byte) {
+func call(t *testing.T, s *server.Server, cmdId uint16, payload []byte) (ads.Header, []byte) {
 	t.Helper()
 	hdr, resp, err := s.HandleFrame(ads.Addr{}, reqHeader(cmdId), payload)
 	if err != nil {
@@ -182,7 +183,7 @@ func TestHandleFrameWriteControl(t *testing.T) {
 		t.Errorf("state after WRITECONTROL = %+v, want adsState %d", st, ads.StateRun)
 	}
 
-	// State >= 20 is rejected.
+	// server.State >= 20 is rejected.
 	wr = ads.WriteControlRequest{AdsState: 20, DevState: 0}.Encode()
 	_, payload = call(t, s, ads.CmdWriteControl, wr)
 	if got := u32At(payload, 0); got != ads.ErrDeviceInvalidParam.Code {

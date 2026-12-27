@@ -1,10 +1,11 @@
-package server
+package server_test
 
 import (
 	"bytes"
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/server"
 )
 
 func TestHandleFrameDownload(t *testing.T) {
@@ -13,7 +14,7 @@ func TestHandleFrameDownload(t *testing.T) {
 		dlEntry("MAIN.dlRO", "WORD", ads.DTWord, 2, ads.SymFlagReadOnly, 0)...)
 
 	// download issues one CMD_WRITE with the blob.
-	download := func(t *testing.T, s *Server, blob []byte) uint32 {
+	download := func(t *testing.T, s *server.Server, blob []byte) uint32 {
 		t.Helper()
 		_, payload := call(t, s, ads.CmdWrite,
 			readPayload(ads.IGrpSymDownload, 0, uint32(len(blob)), blob...))
@@ -176,7 +177,7 @@ func TestHandleFrameDownload(t *testing.T) {
 
 // TestHandleFrameBigType drives BIGTYPE symbols.
 func TestHandleFrameBigType(t *testing.T) {
-	s := NewServer("TESTSERVER", 851)
+	s := server.NewServer("TESTSERVER", 851)
 	tbl := s.Table()
 	if _, err := tbl.Add("MAIN.pt", ads.DTBigType, []byte{1, 2, 3, 4}, true); err != nil {
 		t.Fatalf("Add pt: %v", err)

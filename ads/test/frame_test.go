@@ -1,10 +1,12 @@
-package ads
+package ads_test
 
 import (
 	"bytes"
 	"errors"
 	"io"
 	"testing"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 func TestEncodeFrameLayout(t *testing.T) {
@@ -12,10 +14,10 @@ func TestEncodeFrameLayout(t *testing.T) {
 	payload := make([]byte, 12)
 	payload[0] = 0xAA
 
-	frame := EncodeFrame(h, payload)
+	frame := ads.EncodeFrame(h, payload)
 
-	if len(frame) != TcpHeaderSize+HeaderSize+12 {
-		t.Fatalf("frame length = %d, want %d", len(frame), TcpHeaderSize+HeaderSize+12)
+	if len(frame) != ads.TcpHeaderSize+ads.HeaderSize+12 {
+		t.Fatalf("frame length = %d, want %d", len(frame), ads.TcpHeaderSize+ads.HeaderSize+12)
 	}
 	// TcpHeader: reserved 0, length 44.
 	if frame[0] != 0 || frame[1] != 0 {
@@ -36,7 +38,7 @@ func TestFrameRoundTrip(t *testing.T) {
 	h := goldenHeaderStruct()
 	payload := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
 
-	gotHeader, gotPayload, err := DecodeFrame(bytes.NewReader(EncodeFrame(h, payload)))
+	gotHeader, gotPayload, err := ads.DecodeFrame(bytes.NewReader(ads.EncodeFrame(h, payload)))
 	if err != nil {
 		t.Fatalf("DecodeFrame: %v", err)
 	}
@@ -54,7 +56,7 @@ func TestFramePayloadBoundaries(t *testing.T) {
 		h.Length = uint32(payloadLen)
 		payload := bytes.Repeat([]byte{0x5A}, payloadLen)
 
-		gotHeader, gotPayload, err := DecodeFrame(bytes.NewReader(EncodeFrame(h, payload)))
+		gotHeader, gotPayload, err := ads.DecodeFrame(bytes.NewReader(ads.EncodeFrame(h, payload)))
 		if err != nil {
 			t.Fatalf("payloadLen %d: DecodeFrame: %v", payloadLen, err)
 		}
@@ -67,20 +69,20 @@ func TestFramePayloadBoundaries(t *testing.T) {
 	}
 }
 
-// DecodeFrame skips a frame whose AoE length lies.
+// ads.DecodeFrame skips a frame whose AoE length lies.
 // The next good frame is returned.
 func TestDecodeFrameSkipsMismatchedAoELength(t *testing.T) {
 	bad := goldenHeaderStruct()
 	bad.Length = 999 // lies about the payload length
-	badFrame := EncodeFrame(bad, make([]byte, 4))
+	badFrame := ads.EncodeFrame(bad, make([]byte, 4))
 
 	good := goldenHeaderStruct()
 	good.InvokeId = 43
 	goodPayload := []byte{9, 9, 9, 9}
 	good.Length = uint32(len(goodPayload))
-	goodFrame := EncodeFrame(good, goodPayload)
+	goodFrame := ads.EncodeFrame(good, goodPayload)
 
-	h, payload, err := DecodeFrame(bytes.NewReader(append(badFrame, goodFrame...)))
+	h, payload, err := ads.DecodeFrame(bytes.NewReader(append(badFrame, goodFrame...)))
 	if err != nil {
 		t.Fatalf("DecodeFrame: %v", err)
 	}
@@ -102,9 +104,9 @@ func TestDecodeFrameSkipsShortFrame(t *testing.T) {
 	good := goldenHeaderStruct()
 	good.InvokeId = 44
 	good.Length = 2
-	goodFrame := EncodeFrame(good, []byte{7, 7})
+	goodFrame := ads.EncodeFrame(good, []byte{7, 7})
 
-	h, payload, err := DecodeFrame(bytes.NewReader(append(short, goodFrame...)))
+	h, payload, err := ads.DecodeFrame(bytes.NewReader(append(short, goodFrame...)))
 	if err != nil {
 		t.Fatalf("DecodeFrame: %v", err)
 	}
@@ -117,9 +119,9 @@ func TestDecodeFrameSkipsShortFrame(t *testing.T) {
 }
 
 func TestDecodeFrameTruncated(t *testing.T) {
-	frame := EncodeFrame(goldenHeaderStruct(), make([]byte, 12))
+	frame := ads.EncodeFrame(goldenHeaderStruct(), make([]byte, 12))
 	for n := 0; n < len(frame); n++ {
-		_, _, err := DecodeFrame(bytes.NewReader(frame[:n]))
+		_, _, err := ads.DecodeFrame(bytes.NewReader(frame[:n]))
 		if err == nil {
 			t.Errorf("truncated at %d bytes: want error", n)
 		}
@@ -127,36 +129,36 @@ func TestDecodeFrameTruncated(t *testing.T) {
 }
 
 func TestDecodeFrameEmptyReader(t *testing.T) {
-	_, _, err := DecodeFrame(bytes.NewReader(nil))
+	_, _, err := ads.DecodeFrame(bytes.NewReader(nil))
 	if err == nil {
 		t.Errorf("empty reader: want error")
 	}
 }
 
-// DecodeFrame rejects payloads over MaxFrameSize.
+// ads.DecodeFrame rejects payloads over ads.MaxFrameSize.
 func TestDecodeFrameRejectsOversizedFrame(t *testing.T) {
-	b := EncodeTcpHeader(MaxFrameSize + 1)
+	b := ads.EncodeTcpHeader(ads.MaxFrameSize + 1)
 	b = append(b, goldenHeader...)
 
-	_, _, err := DecodeFrame(bytes.NewReader(b))
-	if !errors.Is(err, ErrFrameTooLarge) {
-		t.Errorf("DecodeFrame = %v, want ErrFrameTooLarge", err)
+	_, _, err := ads.DecodeFrame(bytes.NewReader(b))
+	if !errors.Is(err, ads.ErrFrameTooLarge) {
+		t.Errorf("ads.DecodeFrame = %v, want ads.ErrFrameTooLarge", err)
 	}
 }
 
-// DecodeFrame accepts exactly MaxFrameSize, not more.
+// ads.DecodeFrame accepts exactly ads.MaxFrameSize, not more.
 func TestDecodeFrameMaxSizeAccepted(t *testing.T) {
 	h := goldenHeaderStruct()
-	h.Length = MaxFrameSize
-	b := EncodeTcpHeader(int(h.Length))
+	h.Length = ads.MaxFrameSize
+	b := ads.EncodeTcpHeader(int(h.Length))
 	b = append(b, h.Encode()...)
 	b = append(b, bytes.Repeat([]byte{0x5A}, 16)...) // partial payload, then EOF
 
-	_, _, err := DecodeFrame(bytes.NewReader(b))
-	if errors.Is(err, ErrFrameTooLarge) {
-		t.Errorf("DecodeFrame = %v, want a short-read error, not ErrFrameTooLarge", err)
+	_, _, err := ads.DecodeFrame(bytes.NewReader(b))
+	if errors.Is(err, ads.ErrFrameTooLarge) {
+		t.Errorf("ads.DecodeFrame = %v, want a short-read error, not ads.ErrFrameTooLarge", err)
 	}
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Errorf("DecodeFrame = %v, want io.ErrUnexpectedEOF", err)
+		t.Errorf("ads.DecodeFrame = %v, want io.ErrUnexpectedEOF", err)
 	}
 }
