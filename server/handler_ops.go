@@ -60,17 +60,17 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		if err != nil {
 			return nil, err
 		}
-		sym, err := s.table.Get(name)
+		value, err := s.table.valueByName(name)
 		if err != nil {
 			return nil, err
 		}
-		return clampRead(sym.Value, size), nil
+		return clampRead(value, size), nil
 	case ads.IGrpSymValByHnd:
-		sym, err := s.table.GetByHandle(iOffset)
+		value, err := s.table.valueByHandle(iOffset)
 		if err != nil {
 			return nil, err
 		}
-		return clampRead(sym.Value, size), nil
+		return clampRead(value, size), nil
 	case ads.IGrpSymInfoByNameEx:
 		name, err := symbolName(tail)
 		if err != nil {

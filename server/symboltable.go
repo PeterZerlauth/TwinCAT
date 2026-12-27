@@ -135,6 +135,29 @@ func (t *SymbolTable) GetByHandle(h uint32) (*Symbol, error) {
 	return t.order[h-1].clone(), nil
 }
 
+// valueByHandle returns the live value for handle h.
+// COW arrays are immutable; callers must not write.
+func (t *SymbolTable) valueByHandle(h uint32) ([]byte, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if h == 0 || int(h) > len(t.order) || t.order[h-1].Handle != h {
+		return nil, symError(ads.ErrSymbolNotFound.Code, fmt.Sprintf("get handle %d", h))
+	}
+	return t.order[h-1].Value, nil
+}
+
+// valueByName returns the live value for name.
+// COW arrays are immutable; callers must not write.
+func (t *SymbolTable) valueByName(name string) ([]byte, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	s, ok := t.symbols[name]
+	if !ok {
+		return nil, symError(ads.ErrSymbolNotFound.Code, "get symbol "+strconv.Quote(name))
+	}
+	return s.Value, nil
+}
+
 // Release validates a handle; it is not recycled.
 // The symbol stays reachable by name and handle.
 func (t *SymbolTable) Release(h uint32) error {
@@ -169,8 +192,10 @@ func (t *SymbolTable) SetWithOld(name string, value []byte) ([]byte, error) {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
 			fmt.Sprintf("set symbol %s: needs %d bytes, got %d", strconv.Quote(name), len(s.Value), len(value)))
 	}
-	old := append(make([]byte, 0, len(s.Value)), s.Value...)
-	copy(s.Value, value)
+	// COW: publish a fresh array; the old one is
+	// orphaned, so readers holding it stay race-free.
+	old := s.Value
+	s.Value = append(make([]byte, 0, len(value)), value...)
 	return old, nil
 }
 
@@ -190,7 +215,9 @@ func (t *SymbolTable) ReadWrite(name string, value []byte) ([]byte, error) {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
 			fmt.Sprintf("read/write symbol %s: needs %d bytes, got %d", strconv.Quote(name), len(s.Value), len(value)))
 	}
-	copy(s.Value, value)
+	// COW: publish a fresh array so concurrent readers
+	// of the previous value never see a torn write.
+	s.Value = append(make([]byte, 0, len(value)), value...)
 	return append(make([]byte, 0, len(s.Value)), s.Value...), nil
 }
 
