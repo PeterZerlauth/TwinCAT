@@ -187,16 +187,18 @@ func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 	// Value writes trigger ONCHA notifications.
 	switch iGroup {
 	case ads.IGrpSymValByHnd:
-		sym, err := s.table.GetByHandle(iOffset)
+		// Resolve the handle to a name without cloning
+		// the value; SetWithOld re-validates under lock.
+		name, err := s.table.nameByHandle(iOffset)
 		if err != nil {
 			return err
 		}
 		// SetWithOld's old copy is bookkeeping here;
 		// ONCHA baselines live in notifyChanged.
-		if _, err := s.table.SetWithOld(sym.Name, data); err != nil {
+		if _, err := s.table.SetWithOld(name, data); err != nil {
 			return err
 		}
-		s.notifyChanged(sym.Name, data)
+		s.notifyChanged(name, data)
 		return nil
 	case ads.IGrpSymDownload:
 		// 0xF00A: blob of AdsSymbolEntry defs, not values.
@@ -210,19 +212,16 @@ func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 		return s.table.Release(h)
 	case ads.IGrpSymValByName:
 		// 0xF004 write: NUL-terminated name, then value
-		// bytes (splitWriteByName).
+		// bytes (splitWriteByName). The name is already in
+		// hand; SetWithOld validates existence + writability.
 		name, value, err := splitWriteByName(data)
 		if err != nil {
 			return err
 		}
-		sym, err := s.table.Get(name)
-		if err != nil {
+		if _, err := s.table.SetWithOld(name, value); err != nil {
 			return err
 		}
-		if _, err := s.table.SetWithOld(sym.Name, value); err != nil {
-			return err
-		}
-		s.notifyChanged(sym.Name, value)
+		s.notifyChanged(name, value)
 		return nil
 	case ads.IGrpSysServStartProcess:
 		// 500: spawn a host process; gated by
@@ -315,27 +314,30 @@ func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
 		return h, nil
 	case ads.IGrpSymValByName:
 		// 0xF004 read: name as write data, value returned.
+		// Read-only here; use the no-copy live view.
 		name, err := symbolName(req.WriteData)
 		if err != nil {
 			return nil, err
 		}
-		sym, err := s.table.Get(name)
+		value, err := s.table.valueByName(name)
 		if err != nil {
 			return nil, err
 		}
-		return clampRead(sym.Value, req.ReadSize), nil
+		return clampRead(value, req.ReadSize), nil
 	case ads.IGrpSymValByHnd:
-		sym, err := s.table.GetByHandle(req.IOffset)
+		// Resolve the handle to a name without cloning the
+		// value; table.ReadWrite validates under one lock.
+		name, err := s.table.nameByHandle(req.IOffset)
 		if err != nil {
 			return nil, err
 		}
 		// Write-then-read under one table lock; ONCHA
 		// notifications fire on the written value.
-		out, err := s.table.ReadWrite(sym.Name, req.WriteData)
+		out, err := s.table.ReadWrite(name, req.WriteData)
 		if err != nil {
 			return nil, err
 		}
-		s.notifyChanged(sym.Name, out)
+		s.notifyChanged(name, out)
 		return clampRead(out, req.ReadSize), nil
 	case ads.IGrpRpcCall:
 		// 0xF00D: invoke one RPC method; args in the
