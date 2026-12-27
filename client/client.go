@@ -26,8 +26,7 @@ type Client struct {
 	port       uint16 // local AMS port (0 = no port open)
 	netId      ads.NetId
 	targetAddr ads.Addr // device bound via Connect (zero until then)
-	connected  bool     // Connect has been called successfully
-	closed     bool
+	connected  bool     // Connect bound the target; Close clears it
 
 	// invokeId is monotonic and skips 0; mutated
 	// under reqMu inside request.
@@ -113,12 +112,12 @@ func DialTimeout(gateway string, timeout time.Duration) (*Client, error) {
 // connectRouter dials the local router and opens the
 // port; a no-op once connected.
 func (c *Client) connectRouter() error {
-	c.stateMu.Lock()
-	closed, dialed := c.closed, c.conn != nil
-	c.stateMu.Unlock()
-	if closed {
+	if c.isClosed() {
 		return ads.ErrClosed
 	}
+	c.stateMu.Lock()
+	dialed := c.conn != nil
+	c.stateMu.Unlock()
 	if dialed {
 		return nil
 	}
@@ -163,7 +162,7 @@ func (c *Client) SetTimeout(d time.Duration) error {
 	}
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
-	if c.closed {
+	if c.isClosed() {
 		return ads.ErrClosed
 	}
 	c.timeout = d
@@ -187,7 +186,7 @@ func (c *Client) Connect(netId string, port uint16) error {
 	}
 
 	c.stateMu.Lock()
-	if c.closed {
+	if c.isClosed() {
 		c.stateMu.Unlock()
 		return ads.ErrClosed
 	}
@@ -256,10 +255,10 @@ func (c *Client) reset() {
 func (c *Client) Close() error {
 	c.closeOnce.Do(func() {
 		c.stateMu.Lock()
-		c.closed = true
+		c.connected = false
 		conn := c.conn
+		close(c.closedCh) // wakes blocked requests
 		c.stateMu.Unlock()
-		close(c.closedCh)
 		c.reset()
 		if conn != nil { // a NewClient client may never have dialled
 			_ = conn.Close()
@@ -270,9 +269,12 @@ func (c *Client) Close() error {
 
 // isClosed reports whether Close has been called.
 func (c *Client) isClosed() bool {
-	c.stateMu.Lock()
-	defer c.stateMu.Unlock()
-	return c.closed
+	select {
+	case <-c.closedCh:
+		return true
+	default:
+		return false
+	}
 }
 
 // readLoop decodes frames until the connection dies
@@ -323,13 +325,13 @@ func (c *Client) requestSplit(
 	c.reqMu.Lock()
 	defer c.reqMu.Unlock()
 
-	if c.isClosed() {
-		return ads.Header{}, nil, ads.ErrClosed
-	}
-
 	c.stateMu.Lock()
 	conn, netId, port, timeout, target, connected := c.conn, c.netId, c.port, c.timeout, c.targetAddr, c.connected
+	closed := c.isClosed()
 	c.stateMu.Unlock()
+	if closed {
+		return ads.Header{}, nil, ads.ErrClosed
+	}
 	if conn == nil || !connected {
 		return ads.Header{}, nil, ads.ErrNotConnected
 	}

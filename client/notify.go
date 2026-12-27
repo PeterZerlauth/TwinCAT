@@ -61,7 +61,7 @@ func (c *Client) Notifications(name string, transMode uint32, cycleTime time.Dur
 	// Register with the closed check in one hold,
 	// atomic against Close's teardown.
 	c.stateMu.Lock()
-	if c.closed {
+	if c.isClosed() {
 		c.stateMu.Unlock()
 		return 0, nil, ads.ErrClosed
 	}
