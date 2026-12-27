@@ -82,7 +82,7 @@ The server and client libraries are just as usable on their own:
 - **Rich types**: every fixed-size ADS type, STRING/WSTRING (PLC buffer
   semantics), BIGTYPE blobs, fixed-size arrays, and packed structs.
 - **RPC method invocation** (0xF00D/0xF00E): `RegisterRpc2` on the server,
-  `InvokeRpcMethod` on the client.
+  struct-based `InvokeRpc` on the client.
 - **System services**: file access (AdsFile equivalent, jailed to a root
   directory), SysServ state + reconfig, opt-in process spawning
   (STARTPROCESS/SETNUMPROC).

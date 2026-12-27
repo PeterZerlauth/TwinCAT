@@ -14,6 +14,7 @@ import (
 )
 
 // TestRpcMethod: 0xF00D/0xF00E; opt-in via REALTC_RPC.
+// Exercises a parameterless method; pass nil structs.
 func TestRpcMethod(t *testing.T) {
 	if !envSet("REALTC_RPC") {
 		t.Skip("set REALTC_RPC + REALTC_RPC_METHOD to run")
@@ -23,11 +24,10 @@ func TestRpcMethod(t *testing.T) {
 		t.Skip("set REALTC_RPC_METHOD to run")
 	}
 	c := connect(t)
-	ret, out, err := c.InvokeRpcMethod(testSymbol(), method)
-	if err != nil {
-		t.Fatalf("InvokeRpcMethod: %v", err)
+	if err := c.InvokeRpc(testSymbol(), method, nil, nil); err != nil {
+		t.Fatalf("InvokeRpc: %v", err)
 	}
-	t.Logf("RPC %s.%s ret=%v out=%v", testSymbol(), method, ret, out)
+	t.Logf("RPC %s.%s ok", testSymbol(), method)
 }
 
 // TestFileService: open/write/read/close/delete; opt-in.

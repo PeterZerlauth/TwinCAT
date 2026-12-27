@@ -9,7 +9,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// RPC method invocation tests on the scripted fake.
+// Struct-based RPC invocation tests on the scripted fake.
 
 // rpcInfoData builds a 0xF00E method-info response.
 func rpcInfoData(retDT, retSize uint32, in, out []rpcParamInfo) []byte {
@@ -46,7 +46,17 @@ func rpcTestClient(t *testing.T, handle func(ads.Header, []byte) *fakeResp) *Cli
 	return c
 }
 
-func TestInvokeRpcMethodSum(t *testing.T) {
+// sumIn carries two DINT arguments.
+type sumIn struct {
+	A, B int32
+}
+
+// sumOut carries the DINT return value.
+type sumOut struct {
+	Ret int32
+}
+
+func TestInvokeRpcSum(t *testing.T) {
 	var infoReqs, callReqs int
 	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
@@ -88,20 +98,20 @@ func TestInvokeRpcMethodSum(t *testing.T) {
 		return nil
 	})
 
-	ret, out, err := c.InvokeRpcMethod("MAIN.calc", "Sum", int32(3), int32(4))
-	if err != nil {
-		t.Fatalf("InvokeRpcMethod: %v", err)
+	in := sumIn{A: 3, B: 4}
+	var out sumOut
+	if err := c.InvokeRpc("MAIN.calc", "Sum", &in, &out); err != nil {
+		t.Fatalf("InvokeRpc: %v", err)
 	}
-	if ret != int32(7) {
-		t.Errorf("ret = %v (%T), want int32(7)", ret, ret)
-	}
-	if len(out) != 0 {
-		t.Errorf("out = %v, want empty", out)
+	if out.Ret != int32(7) {
+		t.Errorf("Ret = %v, want int32(7)", out.Ret)
 	}
 
 	// The second call must reuse the cached info.
-	if _, _, err := c.InvokeRpcMethod("MAIN.calc", "Sum", int32(10), int32(20)); err != nil {
-		t.Fatalf("second InvokeRpcMethod: %v", err)
+	in2 := sumIn{A: 10, B: 20}
+	var out2 sumOut
+	if err := c.InvokeRpc("MAIN.calc", "Sum", &in2, &out2); err != nil {
+		t.Fatalf("second InvokeRpc: %v", err)
 	}
 	if infoReqs != 1 {
 		t.Errorf("info queries = %d, want 1 (cached)", infoReqs)
@@ -111,7 +121,7 @@ func TestInvokeRpcMethodSum(t *testing.T) {
 	}
 }
 
-func TestInvokeRpcMethodStringsAndOuts(t *testing.T) {
+func TestInvokeRpcStringsAndOuts(t *testing.T) {
 	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdRead:
@@ -148,25 +158,90 @@ func TestInvokeRpcMethodStringsAndOuts(t *testing.T) {
 		return nil
 	})
 
-	ret, out, err := c.InvokeRpcMethod("MAIN.calc", "Format", "ab", []byte{1, 2, 3, 4})
-	if err != nil {
-		t.Fatalf("InvokeRpcMethod: %v", err)
+	type fmtIn struct {
+		Label string
+		Blob  []byte
 	}
-	if ret != "ab=10" {
-		t.Errorf("ret = %q, want %q", ret, "ab=10")
+	type fmtOut struct {
+		Ret  string
+		Num  uint16
+		Flag bool
 	}
-	if len(out) != 2 {
-		t.Fatalf("out = %v, want 2 entries", out)
+	in := fmtIn{Label: "ab", Blob: []byte{1, 2, 3, 4}}
+	var out fmtOut
+	if err := c.InvokeRpc("MAIN.calc", "Format", &in, &out); err != nil {
+		t.Fatalf("InvokeRpc: %v", err)
 	}
-	if out[0] != uint16(10) {
-		t.Errorf("out[0] = %v, want uint16(10)", out[0])
+	if out.Ret != "ab=10" {
+		t.Errorf("Ret = %q, want %q", out.Ret, "ab=10")
 	}
-	if out[1] != false {
-		t.Errorf("out[1] = %v, want false", out[1])
+	if out.Num != uint16(10) {
+		t.Errorf("Num = %v, want uint16(10)", out.Num)
+	}
+	if out.Flag != false {
+		t.Errorf("Flag = %v, want false", out.Flag)
 	}
 }
 
-func TestInvokeRpcMethodVoidReturn(t *testing.T) {
+func TestInvokeRpcCharArrays(t *testing.T) {
+	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			return &fakeResp{payload: readDataPayload(rpcInfoData(
+				ads.DTString, 8,
+				[]rpcParamInfo{{ads.DTString, 8}, {ads.DTWString, 8}},
+				[]rpcParamInfo{{ads.DTString, 8}, {ads.DTWString, 8}}))}
+		case ads.CmdReadWrite:
+			_, _, _, _, writeData := parseReadWriteReq(t, payload)
+			// STRING sent as raw [8]byte image, WSTRING as
+			// raw little-endian [4]uint16 image.
+			want := "MAIN.calc\x00Copy\x00"
+			want += string([]byte{2, 0, 0, 0})
+			want += string([]byte{8, 0, 0, 0, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 0})
+			want += string([]byte{8, 0, 0, 0, 'w', 0, 'x', 0, 0, 0, 0, 0})
+			if string(writeData) != want {
+				t.Errorf("call writeData = %x, want %x", writeData, []byte(want))
+			}
+			// ret: 8 bytes "ret\0\0\0\0"; out0: 8 raw bytes,
+			// out1: 8 raw bytes (WSTRING).
+			data := make([]byte, 0, 40)
+			data = append(data, 8, 0, 0, 0, 'r', 'e', 't', 0, 0, 0, 0, 0)
+			data = append(data, 2, 0, 0, 0)
+			data = append(data, 8, 0, 0, 0, 'o', 'n', 'e', 0, 0, 0, 0, 0)
+			data = append(data, 8, 0, 0, 0, 't', 0, 'w', 0, 'o', 0, 0, 0)
+			return &fakeResp{payload: readDataPayload(data)}
+		}
+		return nil
+	})
+
+	type copyIn struct {
+		S [8]byte
+		W [4]uint16
+	}
+	type copyOut struct {
+		Ret [8]byte
+		O0  [8]byte
+		O1  [4]uint16
+	}
+	var in copyIn
+	copy(in.S[:], "abcdefg")
+	in.W[0], in.W[1] = 'w', 'x'
+	var out copyOut
+	if err := c.InvokeRpc("MAIN.calc", "Copy", &in, &out); err != nil {
+		t.Fatalf("InvokeRpc: %v", err)
+	}
+	if string(out.Ret[:3]) != "ret" || out.Ret[3] != 0 {
+		t.Errorf("Ret = %v, want \"ret\" NUL-padded", out.Ret)
+	}
+	if string(out.O0[:3]) != "one" || out.O0[3] != 0 {
+		t.Errorf("O0 = %v, want \"one\" NUL-padded", out.O0)
+	}
+	if out.O1[0] != 't' || out.O1[1] != 'w' || out.O1[2] != 'o' || out.O1[3] != 0 {
+		t.Errorf("O1 = %v, want ['t' 'w' 'o' 0]", out.O1)
+	}
+}
+
+func TestInvokeRpcVoid(t *testing.T) {
 	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdRead:
@@ -177,19 +252,18 @@ func TestInvokeRpcMethodVoidReturn(t *testing.T) {
 		}
 		return nil
 	})
-	ret, out, err := c.InvokeRpcMethod("MAIN.calc", "Ping")
-	if err != nil {
-		t.Fatalf("InvokeRpcMethod: %v", err)
+	if err := c.InvokeRpc("MAIN.calc", "Ping", nil, nil); err != nil {
+		t.Fatalf("InvokeRpc: %v", err)
 	}
-	if ret != nil {
-		t.Errorf("ret = %v, want nil (void)", ret)
-	}
-	if len(out) != 0 {
-		t.Errorf("out = %v, want empty", out)
+	// A typed nil also counts as absent.
+	var nilIn *sumIn
+	var nilOut *sumOut
+	if err := c.InvokeRpc("MAIN.calc", "Ping", nilIn, nilOut); err != nil {
+		t.Fatalf("typed-nil InvokeRpc: %v", err)
 	}
 }
 
-func TestInvokeRpcMethodUnknownMethod(t *testing.T) {
+func TestInvokeRpcUnknownMethod(t *testing.T) {
 	var infoReqs int
 	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
@@ -198,12 +272,11 @@ func TestInvokeRpcMethodUnknownMethod(t *testing.T) {
 		}
 		return nil
 	})
-	_, _, err := c.InvokeRpcMethod("MAIN.calc", "Nope")
-	if !errors.Is(err, ads.ErrSymbolNotFound) {
+	if err := c.InvokeRpc("MAIN.calc", "Nope", nil, nil); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Fatalf("error = %v, want ErrSymbolNotFound", err)
 	}
 	// A failed query is not cached.
-	if _, _, err := c.InvokeRpcMethod("MAIN.calc", "Nope"); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if err := c.InvokeRpc("MAIN.calc", "Nope", nil, nil); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Fatalf("second error = %v, want ErrSymbolNotFound", err)
 	}
 	if infoReqs != 2 {
@@ -211,7 +284,7 @@ func TestInvokeRpcMethodUnknownMethod(t *testing.T) {
 	}
 }
 
-func TestInvokeRpcMethodCallErrorPropagates(t *testing.T) {
+func TestInvokeRpcCallErrorPropagates(t *testing.T) {
 	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdRead:
@@ -222,30 +295,53 @@ func TestInvokeRpcMethodCallErrorPropagates(t *testing.T) {
 		}
 		return nil
 	})
-	_, _, err := c.InvokeRpcMethod("MAIN.calc", "Busy", int32(1))
-	if !errors.Is(err, ads.ErrDeviceBusy) {
+	type oneIn struct{ A int32 }
+	var in oneIn
+	var out sumOut
+	if err := c.InvokeRpc("MAIN.calc", "Busy", &in, &out); !errors.Is(err, ads.ErrDeviceBusy) {
 		t.Fatalf("error = %v, want ErrDeviceBusy", err)
 	}
 }
 
-func TestInvokeRpcMethodValidation(t *testing.T) {
+// badIn has an unexported field.
+type badIn struct {
+	//lint:ignore U1000 deliberately unexported
+	secret int
+}
+
+func TestInvokeRpcValidation(t *testing.T) {
 	var reqs int
 	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		reqs++
 		return nil
 	})
-	if _, _, err := c.InvokeRpcMethod("", "Sum"); err == nil {
+	var in sumIn
+	var out sumOut
+	if err := c.InvokeRpc("", "Sum", &in, &out); err == nil {
 		t.Errorf("empty path: want error")
 	}
-	if _, _, err := c.InvokeRpcMethod("MAIN.calc", ""); err == nil {
+	if err := c.InvokeRpc("MAIN.calc", "", &in, &out); err == nil {
 		t.Errorf("empty method: want error")
+	}
+	// Non-pointer struct values are rejected.
+	if err := c.InvokeRpc("MAIN.calc", "Sum", sumIn{}, &out); err == nil {
+		t.Errorf("value in: want error")
+	}
+	// Pointer to non-struct is rejected.
+	n := 5
+	if err := c.InvokeRpc("MAIN.calc", "Sum", &in, &n); err == nil {
+		t.Errorf("pointer to int out: want error")
+	}
+	// Unexported fields are rejected.
+	if err := c.InvokeRpc("MAIN.calc", "Sum", &badIn{}, &out); err == nil {
+		t.Errorf("unexported field: want error")
 	}
 	if reqs != 0 {
 		t.Errorf("wire traffic = %d requests, want 0 for invalid names", reqs)
 	}
 }
 
-func TestInvokeRpcMethodArgCountMismatch(t *testing.T) {
+func TestInvokeRpcCountMismatch(t *testing.T) {
 	var callReqs int
 	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
@@ -259,16 +355,68 @@ func TestInvokeRpcMethodArgCountMismatch(t *testing.T) {
 		}
 		return nil
 	})
-	_, _, err := c.InvokeRpcMethod("MAIN.calc", "Sum", int32(1))
-	if err == nil {
-		t.Fatalf("wrong argument count: want error")
+	// One field for two declared IN parameters.
+	type oneIn struct{ A int32 }
+	var in oneIn
+	var out sumOut
+	if err := c.InvokeRpc("MAIN.calc", "Sum", &in, &out); err == nil {
+		t.Errorf("count mismatch: want error")
+	}
+	// Missing output struct for a declared return value.
+	var in2 sumIn
+	if err := c.InvokeRpc("MAIN.calc", "Sum", &in2, nil); err == nil {
+		t.Errorf("nil out with declared ret: want error")
 	}
 	if callReqs != 0 {
 		t.Errorf("calls = %d, want 0 (mismatch fails client-side)", callReqs)
 	}
 }
 
-func TestInvokeRpcMethodTruncatedResponse(t *testing.T) {
+func TestInvokeRpcTypeMismatch(t *testing.T) {
+	var callReqs int
+	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			return &fakeResp{payload: readDataPayload(rpcInfoData(
+				ads.DTDInt, 4,
+				[]rpcParamInfo{{ads.DTDInt, 4}},
+				[]rpcParamInfo{{ads.DTString, 8}}))}
+		case ads.CmdReadWrite:
+			callReqs++
+			return nil
+		}
+		return nil
+	})
+	type goodOut struct {
+		Ret int32
+		O0  [8]byte
+	}
+	// IN field type wrong (string for declared DINT).
+	type inBad struct {
+		A string
+	}
+	in := inBad{A: "x"}
+	var out goodOut
+	if err := c.InvokeRpc("MAIN.calc", "Mixed", &in, &out); err == nil {
+		t.Errorf("IN type mismatch: want error")
+	}
+	// OUT field type wrong (int32 for declared STRING).
+	type outBad struct {
+		Ret int32
+		O0  int32
+	}
+	type inGood struct{ A int32 }
+	var in2 inGood
+	var out2 outBad
+	if err := c.InvokeRpc("MAIN.calc", "Mixed", &in2, &out2); err == nil {
+		t.Errorf("OUT type mismatch: want error")
+	}
+	if callReqs != 0 {
+		t.Errorf("calls = %d, want 0 (type mismatch fails client-side)", callReqs)
+	}
+}
+
+func TestInvokeRpcTruncatedResponse(t *testing.T) {
 	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdRead:
@@ -280,13 +428,14 @@ func TestInvokeRpcMethodTruncatedResponse(t *testing.T) {
 		}
 		return nil
 	})
-	_, _, err := c.InvokeRpcMethod("MAIN.calc", "Sum", int32(1))
-	if err == nil {
+	var in sumIn
+	var out sumOut
+	if err := c.InvokeRpc("MAIN.calc", "Sum", &in, &out); err == nil {
 		t.Fatalf("truncated response: want error")
 	}
 }
 
-func TestInvokeRpcMethodBadDeclaration(t *testing.T) {
+func TestInvokeRpcBadDeclaration(t *testing.T) {
 	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
 			// Trailing garbage after a valid declaration.
@@ -295,8 +444,46 @@ func TestInvokeRpcMethodBadDeclaration(t *testing.T) {
 		}
 		return nil
 	})
-	if _, _, err := c.InvokeRpcMethod("MAIN.calc", "Ping"); err == nil {
+	if err := c.InvokeRpc("MAIN.calc", "Ping", nil, nil); err == nil {
 		t.Fatalf("declaration with trailing bytes: want error")
+	}
+}
+
+// myInt32 is a named scalar type.
+type myInt32 int32
+
+func TestInvokeRpcNamedScalarTypes(t *testing.T) {
+	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			return &fakeResp{payload: readDataPayload(rpcInfoData(
+				ads.DTDInt, 4, []rpcParamInfo{{ads.DTDInt, 4}}, nil))}
+		case ads.CmdReadWrite:
+			want := "MAIN.calc\x00Sum\x00"
+			want += string([]byte{1, 0, 0, 0})
+			want += string([]byte{4, 0, 0, 0, 9, 0, 0, 0})
+			_, _, _, _, writeData := parseReadWriteReq(t, payload)
+			if string(writeData) != want {
+				t.Errorf("call writeData = %x, want %x", writeData, []byte(want))
+			}
+			return &fakeResp{payload: readDataPayload([]byte{
+				4, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0})}
+		}
+		return nil
+	})
+	type namedIn struct {
+		A myInt32
+	}
+	type namedOut struct {
+		Ret myInt32
+	}
+	in := namedIn{A: 9}
+	var out namedOut
+	if err := c.InvokeRpc("MAIN.calc", "Sum", &in, &out); err != nil {
+		t.Fatalf("InvokeRpc: %v", err)
+	}
+	if out.Ret != myInt32(9) {
+		t.Errorf("Ret = %v, want myInt32(9)", out.Ret)
 	}
 }
 

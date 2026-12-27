@@ -2,7 +2,6 @@ package client
 
 import (
 	"encoding/binary"
-	"errors"
 	"fmt"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
@@ -39,56 +38,6 @@ type rpcKey struct {
 	method string
 }
 
-// InvokeRpcMethod invokes the named method on the RPC
-// object at symbolPath; declarations are cached.
-func (c *Client) InvokeRpcMethod(symbolPath, methodName string, in ...any) (any, []any, error) {
-	if symbolPath == "" {
-		return nil, nil, errors.New("client: InvokeRpcMethod: empty symbol path")
-	}
-	if methodName == "" {
-		return nil, nil, errors.New("client: InvokeRpcMethod: empty method name")
-	}
-	key := rpcKey{path: symbolPath, method: methodName}
-	info, err := c.rpcInfoFor(key)
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(in) != len(info.in) {
-		return nil, nil, fmt.Errorf("client: InvokeRpcMethod %s.%s: %d input parameters declared, %d given",
-			symbolPath, methodName, len(info.in), len(in))
-	}
-	args := make([][]byte, len(in))
-	for i, v := range in {
-		args[i], err = ads.RpcEncodeParam(info.in[i].dataType, info.in[i].size, v)
-		if err != nil {
-			return nil, nil, fmt.Errorf("client: InvokeRpcMethod %s.%s: argument %d: %w",
-				symbolPath, methodName, i, err)
-		}
-	}
-	var writeData []byte
-	writeData = append(writeData, symbolPath...)
-	writeData = append(writeData, 0)
-	writeData = append(writeData, methodName...)
-	writeData = append(writeData, 0)
-	writeData = appendU32(writeData, uint32(len(args)))
-	for _, a := range args {
-		writeData = appendU32(writeData, uint32(len(a)))
-		writeData = append(writeData, a...)
-	}
-	data, err := c.ReadWrite(ads.IGrpRpcCall, 0, rpcCallReadSize, writeData)
-	if err != nil {
-		if errors.Is(err, ads.ErrSymbolNotFound) {
-			c.invalidateRpcInfo(key)
-		}
-		return nil, nil, err
-	}
-	ret, out, err := parseRpcResponse(data, info)
-	if err != nil {
-		return nil, nil, fmt.Errorf("client: InvokeRpcMethod %s.%s: %w", symbolPath, methodName, err)
-	}
-	return ret, out, nil
-}
-
 // rpcInfoFor returns a method's cached parameter
 // declarations, querying 0xF00E when missing.
 func (c *Client) rpcInfoFor(key rpcKey) (*rpcMethodInfo, error) {
@@ -115,7 +64,7 @@ func (c *Client) rpcInfoFor(key rpcKey) (*rpcMethodInfo, error) {
 		if rr.Result == ads.ErrSymbolNotFound.Code {
 			c.invalidateRpcInfo(key)
 		}
-		return nil, ads.Check(rr.Result, "client.InvokeRpcMethod")
+		return nil, ads.Check(rr.Result, "client.InvokeRpc")
 	}
 	info, err = parseRpcMethodInfo(rr.Data)
 	if err != nil {
@@ -156,9 +105,9 @@ func parseRpcMethodInfo(b []byte) (*rpcMethodInfo, error) {
 	return info, nil
 }
 
-// parseRpcResponse parses a 0xF00D response —
-// {retLen, ret, outCount, outs} — by declared types.
-func parseRpcResponse(b []byte, info *rpcMethodInfo) (any, []any, error) {
+// parseRpcSegments splits a 0xF00D response into
+// raw return and OUT byte segments.
+func parseRpcSegments(b []byte, info *rpcMethodInfo) ([]byte, [][]byte, error) {
 	r := rpcReader{b: b}
 	retLen, err := r.u32()
 	if err != nil {
@@ -168,13 +117,6 @@ func parseRpcResponse(b []byte, info *rpcMethodInfo) (any, []any, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("return value: %w", err)
 	}
-	var ret any
-	if info.ret.dataType != ads.DTVoid {
-		ret, err = ads.RpcDecodeParam(info.ret.dataType, retBytes)
-		if err != nil {
-			return nil, nil, fmt.Errorf("return value: %w", err)
-		}
-	}
 	outCount, err := r.u32()
 	if err != nil {
 		return nil, nil, err
@@ -182,7 +124,7 @@ func parseRpcResponse(b []byte, info *rpcMethodInfo) (any, []any, error) {
 	if outCount != uint32(len(info.out)) {
 		return nil, nil, fmt.Errorf("%d OUT parameters declared, server sent %d", len(info.out), outCount)
 	}
-	out := make([]any, 0, outCount)
+	outs := make([][]byte, 0, outCount)
 	for i := uint32(0); i < outCount; i++ {
 		n, err := r.u32()
 		if err != nil {
@@ -192,16 +134,12 @@ func parseRpcResponse(b []byte, info *rpcMethodInfo) (any, []any, error) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("output %d: %w", i, err)
 		}
-		v, err := ads.RpcDecodeParam(info.out[i].dataType, ob)
-		if err != nil {
-			return nil, nil, fmt.Errorf("output %d: %w", i, err)
-		}
-		out = append(out, v)
+		outs = append(outs, ob)
 	}
 	if !r.done() {
 		return nil, nil, fmt.Errorf("%d trailing bytes", len(r.b))
 	}
-	return ret, out, nil
+	return retBytes, outs, nil
 }
 
 // rpcReader walks a length-prefixed response
@@ -231,6 +169,22 @@ func (r *rpcReader) take(n uint32) ([]byte, error) {
 
 // done reports whether the payload is fully consumed.
 func (r *rpcReader) done() bool { return len(r.b) == 0 }
+
+// buildRpcCall assembles the 0xF00D write payload:
+// path, method, then length-prefixed arguments.
+func buildRpcCall(symbolPath, methodName string, args [][]byte) []byte {
+	var b []byte
+	b = append(b, symbolPath...)
+	b = append(b, 0)
+	b = append(b, methodName...)
+	b = append(b, 0)
+	b = appendU32(b, uint32(len(args)))
+	for _, a := range args {
+		b = appendU32(b, uint32(len(a)))
+		b = append(b, a...)
+	}
+	return b
+}
 
 // appendU32 appends v little-endian to b.
 func appendU32(b []byte, v uint32) []byte {

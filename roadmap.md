@@ -624,8 +624,12 @@ Everything needed before tagging a first (1.0.0) release:
 - [x] **Client API cleanup** (decided 2026-12-27, done 2026-12-27):
       `LocalAddr` → `localAddr` private, `Dial`/`DialTimeout` share
       `dialGateway`+`attachConn`, lifecycle extracted to `connection.go`.
-- [ ] **RPC struct-based API** (option 1) replacing `InvokeRpcMethod`;
-      README + integration tests updated.
+- [x] **RPC struct-based API** (option 1) replacing `InvokeRpcMethod`
+      (done 2026-12-27): `client.InvokeRpc(path, method, in, out any) error`
+      in `client/rpc_struct.go`; struct fields map positionally onto the
+      0xF00E declaration, first `out` field = return value; all shape
+      validation pre-wire. Old `...any` API removed. README + integration
+      tests updated.
 - [ ] **client/test/ folder** for unit tests (white-box files stay
       in-package; see Client roadmap usability section).
 - [ ] **macOS support items** (see macOS section): nproc fallback,

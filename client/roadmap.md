@@ -343,8 +343,9 @@ Added after the original C1–C7 scope, all target-bound (no `ads.Addr`):
 - **`struct.go`** — `ReadStruct(name string, fields ...ads.StructField)
   ([]any, error)` / `WriteStruct(name string, fields ...ads.StructField)
   error` for BIGTYPE structs (positional packed members).
-- **`rpc.go`** — `InvokeRpcMethod(symbolPath, methodName string, in ...any)
-  (any, []any, error)`; method declarations are learned via 0xF00E and cached,
+- **`rpc.go` / `rpc_struct.go`** — `InvokeRpc(symbolPath, methodName string,
+  in, out any) error` takes struct pointers whose fields map positionally
+  onto the 0xF00E declaration; declarations are learned via 0xF00E and cached,
   the call rides 0xF00D (CmdReadWrite).
 - **`adsfile.go`** — file service (`SysServAccess` equivalent): `OpenFile`,
   `DeleteFile`, `RenameFile`, `FindFirst`, `FindNext`, `Find` (walk).

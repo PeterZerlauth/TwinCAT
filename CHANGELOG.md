@@ -3,6 +3,16 @@
 ## [Unreleased — 2026-12-27]
 
 ### Changed
+- **Struct-based RPC API replaces `InvokeRpcMethod`**: the client exposes
+  `InvokeRpc(symbolPath, methodName string, in, out any) error`
+  (`client/rpc_struct.go`). `in`/`out` are struct pointers whose fields map
+  positionally onto the 0xF00E declaration — the first `out` field receives
+  the return value, the rest are the OUT parameters; `nil` (or a nil pointer)
+  marks an absent side. IN fields accept Go scalars (named types convert),
+  `string` or exact-size char arrays for STRING/WSTRING, `[]byte` for BIGTYPE;
+  OUT fields decode into matching types. All shape validation (field counts,
+  types, encodability) runs before any wire traffic. The old
+  `InvokeRpcMethod(...any) (any, []any, error)` is removed, not deprecated.
 - **Client connection lifecycle extracted** to `client/connection.go`
   (`Dial`, `DialTimeout`, `connectRouter`, `portConnect`, `readLoop`); the
   duplicated dial+TCP_NODELAY+handshake sequence folded into `dialGateway` +

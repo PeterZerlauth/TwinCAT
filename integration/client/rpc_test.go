@@ -27,6 +27,16 @@ func rpcServer(t *testing.T, s *server.Server) {
 	}
 }
 
+// sumIn/sumOut carry the Sum method's parameters.
+type sumIn struct {
+	A, B int32
+}
+
+// sumOut carries the Sum return value.
+type sumOut struct {
+	Ret int32
+}
+
 func TestClientRpcRoundTrip(t *testing.T) {
 	netID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, netID)
@@ -35,36 +45,40 @@ func TestClientRpcRoundTrip(t *testing.T) {
 	c := newTestClient(t, r)
 
 	// Fixed types: int32 args encode, return decodes.
-	ret, out, err := c.InvokeRpcMethod("MAIN.calc", "Sum", int32(3), int32(4))
-	if err != nil {
+	in := sumIn{A: 3, B: 4}
+	var out sumOut
+	if err := c.InvokeRpc("MAIN.calc", "Sum", &in, &out); err != nil {
 		t.Fatalf("Sum: %v", err)
 	}
-	if ret != int32(7) {
-		t.Errorf("Sum ret = %v (%T), want int32(7)", ret, ret)
-	}
-	if len(out) != 0 {
-		t.Errorf("Sum out = %v, want empty", out)
+	if out.Ret != int32(7) {
+		t.Errorf("Sum ret = %v, want int32(7)", out.Ret)
 	}
 
 	// The declaration cache serves the second call.
-	ret, _, err = c.InvokeRpcMethod("MAIN.calc", "Sum", int32(-5), int32(5))
-	if err != nil {
+	in2 := sumIn{A: -5, B: 5}
+	var out2 sumOut
+	if err := c.InvokeRpc("MAIN.calc", "Sum", &in2, &out2); err != nil {
 		t.Fatalf("second Sum: %v", err)
 	}
-	if ret != int32(0) {
-		t.Errorf("second Sum ret = %v, want int32(0)", ret)
+	if out2.Ret != int32(0) {
+		t.Errorf("second Sum ret = %v, want int32(0)", out2.Ret)
 	}
 
 	// Mixed types: float64 + int32 in, float64 out.
-	ret, out, err = c.InvokeRpcMethod("MAIN.calc", "Scale", 2.5, int32(4))
-	if err != nil {
+	type scaleIn struct {
+		X float64
+		N int32
+	}
+	type scaleOut struct {
+		Ret float64
+	}
+	sin := scaleIn{X: 2.5, N: 4}
+	var sout scaleOut
+	if err := c.InvokeRpc("MAIN.calc", "Scale", &sin, &sout); err != nil {
 		t.Fatalf("Scale: %v", err)
 	}
-	if ret != float64(10.0) {
-		t.Errorf("Scale ret = %v (%T), want float64(10.0)", ret, ret)
-	}
-	if len(out) != 0 {
-		t.Errorf("Scale out = %v, want empty", out)
+	if sout.Ret != float64(10.0) {
+		t.Errorf("Scale ret = %v, want float64(10.0)", sout.Ret)
 	}
 }
 
@@ -76,21 +90,24 @@ func TestClientRpcErrors(t *testing.T) {
 	c := newTestClient(t, r)
 
 	// Unknown method: server answers ErrSymbolNotFound.
-	_, _, err := c.InvokeRpcMethod("MAIN.calc", "Nope")
-	if !errors.Is(err, ads.ErrSymbolNotFound) {
+	if err := c.InvokeRpc("MAIN.calc", "Nope", nil, nil); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("unknown method: error = %v, want ErrSymbolNotFound", err)
 	}
 	// Unknown symbol path.
-	_, _, err = c.InvokeRpcMethod("MAIN.nope", "Sum", int32(1), int32(2))
-	if !errors.Is(err, ads.ErrSymbolNotFound) {
+	if err := c.InvokeRpc("MAIN.nope", "Sum", nil, nil); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("unknown symbol: error = %v, want ErrSymbolNotFound", err)
 	}
-	// Wrong argument count fails client-side.
-	if _, _, err := c.InvokeRpcMethod("MAIN.calc", "Sum", int32(1)); err == nil {
-		t.Errorf("arg count mismatch: want error")
+	// Wrong field count fails client-side.
+	type oneIn struct{ A int32 }
+	var in oneIn
+	var out sumOut
+	if err := c.InvokeRpc("MAIN.calc", "Sum", &in, &out); err == nil {
+		t.Errorf("field count mismatch: want error")
 	}
-	// An argument type mismatch fails client-side.
-	if _, _, err := c.InvokeRpcMethod("MAIN.calc", "Scale", "not-a-number", int32(4)); err == nil {
+	// A field type mismatch fails client-side.
+	type badIn struct{ A string }
+	bin := badIn{A: "x"}
+	if err := c.InvokeRpc("MAIN.calc", "Sum", &bin, &out); err == nil {
 		t.Errorf("type mismatch: want error")
 	}
 }
@@ -122,14 +139,14 @@ func TestClientRpcStringRoundTrip(t *testing.T) {
 	}
 	c := newTestClient(t, r)
 
-	ret, out, err := c.InvokeRpcMethod("MAIN.calc", "Greet", "Alice")
-	if err != nil {
+	type greetIn struct{ In string }
+	type greetOut struct{ Ret string }
+	in := greetIn{In: "Alice"}
+	var out greetOut
+	if err := c.InvokeRpc("MAIN.calc", "Greet", &in, &out); err != nil {
 		t.Fatalf("Greet: %v", err)
 	}
-	if ret != "hi Alice" {
-		t.Errorf("Greet ret = %v (%T), want \"hi Alice\"", ret, ret)
-	}
-	if len(out) != 0 {
-		t.Errorf("Greet out = %v, want empty", out)
+	if out.Ret != "hi Alice" {
+		t.Errorf("Greet ret = %q, want %q", out.Ret, "hi Alice")
 	}
 }

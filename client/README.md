@@ -114,13 +114,26 @@ server-side requires `DelNotification` before closing.
 ## RPC methods
 
 ```go
-ret, out, err := c.InvokeRpcMethod("MAIN.plcInstance", "methodName", in...)
+type sumIn struct{ A, B int32 }
+type sumOut struct{ Ret int32 }
+
+var in = sumIn{A: 3, B: 4}
+var out sumOut
+err := c.InvokeRpc("MAIN.plcInstance", "Sum", &in, &out)
 ```
 
-`InvokeRpcMethod(symbolPath, methodName string, in ...any) (any, []any,
-error)` invokes a method on the RPC object at `symbolPath`; declarations are
-learned via 0xF00E and cached, the call rides 0xF00D. Server side pairs with
-`server.RegisterRpc2`.
+`InvokeRpc(symbolPath, methodName string, in, out any) error` invokes a method
+on the RPC object at `symbolPath`; declarations are learned via 0xF00E and
+cached, the call rides 0xF00D. `in` and `out` are pointers to structs whose
+fields map positionally onto the declared parameters — the first `out` field
+receives the return value when the method declares one, the rest are the OUT
+parameters. Pass `nil` (or a nil pointer) for a side that declares nothing.
+
+Field types must match the declaration: Go scalars (named types convert to
+their base), `string` for STRING/WSTRING (or exact-size `[N]byte` /
+`[N]uint16` char arrays), and `[]byte` for BIGTYPE. All validation happens
+before any wire traffic, so shape errors cost no round trips. Server side
+pairs with `server.RegisterRpc2`.
 
 ## File service
 

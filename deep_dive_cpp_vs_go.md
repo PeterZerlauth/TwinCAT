@@ -23,7 +23,7 @@
 | `SymbolInfoByHandle` | ✅ | `CreateVariableHandle` / `DeleteVariableHandle` |
 | `SymbolList` | ✅ | `ListSymbols`, `DataTypes` |
 | `DownloadSymbols` | ✅ | `DownloadSymbols` |
-| `RPCInvoke` | ✅ | `InvokeRpcMethod` with full wire format (0xF00D/0xF00E) |
+| `RPCInvoke` | ✅ | `InvokeRpc` struct API with full wire format (0xF00D/0xF00E) |
 | `AddNotification` | ✅ | `Notifications` with SERVERCYCLE/ONCHA |
 | `DelNotification` | ✅ | `DelNotification` |
 | `File operations` | ✅ | `OpenFile`, `DeleteFile`, `RenameFile`, `FindFirst`/`FindNext`/`Find` |
@@ -172,7 +172,7 @@
 
 ### C++-side gaps (AdsLib client limitations)
 
-1. **No RPC support**: The public C API lacks InvokeRpcMethod support.
+1. **No RPC support**: The public C API lacks RPC method invocation support.
 2. **No file operations**: AdsLib is client-only; file access requires the Go server.
 3. **No process control**: STARTREPROCESS / SETNUMPROC not in AdsLib.
 4. **No symbol table**: AdsLib has no in-memory symbol table concept.
