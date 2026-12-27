@@ -325,14 +325,14 @@ func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
 		}
 		return clampRead(value, req.ReadSize), nil
 	case ads.IGrpSymValByHnd:
-		// Resolve the handle to a name without cloning the
-		// value; table.ReadWrite validates under one lock.
+		// Resolve the handle to a name without cloning;
+		// ReadWrite revalidates under the table lock.
 		name, err := s.table.nameByHandle(req.IOffset)
 		if err != nil {
 			return nil, err
 		}
-		// Write-then-read under one table lock; ONCHA
-		// notifications fire on the written value.
+		// The write publishes before the read returns;
+		// ONCHA fires on the written value.
 		out, err := s.table.ReadWrite(name, req.WriteData)
 		if err != nil {
 			return nil, err

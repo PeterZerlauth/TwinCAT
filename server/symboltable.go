@@ -181,58 +181,6 @@ func (t *SymbolTable) Release(h uint32) error {
 	return nil
 }
 
-// Set writes value to the named symbol.
-// The length must match the symbol's size exactly.
-func (t *SymbolTable) Set(name string, value []byte) error {
-	_, err := t.SetWithOld(name, value)
-	return err
-}
-
-// SetWithOld writes a value and returns the old one.
-// Both happen under one lock hold (ONCHA needs it).
-func (t *SymbolTable) SetWithOld(name string, value []byte) ([]byte, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	s, ok := t.symbols[name]
-	if !ok {
-		return nil, symError(ads.ErrSymbolNotFound.Code, "set symbol "+strconv.Quote(name))
-	}
-	if !s.Writable {
-		return nil, symError(ads.ErrAccessDenied.Code, "set read-only symbol "+strconv.Quote(name))
-	}
-	if len(value) != len(s.Value) {
-		return nil, symError(ads.ErrDeviceInvalidParam.Code,
-			fmt.Sprintf("set symbol %s: needs %d bytes, got %d", strconv.Quote(name), len(s.Value), len(value)))
-	}
-	// COW: publish a fresh array; the old one is
-	// orphaned, so readers holding it stay race-free.
-	old := s.Value
-	s.Value = append(make([]byte, 0, len(value)), value...)
-	return old, nil
-}
-
-// ReadWrite applies value and returns the result.
-// The write lands before the read, under one lock.
-func (t *SymbolTable) ReadWrite(name string, value []byte) ([]byte, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	s, ok := t.symbols[name]
-	if !ok {
-		return nil, symError(ads.ErrSymbolNotFound.Code, "read/write symbol "+strconv.Quote(name))
-	}
-	if !s.Writable {
-		return nil, symError(ads.ErrAccessDenied.Code, "read/write read-only symbol "+strconv.Quote(name))
-	}
-	if len(value) != len(s.Value) {
-		return nil, symError(ads.ErrDeviceInvalidParam.Code,
-			fmt.Sprintf("read/write symbol %s: needs %d bytes, got %d", strconv.Quote(name), len(s.Value), len(value)))
-	}
-	// COW: publish a fresh array so concurrent readers
-	// of the previous value never see a torn write.
-	s.Value = append(make([]byte, 0, len(value)), value...)
-	return append(make([]byte, 0, len(s.Value)), s.Value...), nil
-}
-
 // Len returns the number of symbols.
 func (t *SymbolTable) Len() int {
 	t.mu.Lock()
