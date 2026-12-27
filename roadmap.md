@@ -500,3 +500,139 @@ Replaced the server's pooled arena allocator with the standard Go allocator.
   the `Serve` path (payload now `make()`d instead of arena'd), no speed change.
 - Why: the arena forced a `make(out)` copy on `HandleFrame` plus pool overhead;
   `make`+GC for small short-lived payloads is leaner and faster.
+
+## macOS support — investigation (2026-12-27)
+
+**Status: APPROVED 2026-12-27 — user: "mac support is also a goal".
+Work the four items below. Go side is ready today; the C++ harness
+scripts need one small fix.**
+
+The project runs on Windows/Linux. Investigation 2026-12-27:
+
+- **Go library: fully portable — verified.** `GOOS=darwin GOARCH=arm64`
+  and `amd64` cross-compile clean (`CGO_ENABLED=0 go build ./...`; no cgo
+  anywhere, stdlib only). Only platform touches in the tree: `syscall.SIGTERM`
+  in the two `cmd/` mains (works on darwin) and the `runtime.GOOS == "windows"`
+  skip in `server/startprocess_test.go` (its `/bin/sh`-based spawn test runs
+  unchanged on macOS). Process spawning uses portable `os/exec`.
+- **C++ harnesses: portable with script fixes.** The vendored AdsLib maps
+  Winsock→POSIX on non-Windows (`third_party/ADS/AdsLib/wrap_socket.h`:
+  `arpa/inet.h`/`sys/socket.h`/errno shims), so it builds on macOS with
+  clang + cmake (+ OpenSSL via brew for the TLS variant). Blockers are
+  script-level only: `integration/{router,server}/cxx/build.sh` use `nproc`
+  (absent on macOS → `sysctl -n hw.ncpu` or `getconf _NPROCESSORS_ONLN`);
+  `g++` resolves to clang++ with Xcode CLT. `mock_server.cpp` is plain
+  C++14 `-pthread` — fine as-is.
+- **CI:** add `macos-latest` to the ci.yml Go-test matrix (trivial; the
+  24h rate-limit gate runs on ubuntu and its GNU-`date` usage is unaffected).
+  Optionally a macOS `cxx` job after the `nproc` fix.
+- **Release:** release.yml builds linux/amd64, linux/arm64, windows/amd64 —
+  add `darwin/arm64` (+ `darwin/amd64` if Intel Macs matter) to the build and
+  package loops; cross-compiles from the ubuntu runner, no new runner needed.
+- **realtc suite** stays Windows-only (real TwinCAT is Windows).
+
+Items (if greenlit):
+
+1. [ ] `nproc` fallback in `integration/{router,server}/cxx/build.sh`.
+2. [ ] `macos-latest` in the CI Go-test matrix; suite green there.
+3. [ ] darwin targets in release.yml build/package loops.
+4. [ ] (optional) macOS cxx job in CI.
+
+## RPC parameter ergonomics — JSON vs typed alternatives (2026-12-27)
+
+**Status: DECIDED 2026-12-27 — option 1 (struct-based typed API).
+User: "i want option 1, if it works, i dont need the old style api" —
+so `InvokeRpcMethod(...any)` gets replaced, not kept alongside.**
+
+`client.InvokeRpcMethod(path, method, in ...any) (any, []any, error)` works,
+but every call site pays for the `any`: arguments must be passed as the exact
+codec Go types (int32 for DTDInt, float32 for DTReal, …) and results come back
+as `any` needing type assertions; OUT parameters are index+assert. User
+question: take JSON in/out to be generic? Is there a better solution?
+
+### Wire reality (investigated 2026-12-27)
+
+- RPC parameters are **binary PLC types**: 0xF00E declares `{DataType, Size}`
+  per parameter — **no names** (`ads/rpcinfo.go`) — and 0xF00D carries raw
+  bytes. `ads.RpcEncodeParam` maps scalars → fixed-width ints/floats,
+  STRING/WSTRING → sized char buffers, BIGTYPE → **opaque raw bytes** (structs
+  and arrays carry no field schema on the wire).
+- JSON is therefore only self-describing for scalars + STRING. The 0xF00E
+  declaration disambiguates JSON numbers per parameter (DINT vs LINT vs REAL),
+  so a JSON facade is *feasible* for scalar/STRING methods — but BIGTYPE stays
+  opaque (no schema to map into/out of), and positional mapping is the only
+  option since the wire carries no parameter names.
+- Conclusion: JSON cannot replace the binary wire generically. It can only be
+  a **convention layered on top** — a method declared with a STRING parameter
+  carrying JSON text, parsed PLC-side. That works against real TwinCAT too,
+  but it is a server/application design pattern, not a client library feature.
+
+### Options
+
+1. **Struct-based typed API (recommended candidate).** Mirror the server-side
+   `RegisterRpc2` ergonomics on the client: define in/out Go structs, the
+   client reflects over them and converts per the 0xF00E declaration —
+   e.g. `InvokeRpcStruct(path, method, in any, outPtr any) error`. Positional
+   struct fields map 1:1 to declaration order (names don't exist on the wire).
+   Compile-checked shapes, no assertions at call sites, no wire change. Cost:
+   a reflection/conversion layer (roughly rpc2.go-sized) covering scalars,
+   char arrays and BIGTYPE round-trips.
+2. **Generics sugar (lightweight).** Go 1.27 is available. E.g.
+   `InvokeRpc[R any](c, path, method, in ...any) (R, []any, error)` — typed
+   return without assertions; inputs stay `any`. Cheap, but half a solution.
+3. **JSON facade.** `InvokeRpcJSON(path, method, in any) (any, error)`
+   converting through the declared types where they map (scalars/STRING).
+   Feasible but: BIGTYPE unsupported, a third API surface alongside
+   `InvokeRpcMethod` and option 1, and its conversion layer costs about as
+   much as option 1 with less coverage.
+4. **App-level JSON convention (no library change).** Document the
+   STRING-carries-JSON pattern for methods that want it (PLC-side ST parses
+   it); pairs naturally with a future IoT/MQTT bridge (see Next steps).
+
+Recommendation: option 1 as the ergonomic fix (option 2 as a cheap add-on);
+keep JSON as an app-level convention (option 4), not a wire-level feature.
+**Decision: option 1, replacing `InvokeRpcMethod`.**
+
+## Decisions recorded (2026-12-27)
+
+User decisions after the open-points review:
+
+1. **RPC ergonomics:** option 1 — struct-based typed API mirroring the
+   server-side `RegisterRpc2` reflection. The old `InvokeRpcMethod(...any)`
+   API is removed once the struct API works ("i dont need the old style api").
+2. **Client API cleanup:** approved in full — make `LocalAddr()` private,
+   drop/consolidate `Dial`/`DialTimeout`, extract `connection.go`.
+3. **macOS support:** a goal — do the four items in the macOS section
+   (nproc fallback, CI matrix, darwin release targets, optional cxx job).
+4. **License:** GPL-3.0 ("so i can keep the control about comercial use").
+   The vendored `third_party/ADS/` stays MIT (Beckhoff) — MIT→GPL-3.0 is a
+   one-way compatible combination; the vendored tree keeps its own notice.
+5. **Real-TwinCAT re-verify:** user already tests against a real PLC on
+   Windows ("so far it was good"); the final `go test -tags realtc` run is
+   user-managed, not scheduled here.
+6. **First release:** all release prerequisites tracked in the checklist
+   below.
+
+## First release checklist
+
+Everything needed before tagging a first (1.0.0) release:
+
+- [ ] **LICENSE file (GPL-3.0)** at repo root + SPDX/copyright header note;
+      vendored `third_party/ADS/LICENSE` (MIT) stays as-is.
+- [ ] **Version bump:** `VERSION` from `0.5.0-pre-20261223` → `1.0.0`;
+      CHANGELOG `[Unreleased]` → `[1.0.0]` with date.
+- [ ] **Client API cleanup** (decided 2026-12-27): `LocalAddr` private,
+      `Dial`/`DialTimeout` consolidated, `connection.go` extracted.
+- [ ] **RPC struct-based API** (option 1) replacing `InvokeRpcMethod`;
+      README + integration tests updated.
+- [ ] **client/test/ folder** for unit tests (white-box files stay
+      in-package; see Client roadmap usability section).
+- [ ] **macOS support items** (see macOS section): nproc fallback,
+      `macos-latest` CI matrix, darwin release targets.
+- [ ] **README parity:** decide on `server/README.md` / `router/README.md`
+      (client has one; server/router currently roadmap-only).
+- [ ] **Full validation gate:** gofmt, vet, `go test -race ./...`,
+      C++ harness (`-tags cxx`), golangci-lint, staticcheck — all green.
+- [ ] **Git tag** `v1.0.0` + release workflow run (linux/amd64, linux/arm64,
+      windows/amd64, darwin targets once added).
+- [ ] Final real-TwinCAT re-verify by user (`-tags realtc`).

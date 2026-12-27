@@ -24,10 +24,10 @@ opening AMS ports on it. This repository mirrors that shape:
   and write them. It serves the full command set (below), device
   notifications, RPC methods, file access, and handler override hooks.
   Details: [server/roadmap.md](server/roadmap.md).
-- **[Client](client/roadmap.md)** (`client/`) — a synchronous client
+- **[Client](client/README.md)** (`client/`) — a synchronous client
   (blocking request/response, one outstanding request per port), mirroring
-  AdsLib's `AdsSyncApi` style. Details:
-  [client/roadmap.md](client/roadmap.md).
+  AdsLib's `AdsSyncApi` style. API: [client/README.md](client/README.md),
+  design: [client/roadmap.md](client/roadmap.md).
 - **[Protocol](ads/roadmap.md)** (`ads/`) — the wire format itself: AMS
   NetIds, headers, frames, symbol entries, data types, RPC codecs. Pure
   functions, heavily unit-tested. Details:
@@ -128,7 +128,8 @@ golangci-lint run                      # lint gate (CI runs it on Linux)
 | [roadmap.md](roadmap.md) | Master plan: milestones, phases, design decisions |
 | [ads/roadmap.md](ads/roadmap.md) | Wire protocol details (steps A1–A7) |
 | [router/roadmap.md](router/roadmap.md) | Router service: ports, routes, dispatch, TLS (R1–R8) |
-| [client/roadmap.md](client/roadmap.md) | Client API (C1–C7) |
+| [client/README.md](client/README.md) | Client public API reference |
+| [client/roadmap.md](client/roadmap.md) | Client design history (C1–C7) |
 | [server/roadmap.md](server/roadmap.md) | Server: symbol table, handler, notifications (S1–S10) |
 | [SECURE_ADS_SPEC.md](SECURE_ADS_SPEC.md) | Secure ADS (TLS) specification + S1–S6 roadmap |
 | [GO-PORT-ANALYSIS.md](GO-PORT-ANALYSIS.md) | File-by-file analysis of the C++ reference |

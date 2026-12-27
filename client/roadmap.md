@@ -1,5 +1,8 @@
 # `client/` — synchronous ADS client (detailed roadmap)
 
+> The public API reference lives in [README.md](README.md); this file records
+> the design and its history.
+
 A simple blocking client. Dials a router, opens a local AMS port, reads/writes
 symbols. **Synchronous by design** — one outstanding request per port, blocking
 calls, no callback machinery.
@@ -28,8 +31,7 @@ type Client struct {
     port       uint16      // local AMS port (0 = no port open)
     netId      ads.NetId   // router's NetId
     targetAddr ads.Addr    // device bound via Connect (zero until then)
-    connected  bool        // Connect has bound a target
-    closed     bool
+    connected  bool        // Connect has bound a target (the only state bool)
     invokeId   uint32      // monotonic, skips 0 (mutated under reqMu)
     handles    map[string]uint32       // name -> handle cache
     handleName map[uint32]string
@@ -59,7 +61,7 @@ func (c *Client) request(cmd uint16, payload []byte) (ads.Header, []byte, error)
 func (c *Client) requestSplit(cmd uint16, pre, data []byte) (ads.Header, []byte, error)
 //   1. snapshot conn/netId/port/timeout/targetAddr/connected under stateMu
 //   2. ErrClosed if closed; ErrNotConnected if conn == nil || !connected
-//   3. build Header{Target: targetAddr, Source: LocalAddr(), CmdId: cmd, InvokeId: n}
+//   3. build Header{Target: targetAddr, Source: {netId, port}, CmdId: cmd, InvokeId: n}
 //   4. EncodeFrameSplit → conn.Write; select on resp / closedCh / timeout
 //   5. header ErrorCode first, then payload Result; stale InvokeId is dropped
 ```
@@ -97,7 +99,9 @@ port-open mechanism. The router runs the C++ `AmsRouter::OpenPort` scan
 (first free slot in 30000..30127) and replies with its NetId + port;
 exhaustion returns the no-more-ports error. The client's public
 `OpenPort()` was dropped — port open/close is **internal** (deviation 3):
-`Dial`/`DialTimeout`/`Connect` call `portConnect()` + `connectRouter()`.
+`Connect` goes through `connectRouter()` (dial + `portConnect()` +
+readLoop); `Dial`/`DialTimeout` dial the given gateway inline and call
+`portConnect()` directly.
 
 ```go
 func (c *Client) connectRouter() error // dial 127.0.0.1:48898 + open port; no-op once connected
@@ -347,6 +351,51 @@ Added after the original C1–C7 scope, all target-bound (no `ads.Addr`):
 - **`startprocess.go`** — `StartProcess(application, directory, commandline
   string, hidden bool)` / `SetNumProc(sharedCores uint32)` (opt-in on the
   server side).
+
+## Usability cleanup — API surface & connection file (2026-12-27)
+
+User review of the public client surface; **approved 2026-12-27
+("cleanup also good") — all three points go.**
+
+- **`connected` is the only state bool.** The C1 listing showed a leftover
+  `closed bool`; removed 2026-12-27. Close state is derived from `closedCh`
+  via `isClosed()` — never stored.
+- **`LocalAddr()` should not be public.** Only consumer outside the package
+  is `integration/client/client_test.go`; the request path reads `netId`/`port`
+  under `stateMu` directly. Plan: make it `localAddr()`, move the assertions
+  in-package. **Approved.**
+- **`Dial`/`DialTimeout` duplicate the connect sequence, not the feature.**
+  They are *not* redundant with `NewClient()`+`Connect()`: they take an
+  explicit gateway address and `DialTimeout` an initial per-request timeout,
+  while `connectRouter` hardcodes `127.0.0.1:48898` + `ads.DefaultTimeout`.
+  What is duplicated is the dial + TCP_NODELAY + `portConnect` + readLoop
+  sequence, which exists twice (inline in `DialTimeout`, and in
+  `connectRouter`). Chosen: fold the shared sequence into one helper used by
+  both paths, keep both entry points (14 call sites in `benchmark/` and
+  `integration/` use them). **Approved.**
+- **New `connection.go`.** Move the dial/port lifecycle — `connectRouter`,
+  `portConnect`, `readLoop`, and whichever of `Dial`/`DialTimeout` survive —
+  out of `client.go` (struct + request core stay). Pure reorganisation apart
+  from the API points above. **Approved.**
+
+## Test layout — move unit tests to client/test/ (2026-12-27)
+
+Recorded, pending execution. All 15 client test files are currently
+in-package (`package client`). Plan:
+
+- **13 black-box files** (only public API + fakes) move to `client/test/`
+  as `package client_test` (or an internal test-helper package if they share
+  the fake-router scaffolding from `client_test.go`: `mustTestNetId`,
+  `fakeResp`, `newFakeClient`/`newPushFake`, `silentHandler`,
+  `readDataPayload`, `parseReadReq`, `parseReadWriteReq`, `handleLookupReq`,
+  `newClient`).
+- **2 white-box files stay in `client/`:** `client_test.go` (`nextInvokeId`,
+  `readLoop`, `c.timeout`, `c.conn`) and `notify_test.go` (`portConnect`,
+  `readLoop`) — they touch unexported internals; keeping them in-package
+  avoids exporting test hooks.
+- Shared scaffolding: either export via a small `client/internal/testutil`
+  helper or duplicate minimally per package. Decision at execution time.
+- Verification: `gofmt`, `go vet`, `go test -race -count=1 ./client/...`.
 
 ## Explicitly NOT in `client/` (for now)
 - TLS (router/server-side only for now), async/multi-request pipelining.

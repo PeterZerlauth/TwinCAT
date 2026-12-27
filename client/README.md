@@ -1,0 +1,157 @@
+# `client` — synchronous ADS client
+
+A dependency-free Go client for the Beckhoff ADS protocol, mirroring the
+blocking style of AdsLib's `AdsSyncApi`: one client is bound to **one target
+device**, and **one request is outstanding at a time** (concurrent callers
+serialize on an internal mutex).
+
+Design rationale and history live in [roadmap.md](roadmap.md); this file
+documents the public API.
+
+## Quick start
+
+```go
+c := client.NewClient()
+defer c.Close()
+
+// Bind the target device; dials the local router (127.0.0.1:48898) lazily.
+if err := c.Connect("127.0.0.1.1.1", 26000); err != nil {
+    log.Fatal(err)
+}
+
+v, err := c.Read("MAIN.byByte")        // typed read → native Go value
+err = c.Write("MAIN.byByte", uint8(42)) // typed write
+```
+
+Or connect up front to a specific router:
+
+```go
+c, err := client.Dial("192.168.1.10")          // router TCP port defaults to 48898
+c, err := client.DialTimeout("router:48898", 10*time.Second) // explicit per-request timeout
+```
+
+`Dial`/`DialTimeout` accept `host` or `host:port` and open the client AMS port
+immediately; `NewClient` + `Connect` dials lazily on the first request. Both
+paths end at the same state: a connected client with an allocated port.
+
+## Connection lifecycle
+
+| Method | Description |
+|---|---|
+| `NewClient() *Client` | Unconnected client; `Connect` dials the router lazily. |
+| `Dial(gateway string) (*Client, error)` | Dial router + open AMS port up front. |
+| `DialTimeout(gateway string, d time.Duration) (*Client, error)` | `Dial` with an explicit initial per-request timeout. |
+| `Connect(netId string, port uint16) error` | Bind the target device. Re-`Connect` switches targets and drops the symbol/handle caches and live notifications. |
+| `Close() error` | Close the connection; fails in-flight and future requests. Safe to call repeatedly. |
+| `Timeout() time.Duration` | Current per-request deadline. |
+| `SetTimeout(d time.Duration) error` | Change the deadline for later requests; must be positive. |
+| `LocalAddr() ads.Addr` | The client's AMS address as the router sees it (`{NetId, Port}`). |
+
+Defaults: router `127.0.0.1:48898` (`ads.DefaultRouterPort`), per-request
+timeout `ads.DefaultTimeout` (5 s).
+
+## Typed symbol I/O
+
+| Method | Description |
+|---|---|
+| `Read(name string) (any, error)` | Read a symbol by name; resolves handle + data type via the symbol-info cache. |
+| `Write(name string, v any) error` | Write a symbol by name, encoded by the symbol's ADS type. |
+| `ReadValue[T any](c *Client, name string) (T, error)` | Generic typed read (`value.go`). |
+| `WriteValue[T any](c *Client, name string, v T) error` | Generic typed write. |
+| `ReadArray(name string, elemDT uint32) ([]any, error)` | Read a fixed-size array element-wise. |
+| `WriteArray(name string, elemDT uint32, values []any) error` | Write a fixed-size array. |
+| `ReadStruct(name string, fields ...ads.StructField) ([]any, error)` | Read a BIGTYPE struct as positional packed members. |
+| `WriteStruct(name string, fields ...ads.StructField) error` | Write a BIGTYPE struct. |
+
+`ReadValue`/`WriteValue` accept the 11 scalar Go types (bool, int/uint 8–64,
+float32/64) plus `string` (mapped to NUL-terminated STRING/WSTRING buffers);
+the symbol's ADS type and wire size are verified to match `T` before any
+traffic. Structs are not supported there — use `ReadStruct`/`WriteStruct`.
+
+## Raw and handle-based I/O
+
+| Method | Description |
+|---|---|
+| `ReadRaw(indexGroup, indexOffset, size uint32) ([]byte, error)` | Raw read from any index group/offset. |
+| `WriteRaw(indexGroup, indexOffset uint32, data []byte) error` | Raw write. |
+| `ReadByHandle(handle uint32, size uint32) ([]byte, error)` | Read via symbol handle (`IGrpSymValByHnd`). |
+| `WriteByHandle(handle uint32, data []byte) error` | Write via symbol handle. |
+| `ReadByName(name string, size uint32) ([]byte, error)` | Read by name (`IGrpSymValByName`). |
+| `WriteByName(name string, data []byte) error` | Write by name; resolves the handle first. |
+| `ReadWrite(group, offset, readSize uint32, writeData []byte) ([]byte, error)` | Atomic read+write in one round trip (CmdReadWrite 0x09); returns the read data. |
+| `ReadWriteByHandle(handle, readSize uint32, writeData []byte) ([]byte, error)` | Atomic read+write via symbol handle. |
+
+## Symbol table access
+
+| Method | Description |
+|---|---|
+| `CreateVariableHandle(name string) (uint32, error)` | Resolve a symbol name to a handle. |
+| `DeleteVariableHandle(handle uint32) error` | Release a handle. |
+| `ListSymbols() ([]ads.SymbolEntry, error)` | Upload the server's full symbol table. |
+| `SymbolInfo(name string) (ads.SymbolEntry, error)` | One symbol's type/size/flags. |
+| `SymbolInfoRaw(name string) ([]byte, error)` | One symbol's raw declaration blob. |
+| `DownloadSymbols(entries []ads.SymbolEntry) error` | Client-side symbol download (0xF00A); clears the caches on success. |
+| `DataTypes() ([]uint32, error)` | Data types the server supports. |
+
+Handles are cached per connection (mirroring `AdsVariable<T>`) and dropped on
+`Connect`, `DownloadSymbols`, and `Close`.
+
+## State, device info, notifications
+
+| Method | Description |
+|---|---|
+| `ReadState() (State, error)` | `{AdsState, DevState uint16}` via CmdReadState. |
+| `ReadDeviceInfo() (DeviceInfo, error)` | `{Name string; Version, Revision uint8; Build uint16}`. |
+| `Notifications(name string, transMode uint32, cycleTime time.Duration) (uint32, <-chan ads.Sample, error)` | Register a device notification; returns the handle and a sample channel. |
+| `DelNotification(handle uint32) error` | Cancel a notification. |
+
+Transmission modes: `ads.TransServerCycle` (3, periodic) and
+`ads.TransServerOnCha` (4, on change) are the server-driven modes; see
+`ads/cmd.go` for the full list. Samples carry `{Timestamp, Handle, Value}`;
+a slow consumer never blocks the reader — overflow drops the oldest
+undelivered sample. `Close` closes every live channel; cancelling
+server-side requires `DelNotification` before closing.
+
+## RPC methods
+
+```go
+ret, out, err := c.InvokeRpcMethod("MAIN.plcInstance", "methodName", in...)
+```
+
+`InvokeRpcMethod(symbolPath, methodName string, in ...any) (any, []any,
+error)` invokes a method on the RPC object at `symbolPath`; declarations are
+learned via 0xF00E and cached, the call rides 0xF00D. Server side pairs with
+`server.RegisterRpc2`.
+
+## File service
+
+| Method | Description |
+|---|---|
+| `OpenFile(path string, flags ads.FOpenFlags) (*File, error)` | Open a file on the server's file service (jailed to the server's root). |
+| `DeleteFile(path string, flags ads.FOpenFlags) error` | Delete a file. |
+| `RenameFile(source, destination string, flags ads.FOpenFlags) error` | Rename/move. |
+| `FindFirst(path string) (ads.FileFindData, error)` | First directory entry. |
+| `FindNext(cursor uint32) (ads.FileFindData, error)` | Next entry by cursor. |
+| `Find(basePath string, maxdepth uint, fn func(FindEntry) error) error` | Breadth-first tree walk. |
+
+`*File` offers `Read(size uint32) ([]byte, error)`,
+`Write(data []byte) error` and `Close() error`.
+
+## Process control (server-side opt-in)
+
+| Method | Description |
+|---|---|
+| `StartProcess(application, directory, commandline string, hidden bool) error` | Spawn a process (index group 500); the server must enable process spawning. |
+| `SetNumProc(sharedCores uint32) error` | Set the number of PLC runtime processes (group 1200). |
+
+## Errors and concurrency
+
+- Device and router errors arrive as `*ads.Error` (header ErrorCode first,
+  then payload Result); wire errors carry Beckhoff error codes.
+- Sentinels: `ads.ErrNotConnected` (before `Connect`), `ads.ErrClosed`
+  (after `Close`), `ads.ErrSyncTimeout` (per-request deadline exceeded).
+- All public methods are safe for concurrent use but serialize: one
+  outstanding request per client, like the C++ `AdsSyncApi`. For parallel
+  throughput use one client per target/connection.
+- Stale responses (late answers of timed-out requests) are discarded, never
+  fatal — the waiter keeps waiting until its deadline.
