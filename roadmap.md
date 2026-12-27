@@ -619,8 +619,9 @@ Everything needed before tagging a first (1.0.0) release:
 
 - [x] **LICENSE file (GPL-3.0)** at repo root (added 2026-12-27) + README
       license section; vendored `third_party/ADS/LICENSE` (MIT) stays as-is.
-- [ ] **Version bump:** `VERSION` from `0.5.0-pre-20261223` → `1.0.0`;
-      CHANGELOG `[Unreleased]` → `[1.0.0]` with date.
+- [x] **Version bump:** `VERSION` from `0.5.0-pre-20261223` → `1.0.0`;
+      CHANGELOG `[Unreleased]` → `[1.0.0]` with date (both unreleased
+      sections merged into the 1.0.0 entry).
 - [x] **Client API cleanup** (decided 2026-12-27, done 2026-12-27):
       `LocalAddr` → `localAddr` private, `Dial`/`DialTimeout` share
       `dialGateway`+`attachConn`, lifecycle extracted to `connection.go`.
@@ -634,10 +635,12 @@ Everything needed before tagging a first (1.0.0) release:
       in-package; see Client roadmap usability section).
 - [x] **macOS support items** (see macOS section): nproc fallback,
       `macos-latest` CI matrix, darwin release targets.
-- [ ] **README parity:** decide on `server/README.md` / `router/README.md`
-      (client has one; server/router currently roadmap-only).
-- [ ] **Full validation gate:** gofmt, vet, `go test -race ./...`,
-      C++ harness (`-tags cxx`), golangci-lint, staticcheck — all green.
+- [x] **README parity:** `server/README.md` and `router/README.md`
+      written (public API + config format, matching `client/README.md`);
+      root README links updated.
+- [x] **Full validation gate:** gofmt, vet, `go test -race ./...`,
+      C++ harness (`-tags cxx`), golangci-lint, staticcheck — all green
+      (2026-12-27: harness 55 PASS / 0 SKIP / 0 FAIL).
 - [ ] **Git tag** `v1.0.0` + release workflow run (linux/amd64, linux/arm64,
       windows/amd64, darwin targets once added).
 - [ ] Final real-TwinCAT re-verify by user (`-tags realtc`).

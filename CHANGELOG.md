@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased — 2026-12-27]
+## [1.0.0] — 2026-12-27
 
 ### Changed
 - **Struct-based RPC API replaces `InvokeRpcMethod`**: the client exposes
@@ -48,6 +48,20 @@
   by design (reasons in the config header); test files and `benchmark/` carry
   exclusion rules. CI runs it on Linux. ~65 files fixed (errcheck, unconvert,
   forcetypeassert, prealloc, nestif, lll, …); no wire/behavior change.
+- **RPC registration**: the manual `RpcMethod`/`RpcParam`/`RegisterRpcMethod` are now
+  unexported implementation details; `RegisterRpc2` is the only public registration
+  API. The examples (`cmd/adsserver`) and tests were migrated to it. The wire format
+  and the client's `InvokeRpcMethod` are unchanged.
+- **README.md reworked for humans**: plain-prose overview, working quick start,
+  feature list, verification/performance summaries, and a documentation map linking
+  the per-package roadmaps (including [router/roadmap.md](router/roadmap.md));
+  status corrected — Secure ADS S1–S4 plus the e2e tests are done (no longer
+  "HELD").
+- **Code comments clarified** across `ads/` (error catalog), `server/` (handler,
+  lifecycle, startprocess, struct), and `cmd/` (the three mains).
+- **Client unit tests split**: black-box tests moved to `client/test/`
+  (`package client_test`, TCP fake-router scaffolding in `helpers_test.go`);
+  white-box tests stay in-package. No API/wire change.
 
 ### Added
 - **Typed generics `client.ReadValue[T]` / `client.WriteValue[T]`**:
@@ -68,10 +82,6 @@
 - **LICENSE (GPL-3.0)** at repo root + README license section. The vendored
   `third_party/ADS/` C++ reference stays under its own MIT license (Beckhoff);
   MIT→GPL-3.0 inclusion is one-way compatible and the tree keeps its notice.
-
-## [Unreleased — 2026-12-24]
-
-### Added
 - **Generic RPC registration `server.RegisterRpc2`**: the public, type-safe way to
   host an RPC method — `RegisterRpc2(s, "MAIN.calc", "Sum", func(a, b int32) int32 {…})`.
   It reflects over the handler's signature: any number of inputs, automatic Go→ADS type
@@ -96,19 +106,12 @@
 - **Handler benchmarks** (`server/benchmark_test.go`, `client/benchmark_test.go`):
   allocation rates for the Read/Write/ReadWrite/ReadDeviceInfo/ReadState handler
   paths and the client `DeleteVariableHandle` path.
-
-### Changed
-- **RPC registration**: the manual `RpcMethod`/`RpcParam`/`RegisterRpcMethod` are now
-  unexported implementation details; `RegisterRpc2` is the only public registration
-  API. The examples (`cmd/adsserver`) and tests were migrated to it. The wire format
-  and the client's `InvokeRpcMethod` are unchanged.
-- **README.md reworked for humans**: plain-prose overview, working quick start,
-  feature list, verification/performance summaries, and a documentation map linking
-  the per-package roadmaps (including [router/roadmap.md](router/roadmap.md));
-  status corrected — Secure ADS S1–S4 plus the e2e tests are done (no longer
-  "HELD").
-- **Code comments clarified** across `ads/` (error catalog), `server/` (handler,
-  lifecycle, startprocess, struct), and `cmd/` (the three mains).
+- **macOS support**: `nproc` fallback in the C++ harness build scripts,
+  `macos-latest` in the CI Go-test matrix, darwin (amd64/arm64) targets in
+  the release build/package loops.
+- **`server/README.md` and `router/README.md`**: public API references
+  matching `client/README.md`; root README links and documentation map
+  updated.
 
 ### Fixed
 - **Data race in the server arena allocator** (found by `go test -race`): the
