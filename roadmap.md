@@ -668,6 +668,43 @@ production changes; total statement coverage 79.7% → 81.3%.
 - Gates green: gofmt, vet, `go test -race ./...`, staticcheck, C++ harness
   (`-tags cxx`, 0 SKIP / 0 FAIL).
 
+## Benchmark analysis — full run 2026-12-27 (evening)
+
+Full Go-vs-AdsLib sweep (`./benchmark/run.sh`, 276 rows, zero errors),
+snapshot `results/2026-12-27b.csv`; development graph in
+`results/development.svg` (ops/sec per run, log scale + parity geomean).
+
+- **Parity trend:** geomean go/cxx ops ratio 0.893 (12-23) → 0.921
+  (12-24) → 0.881 (12-27a) → 0.879 (12-27b). No sustained improvement;
+  small cells swing ±20% run-to-run (1 s windows are noisy).
+- **Worst cells — small-payload latency at conc=1:** go runs 0.68–0.73×
+  of C++ (rw_hnd@1B 0.68, syminfo 0.70, dtypes 0.71, read/write_name
+  ≤1KiB ~0.72–0.73). Both clients share the same router+server fixture,
+  so the gap is purely client-side per-request overhead: two
+  `SetWriteDeadline` calls + one `time.NewTimer` per request, ~2.3 KiB
+  of frame allocation per round trip (micro: encode 1152 B/1 alloc,
+  decode 1112 B/4 allocs), plus reader-goroutine wakeup for responses.
+- **Go wins — bulk payload:** read_name@1MiB@1 1.12×, rw_hnd@64KiB@1
+  1.12×, write_hnd@64KiB@1 1.06×, read_name@64B@64 1.04× (the fused
+  write path + read pipeline pay off once the payload dominates).
+- **Worst tails — 1MiB at conc 16/64:** go p99 14.7–97.5 ms vs C++
+  13.2–53.9 ms; at 1MiB@64 go also loses throughput (write_name 1741
+  vs 2260 ops/s). 64 workers × 1 MiB = 64 MiB in flight: socket-buffer
+  and GC pressure show up as tail variance, not steady-state cost.
+- **Micro hotspots:** `BenchmarkSymbolUploadBlob` 66 µs/op with 1014
+  allocs/op (253 KiB/op) — per-entry allocation in the upload blob;
+  `BenchmarkRouterDispatchRead` 51 µs/op matches the sweep's
+  small-read latency, consistent with the parity gap above.
+- **Harness finding — `control` command drift:** the Go sweep dropped
+  `control` in `ecae0ae` (with `client.SetState`), but the C++ harness
+  still measures it and the driver merges C++ rows unfiltered — tonight's
+  CSV carries 4 orphan `cxx,control` rows. Fix options: filter C++ rows
+  to the Go command set, or re-add `control` to the Go sweep via
+  `ReadState`+`WriteControl`.
+- Candidate follow-ups (not scheduled): trim the small-request path
+  (deadline/timer/allocation budget), profile `SymbolUploadBlob`,
+  resolve the `control` drift, longer windows for regression detection.
+
 ## First release checklist
 
 Everything needed before tagging a first (1.0.0) release:
@@ -688,6 +725,13 @@ Everything needed before tagging a first (1.0.0) release:
       tests updated.
 - [x] **client/test/ folder** for unit tests (white-box files stay
       in-package; see Client roadmap usability section).
+- [ ] **Handle API rename** (decided 2026-12-27):
+      `client.CreateVariableHandle` → `client.CreateHandle`,
+      `client.DeleteVariableHandle` → `client.DeleteHandle`. Touches
+      `client/symbol.go` + internal callers (`SymbolInfo`, `symInfoFor`,
+      `write.go`), the test suites, `client/README.md` and
+      `client/roadmap.md`; the C++ harness keeps the AdsLib names.
+      Breaking rename — do it before the v1.0.0 tag.
 - [x] **macOS support items** (see macOS section): nproc fallback,
       `macos-latest` CI matrix, darwin release targets.
 - [x] **README parity:** `server/README.md` and `router/README.md`
