@@ -130,3 +130,12 @@ func TestNormalizeGateway(t *testing.T) {
 		}
 	}
 }
+
+// TestTlsListenAddr formats the TLS listen address.
+func TestTlsListenAddr(t *testing.T) {
+	cfg := &RouterConfig{}
+	cfg.AmsRouter.TlsPort = 8016
+	if got := cfg.TlsListenAddr(); got != ":8016" {
+		t.Fatalf("TlsListenAddr = %q, want :8016", got)
+	}
+}

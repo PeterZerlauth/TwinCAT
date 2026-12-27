@@ -643,6 +643,31 @@ white-box). Scope approved by user 2026-12-27.
   `go test -race ./...`, staticcheck, C++ harness
   (`-tags cxx -race`, 55 PASS / 0 SKIP / 0 FAIL).
 
+## Coverage-gap tests — zero-cov functions (2026-12-27)
+
+After the reorg, a merged `-coverpkg` analysis (deduped by block key,
+max count) found 14 library functions with zero coverage (`cmd/` and
+`benchmark/` glue excluded by design). All are now covered with no
+production changes; total statement coverage 79.7% → 81.3%.
+
+- **router:** `Name`/`ListenAddr`/`TlsListenAddr` getters, `netIdFromIPv4`
+  (pure), `deriveNetId` (host interface; skips without non-loopback IPv4),
+  `dropPendingKey`, `Run` (bind+stop and the already-serving→`Wait` path),
+  `Wait` (before Start / after Stop), `LoadCACert`/`LoadKeyPair` (in-test
+  generated certs; success + all error paths). New files
+  `lifecycle_test.go`, `netid_test.go`, `dispatch_pending_test.go`,
+  `tls_load_test.go`; `TestTlsListenAddr` appended to `config_test.go`.
+- **server:** `defaultRouterAddr` (internal test, `defaultaddr_test.go`),
+  `AddSymbolWithTypeName` (Server wrapper; `server/test/symboltable_test.go`),
+  `Start` (default port 48898 with an in-process router, skip-guarded when
+  the port is occupied; `server/test/lifecycle_test.go`).
+- **client:** `rpcDecodeBytesField` via BIGTYPE IN/OUT (`[]byte` and
+  `[N]byte` forms), plus the short/truncated OUT-segment and OUT-count
+  mismatch branches of `parseRpcSegments`
+  (`client/test/rpc_test.go`).
+- Gates green: gofmt, vet, `go test -race ./...`, staticcheck, C++ harness
+  (`-tags cxx`, 0 SKIP / 0 FAIL).
+
 ## First release checklist
 
 Everything needed before tagging a first (1.0.0) release:

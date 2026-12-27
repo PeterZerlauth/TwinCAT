@@ -103,3 +103,42 @@ func TestStartRouterDown(t *testing.T) {
 		t.Errorf("StartWithRouter took %v to fail against a dead router (want fast)", elapsed)
 	}
 }
+
+// TestStartOnDefaultRouterPort exercises Start's
+// hardcoded default router address. It skips when
+// port 48898 is already taken.
+func TestStartOnDefaultRouterPort(t *testing.T) {
+	probe, err := net.Listen("tcp", "127.0.0.1:48898")
+	if err != nil {
+		t.Skipf("port 48898 occupied: %v", err)
+	}
+	_ = probe.Close()
+
+	r := router.NewRouterWithNetId(ads.NetId{0x0A, 0x0B, 0x0C, 0x0E}, "127.0.0.1:48898")
+	if err := r.Start(); err != nil {
+		t.Skipf("router bind on 48898: %v", err)
+	}
+	t.Cleanup(func() { r.Stop() })
+
+	s := testServer(t)
+	done := make(chan error, 1)
+	go func() { done <- s.Start() }()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for s.State().AdsState != ads.StateRun {
+		if time.Now().After(deadline) {
+			t.Fatal("server never registered on the default port")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	s.Stop()
+	select {
+	case err := <-done:
+		if !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("Start after Stop = %v, want an error wrapping net.ErrClosed", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Start did not return after Stop")
+	}
+}

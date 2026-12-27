@@ -3,6 +3,7 @@ package client_test
 import (
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -505,4 +506,158 @@ func u32Bytes(v uint32) []byte {
 	b := make([]byte, 4)
 	binary.LittleEndian.PutUint32(b, v)
 	return b
+}
+
+// blobIn carries one BIGTYPE argument.
+type blobIn struct {
+	Data []byte
+}
+
+// blobOut carries one BIGTYPE output.
+type blobOut struct {
+	Data []byte
+}
+
+// TestInvokeRpcBigTypeInOut covers BIGTYPE fields on
+// both the IN and OUT sides (slice form).
+func TestInvokeRpcBigTypeInOut(t *testing.T) {
+	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			return &fakeResp{payload: readDataPayload(rpcInfoData(
+				ads.DTVoid, 0,
+				[]testParamInfo{{ads.DTBigType, 4}},
+				[]testParamInfo{{ads.DTBigType, 4}}))}
+		case ads.CmdReadWrite:
+			_, _, _, _, writeData := parseReadWriteReq(t, payload)
+			want := "MAIN.blob\x00Echo\x00"
+			want += string([]byte{1, 0, 0, 0})             // one argument
+			want += string([]byte{4, 0, 0, 0, 1, 2, 3, 4}) // len + raw
+			if string(writeData) != want {
+				t.Errorf("call writeData = %x, want %x", writeData, []byte(want))
+			}
+			// {retLen=0, outCount=1, len=4, 09 08 07 06}
+			return &fakeResp{payload: readDataPayload([]byte{
+				0, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 9, 8, 7, 6})}
+		}
+		return nil
+	})
+
+	in := blobIn{Data: []byte{1, 2, 3, 4}}
+	var out blobOut
+	if err := c.InvokeRpc("MAIN.blob", "Echo", &in, &out); err != nil {
+		t.Fatalf("InvokeRpc: %v", err)
+	}
+	if string(out.Data) != string([]byte{9, 8, 7, 6}) {
+		t.Errorf("Data = %x, want 09080706", out.Data)
+	}
+}
+
+// TestInvokeRpcBigTypeArray covers the [N]byte OUT
+// form of a BIGTYPE field.
+func TestInvokeRpcBigTypeArray(t *testing.T) {
+	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			return &fakeResp{payload: readDataPayload(rpcInfoData(
+				ads.DTVoid, 0, nil,
+				[]testParamInfo{{ads.DTBigType, 4}}))}
+		case ads.CmdReadWrite:
+			return &fakeResp{payload: readDataPayload([]byte{
+				0, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 5, 6, 7, 8})}
+		}
+		return nil
+	})
+	type arrOut struct {
+		Data [4]byte
+	}
+	var out arrOut
+	if err := c.InvokeRpc("MAIN.blob", "Echo", nil, &out); err != nil {
+		t.Fatalf("InvokeRpc: %v", err)
+	}
+	if out.Data != [4]byte{5, 6, 7, 8} {
+		t.Errorf("Data = %v, want [5 6 7 8]", out.Data)
+	}
+}
+
+// TestInvokeRpcBigTypeSegmentErrors covers short and
+// truncated BIGTYPE OUT segments.
+func TestInvokeRpcBigTypeSegmentErrors(t *testing.T) {
+	// The segment carries 2 of the declared 4 bytes:
+	// the [4]byte field rejects the short value.
+	short := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			return &fakeResp{payload: readDataPayload(rpcInfoData(
+				ads.DTVoid, 0, nil,
+				[]testParamInfo{{ads.DTBigType, 4}}))}
+		case ads.CmdReadWrite:
+			return &fakeResp{payload: readDataPayload([]byte{
+				0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 5, 6})}
+		}
+		return nil
+	})
+	type arrOut struct {
+		Data [4]byte
+	}
+	var out arrOut
+	err := short.InvokeRpc("MAIN.blob", "Echo", nil, &out)
+	if err == nil {
+		t.Fatal("short BIGTYPE segment: want error")
+	}
+	if !strings.Contains(err.Error(), "output 0") {
+		t.Errorf("err = %v, want output 0 context", err)
+	}
+
+	// The segment header claims 4 bytes but the
+	// response ends after 2: the take fails.
+	trunc := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			return &fakeResp{payload: readDataPayload(rpcInfoData(
+				ads.DTVoid, 0, nil,
+				[]testParamInfo{{ads.DTBigType, 4}}))}
+		case ads.CmdReadWrite:
+			return &fakeResp{payload: readDataPayload([]byte{
+				0, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 5, 6})}
+		}
+		return nil
+	})
+	var out2 arrOut
+	err = trunc.InvokeRpc("MAIN.blob", "Echo", nil, &out2)
+	if err == nil {
+		t.Fatal("truncated BIGTYPE segment: want error")
+	}
+	if !strings.Contains(err.Error(), "output 0") {
+		t.Errorf("err = %v, want output 0 context", err)
+	}
+}
+
+// TestInvokeRpcOutCountMismatch covers a response
+// whose OUT count disagrees with the declaration.
+func TestInvokeRpcOutCountMismatch(t *testing.T) {
+	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			return &fakeResp{payload: readDataPayload(rpcInfoData(
+				ads.DTVoid, 0, nil,
+				[]testParamInfo{{ads.DTWord, 2}}))}
+		case ads.CmdReadWrite:
+			// outCount=0 but one OUT is declared.
+			return &fakeResp{payload: readDataPayload([]byte{
+				0, 0, 0, 0, 0, 0, 0, 0})}
+		}
+		return nil
+	})
+	type wordOut struct {
+		Ret uint16
+	}
+	var out wordOut
+	err := c.InvokeRpc("MAIN.calc", "GetWord", nil, &out)
+	if err == nil {
+		t.Fatal("OUT count mismatch: want error")
+	}
+	if !strings.Contains(err.Error(), "server sent 0") {
+		t.Errorf("err = %v, want the count mismatch", err)
+	}
 }

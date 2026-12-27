@@ -519,3 +519,25 @@ func TestSymbolTableDownloadTypeName(t *testing.T) {
 		t.Errorf("downloaded entries = %+v, want type E_Gear", entries)
 	}
 }
+
+// TestServerAddSymbolWithTypeName covers the
+// Server-level wrapper with an explicit PLC type name.
+func TestServerAddSymbolWithTypeName(t *testing.T) {
+	s := server.NewServer("TESTSERVER", 853)
+	if err := s.AddSymbolWithTypeName("MAIN.eState", ads.DTInt, "E_State", []byte{2, 0}); err != nil {
+		t.Fatalf("AddSymbolWithTypeName: %v", err)
+	}
+	got, err := s.Table().Get("MAIN.eState")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.TypeName != "E_State" {
+		t.Errorf("TypeName = %q, want E_State", got.TypeName)
+	}
+	if !got.Writable {
+		t.Error("symbol should be writable")
+	}
+	if err := s.AddSymbolWithTypeName("MAIN.eState", ads.DTInt, "E_State", []byte{1, 0}); err == nil {
+		t.Error("duplicate symbol: want error")
+	}
+}
