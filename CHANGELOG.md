@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.0.0] — 2026-12-27
+## [Unreleased — 2026-12-27]
 
 ### Changed
 - **Struct-based RPC API replaces `InvokeRpcMethod`**: the client exposes

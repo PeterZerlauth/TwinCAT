@@ -619,9 +619,9 @@ Everything needed before tagging a first (1.0.0) release:
 
 - [x] **LICENSE file (GPL-3.0)** at repo root (added 2026-12-27) + README
       license section; vendored `third_party/ADS/LICENSE` (MIT) stays as-is.
-- [x] **Version bump:** `VERSION` from `0.5.0-pre-20261223` → `1.0.0`;
-      CHANGELOG `[Unreleased]` → `[1.0.0]` with date (both unreleased
-      sections merged into the 1.0.0 entry).
+- [ ] **Version bump:** deferred — the first release was reverted on
+      2026-12-27 (staying in pre-release): `VERSION` stays
+      `0.5.0-pre-20261223`, the CHANGELOG section stays `[Unreleased]`.
 - [x] **Client API cleanup** (decided 2026-12-27, done 2026-12-27):
       `LocalAddr` → `localAddr` private, `Dial`/`DialTimeout` share
       `dialGateway`+`attachConn`, lifecycle extracted to `connection.go`.
@@ -641,16 +641,14 @@ Everything needed before tagging a first (1.0.0) release:
 - [x] **Full validation gate:** gofmt, vet, `go test -race ./...`,
       C++ harness (`-tags cxx`), golangci-lint, staticcheck — all green
       (2026-12-27: harness 55 PASS / 0 SKIP / 0 FAIL).
-- [ ] **Git tag** `v1.0.0` + release workflow run (linux/amd64, linux/arm64,
-      windows/amd64, darwin targets). Tag `v1.0.0` pushed 2026-12-27, but the
-      tag-triggered Release run died with `startup_failure` (0 jobs, ~1s) —
-      same signature as the v0.5.0-pre tag attempt on 2026-12-23. The failed
-      runs were later purged from the API (404), so their annotations are
-      gone. Meanwhile: the direct-trigger CI run on the same push completed
-      success (ci.yml loads fine), and the Release workflow was converted to
-      manual `workflow_dispatch` with a tag input (commit `eacc4ea`) — tag
-      pushes no longer trigger it. Next step: run the Release workflow
-      manually with input `v1.0.0`; if it fails again with startup_failure,
-      check Settings → Billing → Actions for exhausted minutes (a 0s/zero-job
-      startup_failure on a valid file is the classic billing fingerprint).
+- [ ] **Git tag** `v1.0.0` + release workflow run — deferred: the first
+      release was reverted on 2026-12-27 (GitHub release and remote tag
+      deleted, local tag removed; staying in pre-release). Both workflows
+      are manual-dispatch only (commit `eacc4ea`): CI on workflow_dispatch
+      plus workflow_call, Release with a required tag input. The earlier
+      tag-triggered runs died with `startup_failure` (0 jobs, ~1s — same
+      signature as the v0.5.0-pre attempt); if a future manual run fails
+      the same way, check Settings → Billing → Actions for exhausted
+      minutes (a 0s/zero-job startup_failure on a valid file is the classic
+      billing fingerprint).
 - [ ] Final real-TwinCAT re-verify by user (`-tags realtc`).
