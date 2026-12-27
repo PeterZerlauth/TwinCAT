@@ -118,6 +118,7 @@ full results: [benchmark/README.md](benchmark/README.md) and
 go test -race -count=1 ./...           # full Go suite (the correctness gate)
 go test -tags cxx ./integration/...    # C++ AdsLib + AdsTool harnesses
 go test -tags benchmark ./benchmark/   # opt-in in-process microbenchmarks
+golangci-lint run                      # lint gate (CI runs it on Linux)
 ```
 
 ## Documentation map

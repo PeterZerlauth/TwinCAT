@@ -24,6 +24,15 @@
   `WriteRequest.EncodeHeader` let `WriteRaw` build the request frame in one
   allocation, copying the payload once instead of twice. Wire-identical (golden
   tests + C++ AdsLib integration). A/B run: large writes (>=64 KiB) ~13% faster.
+- **Client API cleanup**: `GetState` renamed to `ReadState`; the client
+  `SetState` is removed (the write-control counterpart stays unexposed by
+  design); the redundant `closed` field is gone — closure is signalled via
+  `closedCh` alone. No wire change.
+- **Repo adopts golangci-lint** (v2.16.0): `.golangci.yml` enables 48
+  linters on top of the standard five; gosec/err113/noctx/wrapcheck stay off
+  by design (reasons in the config header); test files and `benchmark/` carry
+  exclusion rules. CI runs it on Linux. ~65 files fixed (errcheck, unconvert,
+  forcetypeassert, prealloc, nestif, lll, …); no wire/behavior change.
 
 ### Added
 - **Typed generics `client.ReadValue[T]` / `client.WriteValue[T]`**:

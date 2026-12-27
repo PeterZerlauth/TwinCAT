@@ -258,7 +258,7 @@ surrounding bugs:
     `go test` jobs — both cause spurious hangs.
 
 17. **[ci] Full verification gate:** `gofmt -l .` · `go vet ./...` ·
-    `go test -race -count=1 ./...` · C++ harness — all cxx harnesses remain (item 14):
+    `golangci-lint run` · `go test -race -count=1 ./...` · C++ harness — all cxx harnesses remain (item 14):
     `./integration/{router,server,client}/cxx/build.sh` then
     `go test -tags cxx -race -count=1 ./integration/...`.
 
@@ -284,8 +284,8 @@ Added `.github/workflows/ci.yml` and `.github/workflows/release.yml`:
 
 - **ci.yml** runs on pushes to `main`, on pull requests, and as a reusable
   workflow (`workflow_call`). Job `test` runs the full gate on a
-  `ubuntu-latest` + `windows-latest` matrix: gofmt and staticcheck (Linux
-  only), `go vet`, `go build`, and the test run
+  `ubuntu-latest` + `windows-latest` matrix: gofmt, staticcheck and
+  golangci-lint (Linux only), `go vet`, `go build`, and the test run
   (`go test -json -race -count=1 ./...`, published as a test-report check
   run). Job `cxx` (Linux) checks out the ADS
   submodule (`third_party/ADS/`), builds the vendored AdsLib via cmake plus
