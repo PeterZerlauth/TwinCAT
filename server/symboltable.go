@@ -288,19 +288,24 @@ func (t *SymbolTable) Download(blob []byte) error {
 	return nil
 }
 
-// blobLocked builds the upload blob; hold t.mu.
+// blobLocked builds the upload blob; hold t.mu. The
+// blob is sized exactly up front: no append growth.
 func (t *SymbolTable) blobLocked() []byte {
-	blob := make([]byte, 0, len(t.order))
+	total := 0
 	for _, s := range t.order {
-		blob = append(blob, encodeSymbolEntry(s)...)
+		total += ads.SymbolEntrySize(s.entry())
+	}
+	blob := make([]byte, 0, total)
+	for _, s := range t.order {
+		blob = ads.AppendSymbolEntry(blob, s.entry())
 	}
 	return blob
 }
 
-// encodeSymbolEntry builds one blob symbol entry.
-// The value path is IGrpSymValByHnd + handle.
-func encodeSymbolEntry(s *Symbol) []byte {
-	return ads.EncodeSymbolEntry(ads.SymbolEntry{
+// entry returns the wire SymbolEntry for s. The value
+// path is IGrpSymValByHnd + handle.
+func (s *Symbol) entry() ads.SymbolEntry {
+	return ads.SymbolEntry{
 		IGroup:   ads.IGrpSymValByHnd,
 		IOffset:  s.Handle,
 		Size:     uint32(len(s.Value)),
@@ -308,7 +313,12 @@ func encodeSymbolEntry(s *Symbol) []byte {
 		Flags:    s.Flags,
 		Name:     s.Name,
 		Type:     s.typeName(),
-	})
+	}
+}
+
+// encodeSymbolEntry builds one blob symbol entry.
+func encodeSymbolEntry(s *Symbol) []byte {
+	return ads.EncodeSymbolEntry(s.entry())
 }
 
 // typeName returns the wire type name.

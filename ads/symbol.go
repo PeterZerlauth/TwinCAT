@@ -134,36 +134,61 @@ func parseSymbolEntry(b []byte) (SymbolEntry, int, error) {
 	return e, int(e.EntryLength), nil
 }
 
-// EncodeSymbolEntry serializes one symbol entry.
-// Inverse of parseSymbolEntry.
-func EncodeSymbolEntry(e SymbolEntry) []byte {
-	name, typ, comment := []byte(e.Name), []byte(e.Type), []byte(e.Comment)
-	body := len(name) + 1 + len(typ) + 1 + len(comment) + 1
-	b := make([]byte, symHeaderSize+body)
-	binary.LittleEndian.PutUint32(b[0:4], uint32(symHeaderSize+body)) // EntryLength
+// SymbolEntrySize returns the encoded length of e: the
+// 30-byte header plus three NUL-terminated strings.
+func SymbolEntrySize(e SymbolEntry) int {
+	return symHeaderSize + len(e.Name) + 1 + len(e.Type) + 1 + len(e.Comment) + 1
+}
+
+// AppendSymbolEntry appends e's encoded form to dst,
+// writing strings in place without scratch allocation.
+func AppendSymbolEntry(dst []byte, e SymbolEntry) []byte {
+	n := SymbolEntrySize(e)
+	start := len(dst)
+	if start+n > cap(dst) {
+		grown := make([]byte, start, start+n*2)
+		copy(grown, dst)
+		dst = grown
+	}
+	dst = dst[:start+n]
+	b := dst[start:]
+	binary.LittleEndian.PutUint32(b[0:4], uint32(n)) // EntryLength
 	binary.LittleEndian.PutUint32(b[4:8], e.IGroup)
 	binary.LittleEndian.PutUint32(b[8:12], e.IOffset)
 	binary.LittleEndian.PutUint32(b[12:16], e.Size)
 	binary.LittleEndian.PutUint32(b[16:20], e.DataType)
 	binary.LittleEndian.PutUint32(b[20:24], e.Flags)
-	binary.LittleEndian.PutUint16(b[24:26], uint16(len(name)))
-	binary.LittleEndian.PutUint16(b[26:28], uint16(len(typ)))
-	binary.LittleEndian.PutUint16(b[28:30], uint16(len(comment)))
+	binary.LittleEndian.PutUint16(b[24:26], uint16(len(e.Name)))
+	binary.LittleEndian.PutUint16(b[26:28], uint16(len(e.Type)))
+	binary.LittleEndian.PutUint16(b[28:30], uint16(len(e.Comment)))
 	off := symHeaderSize
-	for _, s := range [][]byte{name, typ, comment} {
-		off += copy(b[off:], s)
-		b[off] = 0 // terminating NUL
-		off++
-	}
-	return b
+	off += copy(b[off:], e.Name)
+	b[off] = 0 // terminating NUL
+	off++
+	off += copy(b[off:], e.Type)
+	b[off] = 0
+	off++
+	off += copy(b[off:], e.Comment)
+	b[off] = 0
+	return dst
+}
+
+// EncodeSymbolEntry serializes one symbol entry.
+// Inverse of parseSymbolEntry.
+func EncodeSymbolEntry(e SymbolEntry) []byte {
+	return AppendSymbolEntry(make([]byte, 0, SymbolEntrySize(e)), e)
 }
 
 // EncodeSymbolEntries concatenates encoded entries.
 // This is the symbol upload/download blob format.
 func EncodeSymbolEntries(entries []SymbolEntry) []byte {
-	blob := make([]byte, 0, len(entries))
+	total := 0
 	for _, e := range entries {
-		blob = append(blob, EncodeSymbolEntry(e)...)
+		total += SymbolEntrySize(e)
+	}
+	blob := make([]byte, 0, total)
+	for _, e := range entries {
+		blob = AppendSymbolEntry(blob, e)
 	}
 	return blob
 }
