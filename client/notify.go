@@ -21,10 +21,6 @@ func (c *Client) Notifications(name string, transMode uint32, cycleTime time.Dur
 	if cycleTime < 0 {
 		return 0, nil, fmt.Errorf("client: negative cycle time %s", cycleTime)
 	}
-	dst, err := c.target()
-	if err != nil {
-		return 0, nil, err
-	}
 
 	info, err := c.SymbolInfo(name)
 	if err != nil {
@@ -43,7 +39,7 @@ func (c *Client) Notifications(name string, transMode uint32, cycleTime time.Dur
 
 	// ADD response: {Result, hNotify} on success, the
 	// 4-byte {Result} shape on failure.
-	_, respPayload, err := c.request(dst, ads.CmdAddDevNote, req.Encode())
+	_, respPayload, err := c.request(ads.CmdAddDevNote, req.Encode())
 	if err != nil {
 		return 0, nil, err
 	}
@@ -77,11 +73,7 @@ func (c *Client) Notifications(name string, transMode uint32, cycleTime time.Dur
 // DelNotification cancels the notification with the given
 // handle and closes its channel.
 func (c *Client) DelNotification(handle uint32) error {
-	dst, err := c.target()
-	if err != nil {
-		return err
-	}
-	_, respPayload, err := c.request(dst, ads.CmdDelDevNote, ads.DelDevNoteRequest{Handle: handle}.Encode())
+	_, respPayload, err := c.request(ads.CmdDelDevNote, ads.DelDevNoteRequest{Handle: handle}.Encode())
 	if err != nil {
 		return err
 	}

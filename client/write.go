@@ -52,12 +52,8 @@ func (c *Client) Write(name string, v any) error {
 // WriteRaw writes data to an arbitrary index group
 // (CmdWrite): header {group, offset, len} + data.
 func (c *Client) WriteRaw(indexGroup, indexOffset uint32, data []byte) error {
-	dst, err := c.target()
-	if err != nil {
-		return err
-	}
 	req := ads.WriteRequest{IGroup: indexGroup, IOffset: indexOffset, Size: uint32(len(data))}
-	_, respPayload, err := c.requestSplit(dst, ads.CmdWrite, req.EncodeHeader(), data)
+	_, respPayload, err := c.requestSplit(ads.CmdWrite, req.EncodeHeader(), data)
 	if err != nil {
 		if indexGroup == ads.IGrpSymValByHnd && errors.Is(err, ads.ErrSymbolNotFound) {
 			c.invalidateHandle(indexOffset)

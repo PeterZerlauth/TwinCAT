@@ -24,12 +24,8 @@ func (c *Client) Read(name string) (any, error) {
 // ReadRaw performs one raw read against an arbitrary
 // index group (CmdRead); the data is clamped to size.
 func (c *Client) ReadRaw(indexGroup, indexOffset, size uint32) ([]byte, error) {
-	dst, err := c.target()
-	if err != nil {
-		return nil, err
-	}
 	req := ads.ReadRequest{IGroup: indexGroup, IOffset: indexOffset, Size: size}
-	_, respPayload, err := c.request(dst, ads.CmdRead, req.Encode())
+	_, respPayload, err := c.request(ads.CmdRead, req.Encode())
 	if err != nil {
 		if indexGroup == ads.IGrpSymValByHnd && errors.Is(err, ads.ErrSymbolNotFound) {
 			c.invalidateHandle(indexOffset)
@@ -64,13 +60,9 @@ func (c *Client) ReadByName(name string, size uint32) ([]byte, error) {
 	if name == "" {
 		return nil, fmt.Errorf("client: empty symbol name")
 	}
-	dst, err := c.target()
-	if err != nil {
-		return nil, err
-	}
 	req := ads.ReadRequest{IGroup: ads.IGrpSymValByName, Size: size}
 	payload := append(req.Encode(), []byte(name)...)
-	_, respPayload, err := c.request(dst, ads.CmdRead, payload)
+	_, respPayload, err := c.request(ads.CmdRead, payload)
 	if err != nil {
 		if errors.Is(err, ads.ErrSymbolNotFound) {
 			c.invalidateName(name)

@@ -13,11 +13,7 @@ type State struct {
 // GetState reads the target device's state
 // (CmdReadState).
 func (c *Client) GetState() (State, error) {
-	dst, err := c.target()
-	if err != nil {
-		return State{}, err
-	}
-	_, respPayload, err := c.request(dst, ads.CmdReadState, ads.ReadStateRequest{}.Encode())
+	_, respPayload, err := c.request(ads.CmdReadState, ads.ReadStateRequest{}.Encode())
 	if err != nil {
 		return State{}, err
 	}
@@ -34,12 +30,8 @@ func (c *Client) GetState() (State, error) {
 // SetState requests a new device state
 // (CmdWriteControl), with optional control data.
 func (c *Client) SetState(st State, data ...byte) error {
-	dst, err := c.target()
-	if err != nil {
-		return err
-	}
 	req := ads.WriteControlRequest{AdsState: st.AdsState, DevState: st.DevState, Data: data}
-	_, respPayload, err := c.request(dst, ads.CmdWriteControl, req.Encode())
+	_, respPayload, err := c.request(ads.CmdWriteControl, req.Encode())
 	if err != nil {
 		return err
 	}

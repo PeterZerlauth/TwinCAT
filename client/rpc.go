@@ -42,9 +42,6 @@ type rpcKey struct {
 // InvokeRpcMethod invokes the named method on the RPC
 // object at symbolPath; declarations are cached.
 func (c *Client) InvokeRpcMethod(symbolPath, methodName string, in ...any) (any, []any, error) {
-	if _, err := c.target(); err != nil {
-		return nil, nil, err
-	}
 	if symbolPath == "" {
 		return nil, nil, fmt.Errorf("client: InvokeRpcMethod: empty symbol path")
 	}
@@ -101,16 +98,12 @@ func (c *Client) rpcInfoFor(key rpcKey) (*rpcMethodInfo, error) {
 	if ok {
 		return info, nil
 	}
-	dst, err := c.target()
-	if err != nil {
-		return nil, err
-	}
 	req := ads.ReadRequest{IGroup: ads.IGrpRpcMethodInfo, Size: rpcInfoReadSize}
 	payload := append(req.Encode(), key.path...)
 	payload = append(payload, 0)
 	payload = append(payload, key.method...)
 	payload = append(payload, 0)
-	_, respPayload, err := c.request(dst, ads.CmdRead, payload)
+	_, respPayload, err := c.request(ads.CmdRead, payload)
 	if err != nil {
 		return nil, err
 	}

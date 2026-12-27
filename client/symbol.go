@@ -57,15 +57,11 @@ func (c *Client) CreateVariableHandle(name string) (uint32, error) {
 // DeleteVariableHandle frees a symbol handle on the server
 // (0xF006) and drops its cache entries.
 func (c *Client) DeleteVariableHandle(handle uint32) error {
-	dst, err := c.target()
-	if err != nil {
-		return err
-	}
 	data := make([]byte, 4)
 	binary.LittleEndian.PutUint32(data, handle)
 	req := ads.WriteRequest{IGroup: ads.IGrpSymReleaseHnd, IOffset: 0, Size: 4, Data: data}
 
-	_, respPayload, err := c.request(dst, ads.CmdWrite, req.Encode())
+	_, respPayload, err := c.request(ads.CmdWrite, req.Encode())
 	if err != nil {
 		c.invalidateHandle(handle)
 		return err
@@ -85,13 +81,9 @@ func (c *Client) DeleteVariableHandle(handle uint32) error {
 // ListSymbols returns the whole symbol table
 // (0xF00C then 0xF00B) and caches every entry.
 func (c *Client) ListSymbols() ([]ads.SymbolEntry, error) {
-	dst, err := c.target()
-	if err != nil {
-		return nil, err
-	}
 	// How big is the blob?
 	infoReq := ads.ReadRequest{IGroup: ads.IGrpSymUploadInfo, Size: 8}
-	_, infoPayload, err := c.request(dst, ads.CmdRead, infoReq.Encode())
+	_, infoPayload, err := c.request(ads.CmdRead, infoReq.Encode())
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +104,7 @@ func (c *Client) ListSymbols() ([]ads.SymbolEntry, error) {
 		return nil, nil
 	}
 	blobReq := ads.ReadRequest{IGroup: ads.IGrpSymUpload, Size: blobSize}
-	_, blobPayload, err := c.request(dst, ads.CmdRead, blobReq.Encode())
+	_, blobPayload, err := c.request(ads.CmdRead, blobReq.Encode())
 	if err != nil {
 		return nil, err
 	}
@@ -162,10 +154,6 @@ func (c *Client) DataTypes() ([]uint32, error) {
 // SymbolInfo returns the info entry for one symbol
 // (0xF009) and caches it under the handle.
 func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error) {
-	dst, err := c.target()
-	if err != nil {
-		return ads.SymbolEntry{}, err
-	}
 	handle, err := c.CreateVariableHandle(name)
 	if err != nil {
 		return ads.SymbolEntry{}, err
@@ -173,7 +161,7 @@ func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error) {
 
 	req := ads.ReadRequest{IGroup: ads.IGrpSymInfoByNameEx, Size: symbolInfoReadSize}
 	payload := append(req.Encode(), []byte(name)...)
-	_, respPayload, err := c.request(dst, ads.CmdRead, payload)
+	_, respPayload, err := c.request(ads.CmdRead, payload)
 	if err != nil {
 		c.invalidateName(name)
 		return ads.SymbolEntry{}, err
@@ -208,13 +196,9 @@ func (c *Client) SymbolInfoRaw(name string) ([]byte, error) {
 	if name == "" {
 		return nil, fmt.Errorf("client: empty symbol name")
 	}
-	dst, err := c.target()
-	if err != nil {
-		return nil, err
-	}
 	req := ads.ReadRequest{IGroup: ads.IGrpSymInfoByNameEx, Size: symbolInfoReadSize}
 	payload := append(req.Encode(), []byte(name)...)
-	_, respPayload, err := c.request(dst, ads.CmdRead, payload)
+	_, respPayload, err := c.request(ads.CmdRead, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -231,13 +215,9 @@ func (c *Client) SymbolInfoRaw(name string) ([]byte, error) {
 // DownloadSymbols registers symbol definitions on the
 // target (0xF00A), then clears the symbol caches.
 func (c *Client) DownloadSymbols(entries []ads.SymbolEntry) error {
-	dst, err := c.target()
-	if err != nil {
-		return err
-	}
 	blob := ads.EncodeSymbolEntries(entries)
 	req := ads.WriteRequest{IGroup: ads.IGrpSymDownload, Size: uint32(len(blob)), Data: blob}
-	_, respPayload, err := c.request(dst, ads.CmdWrite, req.Encode())
+	_, respPayload, err := c.request(ads.CmdWrite, req.Encode())
 	if err != nil {
 		return err
 	}

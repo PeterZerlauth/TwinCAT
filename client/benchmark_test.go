@@ -20,7 +20,7 @@ func BenchmarkClientDeleteVariableHandle(b *testing.B) {
 		if err != nil {
 			b.Fatalf("Dial: %v", err)
 		}
-		_, _, err = c.request(ads.Addr{}, ads.CmdWrite, p)
+		_, _, err = c.request(ads.CmdWrite, p)
 		if err != nil {
 			b.Fatalf("request: %v", err)
 		}
@@ -46,7 +46,7 @@ func BenchmarkClientReadByName(b *testing.B) {
 		if err != nil {
 			b.Fatalf("Dial: %v", err)
 		}
-		_, _, err = c.request(ads.Addr{}, ads.CmdRead, payload)
+		_, _, err = c.request(ads.CmdRead, payload)
 		if err != nil {
 			b.Fatalf("request: %v", err)
 		}
@@ -63,7 +63,7 @@ func BenchmarkClientWriteByHandle(b *testing.B) {
 		if err != nil {
 			b.Fatalf("Dial: %v", err)
 		}
-		_, _, err = c.request(ads.Addr{}, ads.CmdWrite, payload)
+		_, _, err = c.request(ads.CmdWrite, payload)
 		if err != nil {
 			b.Fatalf("request: %v", err)
 		}

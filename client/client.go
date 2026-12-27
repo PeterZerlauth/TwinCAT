@@ -236,20 +236,6 @@ func (c *Client) portConnect() error {
 	return nil
 }
 
-// target returns the device bound via Connect, or an
-// error when closed or unbound.
-func (c *Client) target() (ads.Addr, error) {
-	c.stateMu.Lock()
-	defer c.stateMu.Unlock()
-	if c.closed {
-		return ads.Addr{}, ads.ErrClosed
-	}
-	if !c.connected {
-		return ads.Addr{}, ads.ErrNotConnected
-	}
-	return c.targetAddr, nil
-}
-
 // LocalAddr returns the client's AMS address as the
 // router sees it: NetId plus allocated port.
 func (c *Client) LocalAddr() ads.Addr {
@@ -322,17 +308,15 @@ func (c *Client) nextInvokeId() uint32 {
 // request sends one frame and waits for its response;
 // stale frames are discarded, one request at a time.
 func (c *Client) request(
-	dst ads.Addr,
 	cmd uint16,
 	payload []byte,
 ) (ads.Header, []byte, error) {
-	return c.requestSplit(dst, cmd, payload, nil)
+	return c.requestSplit(cmd, payload, nil)
 }
 
 // requestSplit sends a frame whose payload is two
 // parts (pre + data), copied once into the frame.
 func (c *Client) requestSplit(
-	dst ads.Addr,
 	cmd uint16,
 	pre, data []byte,
 ) (ads.Header, []byte, error) {
@@ -344,15 +328,15 @@ func (c *Client) requestSplit(
 	}
 
 	c.stateMu.Lock()
-	conn, netId, port, timeout := c.conn, c.netId, c.port, c.timeout
+	conn, netId, port, timeout, target, connected := c.conn, c.netId, c.port, c.timeout, c.targetAddr, c.connected
 	c.stateMu.Unlock()
-	if conn == nil {
+	if conn == nil || !connected {
 		return ads.Header{}, nil, ads.ErrNotConnected
 	}
 
 	hdr := ads.Header{
-		TargetNetId: dst.NetId,
-		TargetPort:  dst.Port,
+		TargetNetId: target.NetId,
+		TargetPort:  target.Port,
 		SourceNetId: netId,
 		SourcePort:  port,
 		CmdId:       cmd,
