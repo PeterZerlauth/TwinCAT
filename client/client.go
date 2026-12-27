@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"strconv"
 	"sync"
 	"time"
 
@@ -55,12 +54,6 @@ type Client struct {
 	closeOnce sync.Once
 }
 
-// Dial connects to the router at gateway and opens
-// a client AMS port. Call Close when done.
-func Dial(gateway string) (*Client, error) {
-	return DialTimeout(gateway, ads.DefaultTimeout)
-}
-
 // NewClient returns an unconnected client. Connect
 // dials the router lazily; Dial connects up front.
 func NewClient() *Client {
@@ -74,78 +67,6 @@ func NewClient() *Client {
 		rpcInfo:    make(map[rpcKey]*rpcMethodInfo),
 		notifies:   make(map[uint32]chan ads.Sample),
 	}
-}
-
-// DialTimeout is Dial with an explicit per-request
-// timeout; the router dial uses ads.DefaultTimeout.
-func DialTimeout(gateway string, timeout time.Duration) (*Client, error) {
-	if gateway == "" {
-		gateway = "127.0.0.1"
-	}
-	addr := gateway
-	if _, _, err := net.SplitHostPort(gateway); err != nil {
-		addr = net.JoinHostPort(gateway, strconv.Itoa(ads.DefaultRouterPort))
-	}
-
-	conn, err := net.DialTimeout("tcp", addr, ads.DefaultTimeout)
-	if err != nil {
-		return nil, fmt.Errorf("client: dial %s: %w", addr, err)
-	}
-	// Disable Nagle, as the AdsLib reference does.
-	if tcp, ok := conn.(*net.TCPConn); ok {
-		_ = tcp.SetNoDelay(true)
-	}
-
-	c := NewClient()
-	c.stateMu.Lock()
-	c.timeout = timeout
-	c.conn = conn
-	c.stateMu.Unlock()
-
-	if err := c.portConnect(); err != nil {
-		_ = conn.Close()
-		return nil, err
-	}
-	go c.readLoop(conn)
-	return c, nil
-}
-
-// connectRouter dials the local router and opens the
-// port; a no-op once connected.
-func (c *Client) connectRouter() error {
-	if c.isClosed() {
-		return ads.ErrClosed
-	}
-	c.stateMu.Lock()
-	dialed := c.conn != nil
-	c.stateMu.Unlock()
-	if dialed {
-		return nil
-	}
-
-	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(ads.DefaultRouterPort))
-	conn, err := net.DialTimeout("tcp", addr, ads.DefaultTimeout)
-	if err != nil {
-		return fmt.Errorf("client: dial %s: %w", addr, err)
-	}
-	// Disable Nagle, as the AdsLib reference does.
-	if tcp, ok := conn.(*net.TCPConn); ok {
-		_ = tcp.SetNoDelay(true)
-	}
-
-	c.stateMu.Lock()
-	c.conn = conn
-	c.stateMu.Unlock()
-
-	if err := c.portConnect(); err != nil {
-		_ = conn.Close()
-		c.stateMu.Lock()
-		c.conn = nil
-		c.stateMu.Unlock()
-		return err
-	}
-	go c.readLoop(conn)
-	return nil
 }
 
 // Timeout returns the current per-request deadline.
@@ -202,43 +123,9 @@ func (c *Client) Connect(netId string, port uint16) error {
 	return nil
 }
 
-// portConnect learns the assigned port and the
-// router's NetId; call before the readLoop starts.
-func (c *Client) portConnect() error {
-	c.stateMu.Lock()
-	conn, timeout := c.conn, c.timeout
-	c.stateMu.Unlock()
-	if conn == nil {
-		return ads.ErrNotConnected
-	}
-
-	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
-		return fmt.Errorf("client: PortConnect: %w", err)
-	}
-	if _, err := conn.Write(ads.EncodePortConnectRequest()); err != nil {
-		return fmt.Errorf("client: PortConnect: %w", err)
-	}
-	buf := make([]byte, ads.PortConnectResponseSize)
-	if _, err := io.ReadFull(conn, buf); err != nil {
-		return fmt.Errorf("client: PortConnect: %w", err)
-	}
-	_ = conn.SetDeadline(time.Time{})
-
-	netId, port, err := ads.ParsePortConnectResponse(buf)
-	if err != nil {
-		return fmt.Errorf("client: PortConnect: %w", err)
-	}
-
-	c.stateMu.Lock()
-	c.netId = netId
-	c.port = port
-	c.stateMu.Unlock()
-	return nil
-}
-
-// LocalAddr returns the client's AMS address as the
+// localAddr returns the client's AMS address as the
 // router sees it: NetId plus allocated port.
-func (c *Client) LocalAddr() ads.Addr {
+func (c *Client) localAddr() ads.Addr {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
 	return ads.Addr{NetId: c.netId, Port: c.port}
@@ -275,26 +162,6 @@ func (c *Client) isClosed() bool {
 		return true
 	default:
 		return false
-	}
-}
-
-// readLoop decodes frames until the connection dies
-// or Close is called; pushes go to dispatchPush.
-func (c *Client) readLoop(conn net.Conn) {
-	for {
-		hdr, payload, err := ads.DecodeFrame(conn)
-		if err != nil {
-			return
-		}
-		if hdr.CmdId == ads.CmdDevNote {
-			c.dispatchPush(payload)
-			continue
-		}
-		select {
-		case c.resp <- ads.Frame{Header: hdr, Payload: payload}:
-		case <-c.closedCh:
-			return
-		}
 	}
 }
 

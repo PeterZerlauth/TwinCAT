@@ -354,8 +354,8 @@ Added after the original C1–C7 scope, all target-bound (no `ads.Addr`):
 
 ## Usability cleanup — API surface & connection file (2026-12-27)
 
-User review of the public client surface; **approved 2026-12-27
-("cleanup also good") — all three points go.**
+User review of the public client surface; approved 2026-12-27
+("cleanup also good") and **implemented 2026-12-27** — all three points done.
 
 - **`connected` is the only state bool.** The C1 listing showed a leftover
   `closed bool`; removed 2026-12-27. Close state is derived from `closedCh`

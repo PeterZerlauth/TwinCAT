@@ -151,8 +151,8 @@ func TestDialAndDialTimeout(t *testing.T) {
 		t.Fatalf("Dial: %v", err)
 	}
 	defer c.Close()
-	if got := c.LocalAddr(); got.Port != 30001 || got.NetId != routNetId {
-		t.Errorf("LocalAddr = %+v, want port 30001 netId %v", got, routNetId)
+	if got := c.localAddr(); got.Port != 30001 || got.NetId != routNetId {
+		t.Errorf("localAddr = %+v, want port 30001 netId %v", got, routNetId)
 	}
 
 	c2, err := DialTimeout(addr, time.Second)
@@ -160,8 +160,8 @@ func TestDialAndDialTimeout(t *testing.T) {
 		t.Fatalf("DialTimeout: %v", err)
 	}
 	defer c2.Close()
-	if got := c2.LocalAddr(); got.Port != 30001 {
-		t.Errorf("DialTimeout LocalAddr port = %d, want 30001", got.Port)
+	if got := c2.localAddr(); got.Port != 30001 {
+		t.Errorf("DialTimeout localAddr port = %d, want 30001", got.Port)
 	}
 
 	// Connection refused: close the listener.
@@ -187,8 +187,8 @@ func TestDialAndDialTimeout(t *testing.T) {
 func TestNewClient(t *testing.T) {
 	// NewClient returns a struct without dialling.
 	idle := NewClient()
-	if got := idle.LocalAddr(); got.Port != 0 || got.NetId != (ads.NetId{}) {
-		t.Errorf("LocalAddr before Connect = %+v, want the zero value", got)
+	if got := idle.localAddr(); got.Port != 0 || got.NetId != (ads.NetId{}) {
+		t.Errorf("localAddr before Connect = %+v, want the zero value", got)
 	}
 	if err := idle.Close(); err != nil {
 		t.Errorf("Close without dial: %v", err)
@@ -203,8 +203,8 @@ func TestNewClient(t *testing.T) {
 		t.Fatalf("Connect: %v", err)
 	}
 	want := mustTestNetId(t)
-	if got := c.LocalAddr(); got.Port != 30001 || got.NetId != want {
-		t.Errorf("LocalAddr = %+v, want port 30001 netId %v", got, want)
+	if got := c.localAddr(); got.Port != 30001 || got.NetId != want {
+		t.Errorf("localAddr = %+v, want port 30001 netId %v", got, want)
 	}
 }
 
@@ -282,8 +282,8 @@ func TestOperationsRequireConnect(t *testing.T) {
 		t.Errorf("Notifications unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
 	// Router-local operations need no target.
-	if c.LocalAddr().Port != testPort {
-		t.Errorf("LocalAddr without Connect = %d, want %d", c.LocalAddr().Port, testPort)
+	if c.localAddr().Port != testPort {
+		t.Errorf("localAddr without Connect = %d, want %d", c.localAddr().Port, testPort)
 	}
 }
 

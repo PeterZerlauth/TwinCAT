@@ -621,8 +621,9 @@ Everything needed before tagging a first (1.0.0) release:
       license section; vendored `third_party/ADS/LICENSE` (MIT) stays as-is.
 - [ ] **Version bump:** `VERSION` from `0.5.0-pre-20261223` → `1.0.0`;
       CHANGELOG `[Unreleased]` → `[1.0.0]` with date.
-- [ ] **Client API cleanup** (decided 2026-12-27): `LocalAddr` private,
-      `Dial`/`DialTimeout` consolidated, `connection.go` extracted.
+- [x] **Client API cleanup** (decided 2026-12-27, done 2026-12-27):
+      `LocalAddr` → `localAddr` private, `Dial`/`DialTimeout` share
+      `dialGateway`+`attachConn`, lifecycle extracted to `connection.go`.
 - [ ] **RPC struct-based API** (option 1) replacing `InvokeRpcMethod`;
       README + integration tests updated.
 - [ ] **client/test/ folder** for unit tests (white-box files stay

@@ -45,7 +45,6 @@ paths end at the same state: a connected client with an allocated port.
 | `Close() error` | Close the connection; fails in-flight and future requests. Safe to call repeatedly. |
 | `Timeout() time.Duration` | Current per-request deadline. |
 | `SetTimeout(d time.Duration) error` | Change the deadline for later requests; must be positive. |
-| `LocalAddr() ads.Addr` | The client's AMS address as the router sees it (`{NetId, Port}`). |
 
 Defaults: router `127.0.0.1:48898` (`ads.DefaultRouterPort`), per-request
 timeout `ads.DefaultTimeout` (5 s).

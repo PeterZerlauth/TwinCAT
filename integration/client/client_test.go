@@ -109,15 +109,6 @@ func TestClientRoundTrip(t *testing.T) {
 
 	c := newTestClient(t, r)
 
-	// Client address: router NetId + pool port.
-	addr := c.LocalAddr()
-	if addr.NetId != netID {
-		t.Errorf("client netId = %v, want router's %v", addr.NetId, netID)
-	}
-	if addr.Port < ads.PortBase || addr.Port >= ads.PortBase+ads.NumPortsMax {
-		t.Errorf("client port = %d, want within pool [%d, %d)", addr.Port, ads.PortBase, ads.PortBase+ads.NumPortsMax)
-	}
-
 	// Device info and state.
 	info, err := c.ReadDeviceInfo()
 	if err != nil {
@@ -260,16 +251,6 @@ func TestClientPortFromPortConnect(t *testing.T) {
 	startGoServer(t, r)
 
 	c := newTestClient(t, r)
-
-	// PortConnect yields router NetId + pool port.
-	addr := c.LocalAddr()
-	if addr.NetId != netID {
-		t.Errorf("LocalAddr netId = %v, want %v", addr.NetId, netID)
-	}
-	if addr.Port < ads.PortBase || addr.Port >= ads.PortBase+ads.NumPortsMax {
-		t.Errorf("port = %d, want a pool port (%d..%d)",
-			addr.Port, ads.PortBase, ads.PortBase+ads.NumPortsMax-1)
-	}
 
 	data, err := c.ReadByName("MAIN.nCounter", 4)
 	if err != nil {

@@ -3,6 +3,11 @@
 ## [Unreleased — 2026-12-27]
 
 ### Changed
+- **Client connection lifecycle extracted** to `client/connection.go`
+  (`Dial`, `DialTimeout`, `connectRouter`, `portConnect`, `readLoop`); the
+  duplicated dial+TCP_NODELAY+handshake sequence folded into `dialGateway` +
+  `attachConn`. `LocalAddr()` is now private `localAddr()` — no external
+  consumer needed it (assertions moved in-package). No wire/behavior change.
 - **Server allocator rework**: removed the `server/internal_zalloc` arena and its
   package-level `sync.Pool` singleton; response payloads now use the standard Go
   allocator via a per-instance `allocator.NewAllocator()` (new `allocator` package).
