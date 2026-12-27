@@ -1,15 +1,11 @@
 client,command,size,concurrency,ops_per_sec,p50_us,p99_us,errors
 cxx,deviceinfo,0,1,25765.0,44.9,102.7,0
-cxx,control,0,1,26176.0,45.4,64.0,0
 go,deviceinfo,0,1,18932.0,50.0,93.4,0
 cxx,deviceinfo,0,4,48397.0,98.6,233.5,0
-cxx,control,0,4,49953.0,95.8,167.7,0
 go,deviceinfo,0,4,49836.0,77.4,164.3,0
 cxx,deviceinfo,0,16,79678.0,238.2,475.9,0
-cxx,control,0,16,82314.0,236.8,397.7,0
 go,deviceinfo,0,16,70800.0,213.0,550.8,0
 cxx,deviceinfo,0,64,93870.0,826.7,1316.6,0
-cxx,control,0,64,95126.0,814.7,1316.7,0
 go,deviceinfo,0,64,93372.0,714.6,1650.1,0
 cxx,state,0,1,22911.0,48.4,99.9,0
 go,state,0,1,18838.0,50.4,90.1,0
