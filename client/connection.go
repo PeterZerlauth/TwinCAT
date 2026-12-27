@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"net"
@@ -128,8 +129,11 @@ func (c *Client) portConnect() error {
 // readLoop decodes frames until the connection dies
 // or Close is called; pushes go to dispatchPush.
 func (c *Client) readLoop(conn net.Conn) {
+	// Buffer the conn: DecodeFrame does three small
+	// reads per frame; bufio turns them into one syscall.
+	rd := bufio.NewReader(conn)
 	for {
-		hdr, payload, err := ads.DecodeFrame(conn)
+		hdr, payload, err := ads.DecodeFrame(rd)
 		if err != nil {
 			return
 		}

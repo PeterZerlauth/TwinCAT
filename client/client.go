@@ -32,6 +32,10 @@ type Client struct {
 	// under reqMu inside request.
 	invokeId uint32
 
+	// respTimer is the reused response deadline timer;
+	// mutated under reqMu inside requestSplit.
+	respTimer *time.Timer
+
 	// Symbol caches under stateMu; cleared when the
 	// port closes (handles are port-scoped).
 	handles    map[string]uint32
@@ -228,8 +232,8 @@ func (c *Client) requestSplit(
 		return ads.Header{}, nil, io.ErrShortWrite
 	}
 
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
+	c.armRespTimer(timeout)
+	defer c.respTimer.Stop()
 	for {
 		select {
 		case f := <-c.resp:
@@ -245,10 +249,21 @@ func (c *Client) requestSplit(
 					f.Header.ErrorCode, "client.request")
 			}
 			return f.Header, f.Payload, nil
-		case <-timer.C:
+		case <-c.respTimer.C:
 			return ads.Header{}, nil, ads.ErrSyncTimeout
 		case <-c.closedCh:
 			return ads.Header{}, nil, ads.ErrClosed
 		}
 	}
+}
+
+// armRespTimer readies the reused response timer
+// for one request; reqMu serializes all callers.
+func (c *Client) armRespTimer(d time.Duration) {
+	if c.respTimer == nil {
+		c.respTimer = time.NewTimer(d)
+		return
+	}
+	c.respTimer.Stop()
+	c.respTimer.Reset(d)
 }
