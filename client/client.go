@@ -91,6 +91,10 @@ func DialTimeout(gateway string, timeout time.Duration) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("client: dial %s: %w", addr, err)
 	}
+	// Disable Nagle, as the AdsLib reference does.
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.SetNoDelay(true)
+	}
 
 	c := NewClient()
 	c.stateMu.Lock()
@@ -123,6 +127,10 @@ func (c *Client) connectRouter() error {
 	conn, err := net.DialTimeout("tcp", addr, ads.DefaultTimeout)
 	if err != nil {
 		return fmt.Errorf("client: dial %s: %w", addr, err)
+	}
+	// Disable Nagle, as the AdsLib reference does.
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.SetNoDelay(true)
 	}
 
 	c.stateMu.Lock()

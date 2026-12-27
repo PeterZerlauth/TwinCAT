@@ -64,6 +64,10 @@ func (s *Server) Register(conn net.Conn) error {
 // Serve reads request frames from conn and answers
 // each via HandleFrame; blocks until the conn fails.
 func (s *Server) Serve(conn net.Conn) error {
+	// Disable Nagle, as the AdsLib reference does.
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.SetNoDelay(true)
+	}
 	s.notifyMu.Lock()
 	if s.connW != nil {
 		s.notifyMu.Unlock()

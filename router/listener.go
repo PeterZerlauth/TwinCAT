@@ -40,6 +40,10 @@ func writeFrame(c *amsConn, hdr ads.Header, payload []byte) error {
 // serveConn is the reader goroutine for inbound conns.
 // Allocates a port, answers PortConnect, serves frames.
 func (r *Router) serveConn(c net.Conn) {
+	// Disable Nagle, as the AdsLib reference does.
+	if tcp, ok := c.(*net.TCPConn); ok {
+		_ = tcp.SetNoDelay(true)
+	}
 	ac := &amsConn{Conn: c}
 	defer func() {
 		r.cleanupConn(ac)
