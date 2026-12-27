@@ -243,8 +243,8 @@ func TestConnectBadNetId(t *testing.T) {
 		t.Fatal("Connect with a bad NetId: err = nil, want error")
 	}
 	// A failed Connect leaves the client unbound.
-	if _, err := c.GetState(); !errors.Is(err, ads.ErrNotConnected) {
-		t.Errorf("GetState after failed Connect: err = %v, want ads.ErrNotConnected", err)
+	if _, err := c.ReadState(); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("ReadState after failed Connect: err = %v, want ads.ErrNotConnected", err)
 	}
 }
 
@@ -266,11 +266,8 @@ func TestOperationsRequireConnect(t *testing.T) {
 	if _, err := c.ReadWriteByHandle(1, 4, nil); !errors.Is(err, ads.ErrNotConnected) {
 		t.Errorf("ReadWriteByHandle unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
-	if _, err := c.GetState(); !errors.Is(err, ads.ErrNotConnected) {
-		t.Errorf("GetState unconnected: err = %v, want ads.ErrNotConnected", err)
-	}
-	if err := c.SetState(State{AdsState: ads.StateRun}); !errors.Is(err, ads.ErrNotConnected) {
-		t.Errorf("SetState unconnected: err = %v, want ads.ErrNotConnected", err)
+	if _, err := c.ReadState(); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("ReadState unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
 	if err := c.DownloadSymbols(nil); !errors.Is(err, ads.ErrNotConnected) {
 		t.Errorf("DownloadSymbols unconnected: err = %v, want ads.ErrNotConnected", err)

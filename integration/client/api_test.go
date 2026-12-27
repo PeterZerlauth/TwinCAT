@@ -40,22 +40,13 @@ func TestClientFullAPIMatrix(t *testing.T) {
 		t.Errorf("device name = %q, want %q", info.Name, serverName)
 	}
 
-	// State changes are confirmed server-side.
-	st, err := c.GetState()
+	// The server reports its current state.
+	st, err := c.ReadState()
 	if err != nil {
-		t.Fatalf("GetState: %v", err)
+		t.Fatalf("ReadState: %v", err)
 	}
 	if st.AdsState != ads.StateRun {
 		t.Errorf("state = %+v, want AdsState %d", st, ads.StateRun)
-	}
-	if err := c.SetState(client.State{AdsState: ads.StateStop}); err != nil {
-		t.Fatalf("SetState: %v", err)
-	}
-	if got := s.State(); got.AdsState != ads.StateStop {
-		t.Errorf("server state = %+v, want AdsState %d", got, ads.StateStop)
-	}
-	if err := c.SetState(client.State{AdsState: ads.StateRun}); err != nil {
-		t.Fatalf("restore state: %v", err)
 	}
 
 	// Handles follow insertion order.
@@ -204,8 +195,8 @@ func TestClientFullAPIMatrix(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if _, err := c.GetState(); !errors.Is(err, ads.ErrClosed) {
-		t.Errorf("GetState after Close = %v, want ads.ErrClosed", err)
+	if _, err := c.ReadState(); !errors.Is(err, ads.ErrClosed) {
+		t.Errorf("ReadState after Close = %v, want ads.ErrClosed", err)
 	}
 	if _, err := c.Read("MAIN.nCounter"); !errors.Is(err, ads.ErrClosed) {
 		t.Errorf("Read after Close = %v, want ads.ErrClosed", err)

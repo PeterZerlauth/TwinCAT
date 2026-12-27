@@ -238,9 +238,9 @@ func TestSecureRouterRouteEndToEnd(t *testing.T) {
 	if info.Name != secureServerName {
 		t.Errorf("device name = %q, want %q", info.Name, secureServerName)
 	}
-	st, err := c.GetState()
+	st, err := c.ReadState()
 	if err != nil {
-		t.Fatalf("GetState: %v", err)
+		t.Fatalf("ReadState: %v", err)
 	}
 	if st.AdsState != ads.StateRun {
 		t.Errorf("state = %+v, want AdsState %d (run)", st, ads.StateRun)

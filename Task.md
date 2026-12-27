@@ -28,6 +28,7 @@ Add work as unchecked checkboxes under **Open**. The watcher picks the topmost o
 - [x] **Client API parity: SetState optional data buffer + timeout get/set**
   - SetState variadic; ads.EncodeSymbolEntry/EncodeSymbolEntries added.
   - Verify: all 10 packages green under -race.
+  - Update (2026-12-27): client SetState removed — client is read-state only (ReadState); Timeout/SetTimeout remain.
 
 ### Phase 2 — Index Groups & Rich Types
 

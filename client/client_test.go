@@ -221,8 +221,8 @@ func TestOperationsAfterClose(t *testing.T) {
 	if err := c.WriteByHandle(1, []byte{0}); !errors.Is(err, ads.ErrClosed) {
 		t.Errorf("WriteByHandle after close: err = %v, want ads.ErrClosed", err)
 	}
-	if _, err := c.GetState(); !errors.Is(err, ads.ErrClosed) {
-		t.Errorf("GetState after close: err = %v, want ads.ErrClosed", err)
+	if _, err := c.ReadState(); !errors.Is(err, ads.ErrClosed) {
+		t.Errorf("ReadState after close: err = %v, want ads.ErrClosed", err)
 	}
 	// Close is idempotent.
 	if err := c.Close(); err != nil {

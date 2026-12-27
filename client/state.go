@@ -10,9 +10,9 @@ type State struct {
 	DevState uint16
 }
 
-// GetState reads the target device's state
+// ReadState reads the target device's state
 // (CmdReadState).
-func (c *Client) GetState() (State, error) {
+func (c *Client) ReadState() (State, error) {
 	_, respPayload, err := c.request(ads.CmdReadState, ads.ReadStateRequest{}.Encode())
 	if err != nil {
 		return State{}, err
@@ -22,25 +22,7 @@ func (c *Client) GetState() (State, error) {
 		return State{}, err
 	}
 	if sr.Result != 0 {
-		return State{}, ads.Check(sr.Result, "client.GetState")
+		return State{}, ads.Check(sr.Result, "client.ReadState")
 	}
 	return State{AdsState: sr.AdsState, DevState: sr.DevState}, nil
-}
-
-// SetState requests a new device state
-// (CmdWriteControl), with optional control data.
-func (c *Client) SetState(st State, data ...byte) error {
-	req := ads.WriteControlRequest{AdsState: st.AdsState, DevState: st.DevState, Data: data}
-	_, respPayload, err := c.request(ads.CmdWriteControl, req.Encode())
-	if err != nil {
-		return err
-	}
-	wr, err := ads.ParseWriteResponse(respPayload)
-	if err != nil {
-		return err
-	}
-	if wr.Result != 0 {
-		return ads.Check(wr.Result, "client.SetState")
-	}
-	return nil
 }

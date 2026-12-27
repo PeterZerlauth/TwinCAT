@@ -1,7 +1,6 @@
 package client
 
 import (
-	"bytes"
 	"encoding/binary"
 	"errors"
 	"sync/atomic"
@@ -56,50 +55,34 @@ func TestDeviceInfoAPI(t *testing.T) {
 // --- state
 
 func TestStateAPI(t *testing.T) {
-	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+	c := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdReadState:
 			return &fakeResp{payload: stateRespPayload(ads.StateRun, 0)}
-		case ads.CmdWriteControl:
-			if len(payload) != 8 ||
-				binary.LittleEndian.Uint16(payload[0:2]) != ads.StateStop ||
-				binary.LittleEndian.Uint16(payload[2:4]) != 0 ||
-				binary.LittleEndian.Uint32(payload[4:8]) != 0 {
-				t.Errorf("write-control payload = %v, want {StateStop, 0, 0}", payload)
-			}
-			return &fakeResp{payload: okResult4()}
 		}
 		return nil
 	})
 
-	st, err := c.GetState()
+	st, err := c.ReadState()
 	if err != nil {
-		t.Fatalf("GetState: %v", err)
+		t.Fatalf("ReadState: %v", err)
 	}
 	if st.AdsState != ads.StateRun || st.DevState != 0 {
 		t.Errorf("state = %+v, want {Run, 0}", st)
 	}
-	if err := c.SetState(State{AdsState: ads.StateStop}); err != nil {
-		t.Fatalf("SetState: %v", err)
-	}
 
-	// Error results on both commands.
+	// Error result on the read-state command.
 	c2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdReadState:
 			p := stateRespPayload(0, 0)
 			binary.LittleEndian.PutUint32(p[0:4], uint32(ads.ErrDeviceError.Code))
 			return &fakeResp{payload: p}
-		case ads.CmdWriteControl:
-			return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
 		}
 		return nil
 	})
-	if _, err := c2.GetState(); !errors.Is(err, ads.ErrDeviceError) {
-		t.Errorf("GetState error = %v, want ErrDeviceError", err)
-	}
-	if err := c2.SetState(State{AdsState: ads.StateRun}); !errors.Is(err, ads.ErrDeviceError) {
-		t.Errorf("SetState error = %v, want ErrDeviceError", err)
+	if _, err := c2.ReadState(); !errors.Is(err, ads.ErrDeviceError) {
+		t.Errorf("ReadState error = %v, want ErrDeviceError", err)
 	}
 
 	// Too-short state payload: parse error.
@@ -109,53 +92,8 @@ func TestStateAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := c3.GetState(); err == nil {
-		t.Fatal("GetState short payload should fail")
-	}
-}
-
-func TestSetStateWithData(t *testing.T) {
-	// The data buffer rides after the 8-byte header.
-	var got []byte
-	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
-		if hdr.CmdId == ads.CmdWriteControl {
-			got = append([]byte(nil), payload...)
-			return &fakeResp{payload: okResult4()}
-		}
-		return nil
-	})
-	data := []byte{1, 2, 3, 4, 5}
-	if err := c.SetState(State{AdsState: ads.StateInit}, data...); err != nil {
-		t.Fatalf("SetState with data: %v", err)
-	}
-	if len(got) != 8+len(data) {
-		t.Fatalf("write-control payload = %v, want 8-byte header + %d data bytes", got, len(data))
-	}
-	if binary.LittleEndian.Uint16(got[0:2]) != ads.StateInit ||
-		binary.LittleEndian.Uint16(got[2:4]) != 0 ||
-		binary.LittleEndian.Uint32(got[4:8]) != uint32(len(data)) ||
-		!bytes.Equal(got[8:], data) {
-		t.Errorf("write-control payload = %v, want {StateInit, 0, %d} + data", got, len(data))
-	}
-
-	// Without data: 8-byte header, dataLen=0.
-	got = nil
-	if err := c.SetState(State{AdsState: ads.StateStop}); err != nil {
-		t.Fatalf("SetState without data: %v", err)
-	}
-	if len(got) != 8 || binary.LittleEndian.Uint32(got[4:8]) != 0 {
-		t.Errorf("no-data write-control payload = %v, want 8 bytes with dataLen 0", got)
-	}
-
-	// Error results propagate with data attached, too.
-	c2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
-		if hdr.CmdId == ads.CmdWriteControl {
-			return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
-		}
-		return nil
-	})
-	if err := c2.SetState(State{AdsState: ads.StateStop}, 0xFF); !errors.Is(err, ads.ErrDeviceError) {
-		t.Errorf("SetState error = %v, want ErrDeviceError", err)
+	if _, err := c3.ReadState(); err == nil {
+		t.Fatal("ReadState short payload should fail")
 	}
 }
 
@@ -179,8 +117,8 @@ func TestTimeoutAPI(t *testing.T) {
 		t.Errorf("Timeout after SetTimeout = %s, want 500ms", c.Timeout())
 	}
 	// The new deadline governs later requests.
-	if _, err := c.GetState(); err != nil {
-		t.Fatalf("GetState within the new deadline: %v", err)
+	if _, err := c.ReadState(); err != nil {
+		t.Fatalf("ReadState within the new deadline: %v", err)
 	}
 
 	// Non-positive timeouts are rejected.
@@ -204,8 +142,8 @@ func TestTimeoutAPI(t *testing.T) {
 	if err := c2.SetTimeout(20 * time.Millisecond); err != nil {
 		t.Fatalf("SetTimeout: %v", err)
 	}
-	if _, err := c2.GetState(); !errors.Is(err, ads.ErrSyncTimeout) {
-		t.Errorf("GetState past the deadline = %v, want ErrSyncTimeout", err)
+	if _, err := c2.ReadState(); !errors.Is(err, ads.ErrSyncTimeout) {
+		t.Errorf("ReadState past the deadline = %v, want ErrSyncTimeout", err)
 	}
 
 	// After Close, SetTimeout reports ErrClosed.

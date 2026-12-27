@@ -110,27 +110,11 @@ func TestReadDeviceInfo(t *testing.T) {
 // TestReadState: CmdReadState (0x04).
 func TestReadState(t *testing.T) {
 	c := connect(t)
-	st, err := c.GetState()
+	st, err := c.ReadState()
 	if err != nil {
-		t.Fatalf("GetState: %v", err)
+		t.Fatalf("ReadState: %v", err)
 	}
 	t.Logf("adsState=%d devState=%d", st.AdsState, st.DevState)
-}
-
-// TestWriteControl: CmdWriteControl (0x05); opt-in.
-func TestWriteControl(t *testing.T) {
-	if !envSet("REALTC_ALLOW_STATE") {
-		t.Skip("set REALTC_ALLOW_STATE=1 to run")
-	}
-	c := connect(t)
-	if err := c.SetState(client.State{AdsState: ads.StateRun}); err != nil {
-		t.Fatalf("SetState(RUN): %v", err)
-	}
-	st, err := c.GetState()
-	if err != nil {
-		t.Fatalf("GetState: %v", err)
-	}
-	t.Logf("after RUN: adsState=%d devState=%d", st.AdsState, st.DevState)
 }
 
 // TestReadByHandle: CreateVariableHandle (0xF003) + read 0xF005.

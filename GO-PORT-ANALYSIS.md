@@ -530,8 +530,7 @@ func (c *Client) WriteByHandle(handle uint32, data []byte) error
 func (c *Client) CreateVariableHandle(name string) (uint32, error)
 func (c *Client) DeleteVariableHandle(handle uint32) error
 // device, state and symbol metadata:
-func (c *Client) GetState() (State, error)
-func (c *Client) SetState(st State, data ...byte) error
+func (c *Client) ReadState() (State, error)
 func (c *Client) ReadDeviceInfo() (DeviceInfo, error)
 func (c *Client) ListSymbols() ([]ads.SymbolEntry, error)
 func (c *Client) DataTypes() ([]uint32, error)
@@ -781,7 +780,7 @@ Behavioral contract to replicate against our own router+server pair:
 | `testAdsReadStateReqEx` (+ bogus port → GLOBALERR_TARGET_PORT 0x0006) | client State + error propagation |
 | `testAdsReadWriteReqEx2` | client ReadWrite + server atomic read+write |
 | `testAdsWriteReqEx` (+ readback) | client Write |
-| `testAdsWriteControlReqEx` (STOP→verify→RUN→verify) | client SetState vs server state |
+| `testAdsWriteControlReqEx` (STOP→verify→RUN→verify) | client SetState (removed 2026-12-27) vs server state |
 | `testAdsNotification` (1024/port, bad delete → REMOVEHASH) | phase 2 |
 | `testAdsTimeout` (default 5000 ms) | client timeout get/set |
 | `testAmsRouterAddRoute/DelRoute/SetLocalAddress` | router AddRoute/DelRoute (milestone 3) |

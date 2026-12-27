@@ -16,7 +16,7 @@
 | `Write` (by name) | ✅ | `WriteByName` with name tail |
 | `Write` (by handle) | ✅ | `WriteByHandle` |
 | `ReadAfterWrite` / `ReadWrite` | ✅ | `ReadWrite`, `ReadWriteByHandle`, `ReadWriteByName` |
-| `ReadState` | ✅ | `GetState`, `SetState`, `handleReadState` |
+| `ReadState` | ✅ | `ReadState` |
 | `WriteControl` | ✅ | `WriteControl`, `handleWriteControl` |
 | `ReadDeviceInfo` | ✅ | `ReadDeviceInfo`, `deviceInfoPayload` |
 | `SymbolInfo` (raw 0xF009) | ✅ | `SymbolInfoRaw` — hits wire on **every** op, no cache |

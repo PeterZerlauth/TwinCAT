@@ -355,26 +355,6 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 		t.Errorf("Write info error = %v, want ErrSymbolNotFound", err)
 	}
 
-	// SetState: transport error and parse error.
-	s1 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
-		if hdr.CmdId == ads.CmdWriteControl {
-			return headerErr(uint32(ads.ErrDeviceError.Code))
-		}
-		return nil
-	})
-	if err := s1.SetState(State{AdsState: ads.StateRun}); !errors.Is(err, ads.ErrDeviceError) {
-		t.Errorf("SetState transport error = %v, want ErrDeviceError", err)
-	}
-	s2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
-		if hdr.CmdId == ads.CmdWriteControl {
-			return &fakeResp{payload: []byte{1, 2}}
-		}
-		return nil
-	})
-	if err := s2.SetState(State{AdsState: ads.StateRun}); err == nil {
-		t.Error("SetState with a short response should fail")
-	}
-
 	// ReadDeviceInfo: transport error.
 	d1 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdReadDeviceInfo {

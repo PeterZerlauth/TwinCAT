@@ -11,14 +11,14 @@ var (
 
 	// commandOrder fixes the row order of the results table.
 	commandOrder = []string{
-		"deviceinfo", "state", "control", "hnd_by_name", "syminfo",
+		"deviceinfo", "state", "hnd_by_name", "syminfo",
 		"list", "dtypes", "download", "notify", "notify_push",
 		"read_hnd", "write_hnd", "rw_hnd", "read_name", "write_name",
 	}
 
 	// fixedCommands run at size 0 (no payload sweep).
 	fixedCommands = []string{
-		"deviceinfo", "state", "control", "hnd_by_name", "syminfo",
+		"deviceinfo", "state", "hnd_by_name", "syminfo",
 		"list", "dtypes", "download", "notify",
 	}
 

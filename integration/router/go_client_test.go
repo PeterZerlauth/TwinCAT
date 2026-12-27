@@ -50,18 +50,13 @@ func TestGoClientThroughRouterToMockServer(t *testing.T) {
 	}
 
 	// READ_STATE: the mock reports adsState 5, devState 0.
-	st, err := c.GetState()
+	st, err := c.ReadState()
 	if err != nil {
-		t.Fatalf("GetState: %v", err)
+		t.Fatalf("ReadState: %v", err)
 	}
 	if st.AdsState != ads.StateRun || st.DevState != 0 {
 		t.Errorf("state = %+v, want AdsState %d (run), DevState 0",
 			st, ads.StateRun)
-	}
-
-	// WRITE_CONTROL: the mock acks any change with 0.
-	if err := c.SetState(client.State{AdsState: ads.StateRun}); err != nil {
-		t.Fatalf("SetState (WRITE_CONTROL): %v", err)
 	}
 
 	// READ (pattern fallback): unwritten offsets come

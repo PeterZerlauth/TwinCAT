@@ -270,14 +270,7 @@ func goOpFactory(command string, size int, setup *sweepSetup) opFactory {
 
 	case "state":
 		return func(c *client.Client) (func() error, error) {
-			return func() error { _, err := c.GetState(); return err }, nil
-		}
-
-	case "control":
-		return func(c *client.Client) (func() error, error) {
-			return func() error {
-				return c.SetState(client.State{AdsState: 5}) // RUN
-			}, nil
+			return func() error { _, err := c.ReadState(); return err }, nil
 		}
 
 	case "hnd_by_name":

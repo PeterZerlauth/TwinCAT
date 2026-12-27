@@ -126,9 +126,9 @@ func TestClientRoundTrip(t *testing.T) {
 	if info.Name != serverName {
 		t.Errorf("device name = %q, want %q", info.Name, serverName)
 	}
-	st, err := c.GetState()
+	st, err := c.ReadState()
 	if err != nil {
-		t.Fatalf("GetState: %v", err)
+		t.Fatalf("ReadState: %v", err)
 	}
 	// A registered server reports StateRun
 	// (registration flips CONFIG → RUN).
@@ -213,22 +213,6 @@ func TestClientRoundTrip(t *testing.T) {
 	// Release the handle; server and cache forget it.
 	if err := c.DeleteVariableHandle(handle); err != nil {
 		t.Fatalf("DeleteVariableHandle: %v", err)
-	}
-
-	// State change round-trips.
-	if err := c.SetState(client.State{AdsState: ads.StateRun}); err != nil {
-		t.Fatalf("SetState: %v", err)
-	}
-	st, err = c.GetState()
-	if err != nil {
-		t.Fatalf("GetState after SetState: %v", err)
-	}
-	if st.AdsState != ads.StateRun {
-		t.Errorf("state after SetState = %+v, want AdsState %d", st, ads.StateRun)
-	}
-	// Leave the server in its initial state.
-	if err := c.SetState(client.State{AdsState: ads.StateConfig}); err != nil {
-		t.Fatalf("restore state: %v", err)
 	}
 }
 
@@ -332,32 +316,6 @@ func TestClientConcurrentRequests(t *testing.T) {
 		if err := <-errCh; err != nil {
 			t.Fatalf("concurrent request: %v", err)
 		}
-	}
-}
-
-// --- write-control data buffer ---
-
-func TestClientSetStateWithData(t *testing.T) {
-	netID, err := ads.ParseNetId(routerNetIDStr)
-	if err != nil {
-		t.Fatalf("parse router netid: %v", err)
-	}
-	r := startRouter(t, netID)
-	startGoServer(t, r)
-	c := newTestClient(t, r)
-
-	// SetState data rides after the 8-byte header;
-	// the server stores only the state pair.
-	ctrl := []byte{0xDE, 0xAD, 0xBE, 0xEF}
-	if err := c.SetState(client.State{AdsState: ads.StateInit}, ctrl...); err != nil {
-		t.Fatalf("SetState with data: %v", err)
-	}
-	st, err := c.GetState()
-	if err != nil {
-		t.Fatalf("GetState: %v", err)
-	}
-	if st.AdsState != ads.StateInit {
-		t.Errorf("AdsState = %d, want StateInit (%d)", st.AdsState, ads.StateInit)
 	}
 }
 

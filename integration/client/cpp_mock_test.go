@@ -168,16 +168,12 @@ func TestCppMockRoundTrip(t *testing.T) {
 	})
 
 	t.Run("state", func(t *testing.T) {
-		st, err := c.GetState()
+		st, err := c.ReadState()
 		if err != nil {
-			t.Fatalf("GetState: %v", err)
+			t.Fatalf("ReadState: %v", err)
 		}
 		if st.AdsState != ads.StateRun || st.DevState != 0 {
 			t.Errorf("state = %+v, want run (5) / 0", st)
-		}
-		// WRITE_CONTROL is ack-only on the mock.
-		if err := c.SetState(client.State{AdsState: ads.StateRun}); err != nil {
-			t.Errorf("SetState: %v", err)
 		}
 	})
 
