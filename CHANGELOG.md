@@ -32,11 +32,9 @@
   wire size match `T` exactly before any traffic; supports the 11 scalar Go
   types (bool, int/uint 8–64, float32/64). Additive — `Read`/`Write`/
   `ReadByName`/`WriteByName` unchanged.
-- **`ReadValue`/`WriteValue` string + struct support**: `string` maps to
+- **`ReadValue`/`WriteValue` string support**: `string` maps to
   STRING/WSTRING (fixed NUL-terminated PLC buffers, written at the symbol's
-  wire size); Go structs map positionally to packed PLC structs (BIGTYPE only,
-  exported scalar fields in declaration order == PLC member order). Strict
-  type+size verification; STRING members / nested structs stay on
+  wire size) with strict type verification; structs stay on
   `ReadStruct`/`WriteStruct`.
 - **`-maxconc` benchmark flag**: caps the Go concurrency sweep (e.g. `-maxconc
   16` drops the 64-worker level) to cut benchmark CPU load. The C++ sweep's
