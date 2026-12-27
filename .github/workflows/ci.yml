@@ -13,124 +13,23 @@
 # failures. use-actions-summary must be false — since v2 the default is
 # true, which writes only the job summary and creates no check run.
 #
-# Rate limit (user, 2026-12-22): at most one CI run per 24 hours. The
-# gate job below compares this run's start time against the previous CI
-# run and skips the test jobs when the last run is younger than 24h —
-# the run itself still completes green. The release pipeline invokes
-# this workflow via workflow_call and must never be rate-limited, so
-# that event proceeds unconditionally.
-#
-# Skipped-run cleanup (user, 2026-12-24): the rate-limited runs above
-# still complete green and would otherwise clutter the Actions list. The
-# gate's "Delete rate-limited runs" step removes the *completed* runs whose
-# test jobs were all skipped, so the list shows only runs that actually
-# executed tests. GitHub cannot hide or self-delete an in-progress run, so
-# the most recent skipped run stays visible until the next run removes it.
+# Manual trigger only (user, 2026-12-27): workflow_dispatch plus
+# workflow_call. The automatic push/PR triggers and the 24h rate-limit
+# gate are gone — manual runs keep Actions usage down. The release
+# pipeline still calls this workflow via workflow_call as its test gate.
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
   workflow_call:
 
 permissions:
   contents: read
-  actions: read # the gate job queries the Actions runs API
   checks: write # the test-reporter steps publish results as check runs
 
 jobs:
-  # Rate-limit gate: proceeds only if no CI run started in the last 24h
-  # (or if this is a release workflow_call). Everything else needs this
-  # job and runs only when it outputs proceed=true; a gated-out run
-  # completes green with the test jobs skipped.
-  gate:
-    name: 24h rate-limit gate
-    runs-on: ubuntu-latest
-    # actions: write lets the gate both query the Actions runs API and delete
-    # the completed rate-limited runs (see the "Delete rate-limited runs"
-    # step below). Scoped to this job; the test/cxx jobs keep read-only.
-    permissions:
-      actions: write
-    outputs:
-      proceed: ${{ steps.check.outputs.proceed }}
-    steps:
-      - name: Check time since the previous CI run
-        id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT_NAME" = "workflow_call" ]; then
-            echo "Release workflow_call — never rate-limited."
-            echo "proceed=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Most recent CI run before this one (ISO-8601 created_at, or
-          # empty when none exists). Runs of the reusable workflow also
-          # carry the name "CI" and count toward the limit. tr -d guards
-          # against jq emitting a quoted string. Fail-open: a transient
-          # API problem must not blind CI — warn and proceed instead.
-          prev="$(gh api "repos/$GH_REPO/actions/runs?per_page=100" \
-            --jq "[.workflow_runs[] | select(.name == \"CI\" and .id != $RUN_ID) | .created_at] | max // empty" \
-            | tr -d '"')" || {
-            echo "::warning::Could not query previous CI runs — proceeding (fail-open)."
-            echo "proceed=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          }
-          if [ -z "$prev" ]; then
-            echo "No previous CI run — proceeding."
-            echo "proceed=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          age=$(( $(date -u +%s) - $(date -d "$prev" +%s) ))
-          if [ "$age" -lt 86400 ]; then
-            echo "Previous CI run $(( age / 3600 ))h ago (< 24h) — test jobs skip."
-            echo "proceed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "Previous CI run $(( age / 3600 ))h ago (>= 24h) — proceeding."
-            echo "proceed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      # Delete previously completed rate-limited CI runs so the Actions list
-      # shows only runs that actually executed tests (user, 2026-12-24: "the
-      # rate limit is good but i dont want to see the non executed runs").
-      # GitHub cannot hide or self-delete an in-progress run, so each run
-      # removes the *completed* skipped runs left behind by earlier ones.
-      # A run is rate-limited only when every test job was skipped; real
-      # runs (tests ran), failed runs and in-progress runs are never touched.
-      # Fail-safe: any error is ignored and never fails the gate.
-      - name: Delete rate-limited runs
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          set +e
-          echo "== rate-limited run cleanup (diagnostic) =="
-          ids="$(gh api "repos/$GH_REPO/actions/runs?per_page=20&status=completed" \
-            --jq ".workflow_runs[] | select(.name == \"CI\" and .id != $RUN_ID) | .id" 2>cleanup_err.log)"
-          echo "list-runs rc=$? stderr=$(cat cleanup_err.log 2>/dev/null)"
-          echo "candidate completed CI run ids (excl. current $RUN_ID): $(echo $ids | tr '\n' ' ')"
-          for rid in $ids; do
-            limited="$(gh api "repos/$GH_REPO/actions/runs/$rid/jobs" \
-              --jq '[.jobs[] | select((.name | contains("Go tests")) or (.name | contains("C++ harness"))) | .conclusion] | (length > 0) and all(. == "skipped")' 2>cleanup_err.log)"
-            echo "run $rid -> limited=$limited jobs-stderr=$(cat cleanup_err.log 2>/dev/null)"
-            if [ "$limited" = "true" ]; then
-              del="$(gh api -X DELETE "repos/$GH_REPO/actions/runs/$rid" 2>cleanup_err.log)"
-              echo "  DELETE run $rid rc=$? detail=$(cat cleanup_err.log 2>/dev/null)"
-            fi
-          done
-          echo "== cleanup done =="
-          exit 0
-
   test:
     name: Go tests (${{ matrix.os }})
-    needs: gate
-    if: needs.gate.outputs.proceed == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -200,8 +99,6 @@ jobs:
 
   cxx:
     name: C++ harness (Linux)
-    needs: gate
-    if: needs.gate.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     steps:
       # The harnesses build against the vendored ADS reference, so this is
