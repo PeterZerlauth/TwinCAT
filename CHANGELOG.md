@@ -26,6 +26,12 @@
   tests + C++ AdsLib integration). A/B run: large writes (>=64 KiB) ~13% faster.
 
 ### Added
+- **Typed generics `client.ReadValue[T]` / `client.WriteValue[T]`**:
+  name-based value I/O with compile-time types — `v, err :=
+  client.ReadValue[int32](c, "MAIN.n")`. Verifies the symbol's ADS type and
+  wire size match `T` exactly before any traffic; supports the 11 scalar Go
+  types (bool, int/uint 8–64, float32/64). Additive — `Read`/`Write`/
+  `ReadByName`/`WriteByName` unchanged.
 - **`-maxconc` benchmark flag**: caps the Go concurrency sweep (e.g. `-maxconc
   16` drops the 64-worker level) to cut benchmark CPU load. The C++ sweep's
   concurrency is fixed in the prebuilt binary.
