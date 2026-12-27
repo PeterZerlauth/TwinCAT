@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"net"
@@ -78,8 +79,11 @@ func (s *Server) Serve(conn net.Conn) error {
 	s.notifyMu.Unlock()
 	defer s.stopNotifications()
 
+	// bufio coalesces fragmented reads: one syscall per
+	// buffered read burst instead of three per frame.
+	br := bufio.NewReader(conn)
 	for {
-		hdr, payload, err := ads.DecodeFrame(conn)
+		hdr, payload, err := ads.DecodeFrame(br)
 		if err != nil {
 			return err
 		}
