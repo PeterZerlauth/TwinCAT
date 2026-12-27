@@ -50,6 +50,9 @@
   concurrency is fixed in the prebuilt binary.
 - **Benchmark snapshot** `benchmark/results/2026-12-27.csv` (post-optimization
   full run; supersedes the earlier same-day pre-optimization snapshot).
+- **LICENSE (GPL-3.0)** at repo root + README license section. The vendored
+  `third_party/ADS/` C++ reference stays under its own MIT license (Beckhoff);
+  MIT→GPL-3.0 inclusion is one-way compatible and the tree keeps its notice.
 
 ## [Unreleased — 2026-12-24]
 

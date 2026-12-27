@@ -135,3 +135,10 @@ golangci-lint run                      # lint gate (CI runs it on Linux)
 | [GO-PORT-ANALYSIS.md](GO-PORT-ANALYSIS.md) | File-by-file analysis of the C++ reference |
 | [benchmark/README.md](benchmark/README.md) | Benchmark harness, wire parity, results |
 | [CHANGELOG.md](CHANGELOG.md) | Version history |
+
+## License
+
+GPL-3.0 — see [LICENSE](LICENSE). The vendored C++ reference under
+`third_party/ADS/` remains under its own MIT license (Beckhoff Automation
+GmbH & Co. KG); MIT code may be included in a GPL-3.0 work, and that tree
+keeps its original notice.
