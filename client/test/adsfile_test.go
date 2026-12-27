@@ -1,10 +1,11 @@
-package client
+package client_test
 
 import (
 	"errors"
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
 // File-service client tests on the scripted fake.
@@ -251,7 +252,7 @@ func TestFileFindTraversal(t *testing.T) {
 		return &fakeResp{payload: rpcErrPayload(ads.ErrDeviceNotFound.Code)}
 	})
 	var got []string
-	err := c.Find("/dir", 10, func(e FindEntry) error {
+	err := c.Find("/dir", 10, func(e client.FindEntry) error {
 		got = append(got, e.Path)
 		return nil
 	})
@@ -287,7 +288,7 @@ func TestFileFindMaxDepth(t *testing.T) {
 	})
 
 	var count int
-	if err := c.Find("/dir", 0, func(FindEntry) error { count++; return nil }); err != nil {
+	if err := c.Find("/dir", 0, func(client.FindEntry) error { count++; return nil }); err != nil {
 		t.Fatalf("Find: %v", err)
 	}
 	if count != 1 || queries != 1 {
@@ -304,7 +305,7 @@ func TestFileFindMissingBase(t *testing.T) {
 		}
 		return &fakeResp{payload: rpcErrPayload(ads.ErrDeviceNotFound.Code)}
 	})
-	err := c.Find("/nope", 10, func(FindEntry) error { return nil })
+	err := c.Find("/nope", 10, func(client.FindEntry) error { return nil })
 	if !errors.Is(err, ads.ErrDeviceNotFound) {
 		t.Errorf("Find on missing base = %v, want ErrDeviceNotFound", err)
 	}

@@ -1,4 +1,4 @@
-package client
+package client_test
 
 import (
 	"bytes"
@@ -8,30 +8,17 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// ReadStruct/WriteStruct tests via the fake router.
+// ReadArray/WriteArray tests via the fake router.
 
-// structFields declares the test struct fields.
-var structFields = []ads.StructField{
-	ads.Field("id", ads.DTDInt, int32(7)),
-	ads.Field("flag", ads.DTBool, true),
-	ads.StringField("name", 6, "hi"),
-	ads.Field("value", ads.DTReal, float32(1.5)),
+// arrImage is the array's 12-byte wire image.
+var arrImage = []byte{1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0}
+
+// arrInfoBlob is the array's symbol-info blob.
+func arrInfoBlob() []byte {
+	return symEntryBlob("MAIN.arr", "BIGTYPE", 2, 12, ads.DTBigType)
 }
 
-// structImage is the fields' 15-byte wire image.
-var structImage = []byte{
-	7, 0, 0, 0,
-	1,
-	'h', 'i', 0, 0, 0, 0,
-	0x00, 0x00, 0xC0, 0x3F,
-}
-
-// structInfoBlob is the struct's symbol-info blob.
-func structInfoBlob() []byte {
-	return symEntryBlob("MAIN.st", "BIGTYPE", 2, uint32(len(structImage)), ads.DTBigType)
-}
-
-func TestReadStruct(t *testing.T) {
+func TestReadArray(t *testing.T) {
 	var infoHits int32
 	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
@@ -43,35 +30,34 @@ func TestReadStruct(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			atomic.AddInt32(&infoHits, 1)
-			return &fakeResp{payload: readDataPayload(structInfoBlob())}
+			return &fakeResp{payload: readDataPayload(arrInfoBlob())}
 		case ads.IGrpSymValByHnd:
-			if offset != 2 || size != uint32(len(structImage)) {
-				t.Errorf("value read = group %#x offset %d size %d, want 0xF005/2/%d",
-					group, offset, size, len(structImage))
+			if offset != 2 || size != 12 {
+				t.Errorf("value read = group %#x offset %d size %d, want 0xF005/2/12", group, offset, size)
 			}
-			return &fakeResp{payload: readDataPayload(structImage)}
+			return &fakeResp{payload: readDataPayload(arrImage)}
 		}
 		return nil
 	})
 
-	got, err := c.ReadStruct("MAIN.st", structFields...)
+	got, err := c.ReadArray("MAIN.arr", ads.DTDInt)
 	if err != nil {
-		t.Fatalf("ReadStruct: %v", err)
+		t.Fatalf("ReadArray: %v", err)
 	}
-	if len(got) != 4 || got[0] != int32(7) || got[1] != true || got[2] != "hi" || got[3] != float32(1.5) {
-		t.Errorf("ReadStruct = %v, want [7 true hi 1.5]", got)
+	if len(got) != 3 || got[0] != int32(1) || got[1] != int32(2) || got[2] != int32(3) {
+		t.Errorf("ReadArray = %v (%T), want [1 2 3] as int32", got, got)
 	}
 
 	// The second read must reuse the cached info.
-	if _, err := c.ReadStruct("MAIN.st", structFields...); err != nil {
-		t.Fatalf("second ReadStruct: %v", err)
+	if _, err := c.ReadArray("MAIN.arr", ads.DTDInt); err != nil {
+		t.Fatalf("second ReadArray: %v", err)
 	}
 	if atomic.LoadInt32(&infoHits) != 1 {
 		t.Errorf("info fetches = %d, want 1 (cached)", infoHits)
 	}
 }
 
-func TestReadStructErrors(t *testing.T) {
+func TestReadArrayErrors(t *testing.T) {
 	// A non-BIGTYPE symbol fails before any value read.
 	var valueHits int32
 	scalar := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
@@ -91,14 +77,14 @@ func TestReadStructErrors(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := scalar.ReadStruct("MAIN.n", structFields...); err == nil {
-		t.Error("ReadStruct on a DINT symbol should fail")
+	if _, err := scalar.ReadArray("MAIN.n", ads.DTDInt); err == nil {
+		t.Error("ReadArray on a DINT symbol should fail")
 	}
 	if atomic.LoadInt32(&valueHits) != 0 {
-		t.Error("ReadStruct read the value despite the type mismatch")
+		t.Error("ReadArray read the value despite the type mismatch")
 	}
 
-	// A truncated image fails to decode.
+	// A partial element fails to decode.
 	partial := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
 			return nil
@@ -109,14 +95,34 @@ func TestReadStructErrors(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.st", "BIGTYPE", 2, 8, ads.DTBigType))}
+				symEntryBlob("MAIN.arr", "BIGTYPE", 2, 10, ads.DTBigType))}
 		case ads.IGrpSymValByHnd:
-			return &fakeResp{payload: readDataPayload(make([]byte, 8))}
+			return &fakeResp{payload: readDataPayload(make([]byte, 10))}
 		}
 		return nil
 	})
-	if _, err := partial.ReadStruct("MAIN.st", structFields...); err == nil {
-		t.Error("ReadStruct with a truncated image should fail")
+	if _, err := partial.ReadArray("MAIN.arr", ads.DTDInt); err == nil {
+		t.Error("ReadArray with a partial element should fail")
+	}
+
+	// An unknown element type is rejected by the codec.
+	unknownDT := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		switch group {
+		case ads.IGrpSymHndByName:
+			return &fakeResp{payload: readDataPayload(u32LE(2))}
+		case ads.IGrpSymInfoByNameEx:
+			return &fakeResp{payload: readDataPayload(arrInfoBlob())}
+		case ads.IGrpSymValByHnd:
+			return &fakeResp{payload: readDataPayload(arrImage)}
+		}
+		return nil
+	})
+	if _, err := unknownDT.ReadArray("MAIN.arr", 0x77); err == nil {
+		t.Error("ReadArray with an unknown element type should fail")
 	}
 
 	// An unknown symbol fails at the handle step.
@@ -126,12 +132,12 @@ func TestReadStructErrors(t *testing.T) {
 		}
 		return &fakeResp{payload: readErrPayload(ads.ErrSymbolNotFound.Code)}
 	})
-	if _, err := unknown.ReadStruct("MAIN.nope", structFields...); err == nil {
-		t.Error("ReadStruct on an unknown symbol should fail")
+	if _, err := unknown.ReadArray("MAIN.nope", ads.DTDInt); err == nil {
+		t.Error("ReadArray on an unknown symbol should fail")
 	}
 }
 
-func TestWriteStruct(t *testing.T) {
+func TestWriteArray(t *testing.T) {
 	var writeHits int32
 	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
@@ -141,7 +147,7 @@ func TestWriteStruct(t *testing.T) {
 			case ads.IGrpSymHndByName:
 				return &fakeResp{payload: readDataPayload(u32LE(2))}
 			case ads.IGrpSymInfoByNameEx:
-				return &fakeResp{payload: readDataPayload(structInfoBlob())}
+				return &fakeResp{payload: readDataPayload(arrInfoBlob())}
 			}
 		case ads.CmdWrite:
 			group, offset, _, data := parseReadReq(t, payload)
@@ -150,32 +156,35 @@ func TestWriteStruct(t *testing.T) {
 				return &fakeResp{payload: writeErrPayload(ads.ErrDeviceError.Code)}
 			}
 			atomic.AddInt32(&writeHits, 1)
-			if !bytes.Equal(data, structImage) {
-				t.Errorf("write data = %x, want %x", data, structImage)
+			if !bytes.Equal(data, arrImage) {
+				t.Errorf("write data = %x, want %x", data, arrImage)
 			}
 			return &fakeResp{payload: okResult4()}
 		}
 		return nil
 	})
 
-	if err := c.WriteStruct("MAIN.st", structFields...); err != nil {
-		t.Fatalf("WriteStruct: %v", err)
+	if err := c.WriteArray("MAIN.arr", ads.DTDInt, []any{int32(1), int32(2), int32(3)}); err != nil {
+		t.Fatalf("WriteArray: %v", err)
 	}
 	if atomic.LoadInt32(&writeHits) != 1 {
 		t.Errorf("write hits = %d, want 1", writeHits)
 	}
 
-	// A wrong field count fails before the wire.
-	if err := c.WriteStruct("MAIN.st",
-		ads.Field("id", ads.DTDInt, int32(7)),
-		ads.Field("flag", ads.DTBool, true)); err == nil {
-		t.Error("WriteStruct with the wrong field count should fail")
+	// A wrong element count fails before the wire.
+	if err := c.WriteArray("MAIN.arr", ads.DTDInt, []any{int32(1), int32(2)}); err == nil {
+		t.Error("WriteArray with the wrong element count should fail")
 	}
 	if atomic.LoadInt32(&writeHits) != 1 {
-		t.Error("WriteStruct put a mismatched image on the wire")
+		t.Error("WriteArray put a mismatched image on the wire")
 	}
 
-	// A non-BIGTYPE symbol is not a struct.
+	// A variable-size element type is rejected.
+	if err := c.WriteArray("MAIN.arr", ads.DTString, []any{"hi"}); err == nil {
+		t.Error("WriteArray with a STRING element type should fail")
+	}
+
+	// A non-BIGTYPE symbol is not an array.
 	scalar := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
 			return nil
@@ -190,7 +199,7 @@ func TestWriteStruct(t *testing.T) {
 		}
 		return nil
 	})
-	if err := scalar.WriteStruct("MAIN.n", structFields...); err == nil {
-		t.Error("WriteStruct on a DINT symbol should fail")
+	if err := scalar.WriteArray("MAIN.n", ads.DTDInt, []any{int32(1)}); err == nil {
+		t.Error("WriteArray on a DINT symbol should fail")
 	}
 }

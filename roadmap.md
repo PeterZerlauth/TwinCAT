@@ -630,7 +630,7 @@ Everything needed before tagging a first (1.0.0) release:
       0xF00E declaration, first `out` field = return value; all shape
       validation pre-wire. Old `...any` API removed. README + integration
       tests updated.
-- [ ] **client/test/ folder** for unit tests (white-box files stay
+- [x] **client/test/ folder** for unit tests (white-box files stay
       in-package; see Client roadmap usability section).
 - [x] **macOS support items** (see macOS section): nproc fallback,
       `macos-latest` CI matrix, darwin release targets.

@@ -1,12 +1,10 @@
-package client
+package client_test
 
 import (
 	"encoding/binary"
 	"errors"
-	"net"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
@@ -364,42 +362,6 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 	})
 	if _, err := d1.ReadDeviceInfo(); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("ReadDeviceInfo transport error = %v, want ErrDeviceError", err)
-	}
-}
-
-func TestRequestWriteFailure(t *testing.T) {
-	// A dead connection fails the request.
-	cconn, sconn := net.Pipe()
-	_ = sconn.Close()
-	c := newClient(cconn, time.Second)
-	t.Cleanup(func() { _ = c.Close() })
-	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
-		t.Fatalf("Connect: %v", err)
-	}
-	if _, err := c.ReadByHandle(1, 4); err == nil {
-		t.Fatal("request over a dead connection should fail")
-	}
-}
-
-func TestReadLoopExitsOnCloseWhileBlocked(t *testing.T) {
-	// Unsolicited frames fill the response channel.
-	// Close must unblock the stuck readLoop.
-	cconn, sconn := net.Pipe()
-	c := newClient(cconn, time.Second)
-	t.Cleanup(func() {
-		_ = sconn.Close()
-		_ = c.Close()
-	})
-	hdr := ads.Header{CmdId: ads.CmdRead, StateFlags: ads.StateFlagResponse, Length: 4}
-	for i := 1; i <= 17; i++ {
-		hdr.InvokeId = uint32(i)
-		if _, err := sconn.Write(ads.EncodeFrame(hdr, []byte{0, 0, 0, 0})); err != nil {
-			t.Fatalf("write frame %d: %v", i, err)
-		}
-	}
-	time.Sleep(50 * time.Millisecond) // let readLoop block on the 17th send
-	if err := c.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
 	}
 }
 

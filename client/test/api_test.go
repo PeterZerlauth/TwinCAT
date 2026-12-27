@@ -1,15 +1,13 @@
-package client
+package client_test
 
 import (
-	"bufio"
 	"encoding/binary"
 	"errors"
-	"io"
-	"net"
 	"testing"
 	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
 // API-surface tests for the public client methods.
@@ -79,52 +77,8 @@ func symEntryBlob(name, typeName string, ioffset, size, dataType uint32) []byte 
 
 // --- fakes
 
-// startTCPRouter runs a minimal router fake on addr.
-// Silent mode answers nothing (timeout tests).
-func startTCPRouter(t *testing.T, addr string, port uint16, silent bool) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		t.Skipf("listen %s: %v", addr, err)
-	}
-	t.Cleanup(func() { _ = ln.Close() })
-	routNetId := mustTestNetId(t)
-
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go func() {
-				defer conn.Close()
-				br := bufio.NewReader(conn)
-				if !silent {
-					// The PortConnect handshake precedes any AoE frame.
-					peek, err := br.Peek(6)
-					if err == nil && ads.IsPortConnectRequest(peek) {
-						if _, err := io.ReadFull(br, make([]byte, ads.PortConnectRequestSize-6)); err != nil {
-							return
-						}
-						if _, err := conn.Write(ads.EncodePortConnectResponse(routNetId, port)); err != nil {
-							return
-						}
-					}
-				}
-				// Consume and ignore any frames that follow.
-				for {
-					if _, _, err := ads.DecodeFrame(br); err != nil {
-						return
-					}
-				}
-			}()
-		}
-	}()
-	return ln.Addr().String()
-}
-
 // newOpenFakeClient returns a connected fake client.
-func newOpenFakeClient(t *testing.T, handle func(ads.Header, []byte) *fakeResp) *Client {
+func newOpenFakeClient(t *testing.T, handle func(ads.Header, []byte) *fakeResp) *client.Client {
 	t.Helper()
 	c := newFakeClient(t, time.Second, handle)
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
@@ -138,74 +92,6 @@ func u32LE(v uint32) []byte {
 	b := make([]byte, 4)
 	binary.LittleEndian.PutUint32(b, v)
 	return b
-}
-
-// --- dial family
-
-func TestDialAndDialTimeout(t *testing.T) {
-	addr := startTCPRouter(t, "127.0.0.1:0", 30001, false)
-	routNetId := mustTestNetId(t)
-
-	c, err := Dial(addr)
-	if err != nil {
-		t.Fatalf("Dial: %v", err)
-	}
-	defer c.Close()
-	if got := c.localAddr(); got.Port != 30001 || got.NetId != routNetId {
-		t.Errorf("localAddr = %+v, want port 30001 netId %v", got, routNetId)
-	}
-
-	c2, err := DialTimeout(addr, time.Second)
-	if err != nil {
-		t.Fatalf("DialTimeout: %v", err)
-	}
-	defer c2.Close()
-	if got := c2.localAddr(); got.Port != 30001 {
-		t.Errorf("DialTimeout localAddr port = %d, want 30001", got.Port)
-	}
-
-	// Connection refused: close the listener.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	dead := ln.Addr().String()
-	_ = ln.Close()
-	if _, err := Dial(dead); err == nil {
-		t.Fatal("Dial to a closed port should fail")
-	}
-
-	// Silent router: the PortConnect handshake times out.
-	silent := startTCPRouter(t, "127.0.0.1:0", 0, true)
-	_, err = DialTimeout(silent, 100*time.Millisecond)
-	var ne net.Error
-	if !errors.As(err, &ne) || !ne.Timeout() {
-		t.Errorf("DialTimeout silent = %v, want a timeout error", err)
-	}
-}
-
-func TestNewClient(t *testing.T) {
-	// NewClient returns a struct without dialling.
-	idle := NewClient()
-	if got := idle.localAddr(); got.Port != 0 || got.NetId != (ads.NetId{}) {
-		t.Errorf("localAddr before Connect = %+v, want the zero value", got)
-	}
-	if err := idle.Close(); err != nil {
-		t.Errorf("Close without dial: %v", err)
-	}
-
-	// Connect dials the router and binds the target.
-	// An empty NetId binds the router's own NetId.
-	startTCPRouter(t, "127.0.0.1:48898", 30001, false)
-	c := NewClient()
-	defer c.Close()
-	if err := c.Connect("", 851); err != nil {
-		t.Fatalf("Connect: %v", err)
-	}
-	want := mustTestNetId(t)
-	if got := c.localAddr(); got.Port != 30001 || got.NetId != want {
-		t.Errorf("localAddr = %+v, want port 30001 netId %v", got, want)
-	}
 }
 
 // --- connect
@@ -280,69 +166,6 @@ func TestOperationsRequireConnect(t *testing.T) {
 	}
 	if _, _, err := c.Notifications("MAIN.a", ads.TransServerOnCha, 0); !errors.Is(err, ads.ErrNotConnected) {
 		t.Errorf("Notifications unconnected: err = %v, want ads.ErrNotConnected", err)
-	}
-	// Router-local operations need no target.
-	if c.localAddr().Port != testPort {
-		t.Errorf("localAddr without Connect = %d, want %d", c.localAddr().Port, testPort)
-	}
-}
-
-func TestConnectClearsOldTargetState(t *testing.T) {
-	// Re-Connecting drops the old target's caches.
-	var handleReqs int
-	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
-		switch hdr.CmdId {
-		case ads.CmdRead:
-			group, _, _, _ := parseReadReq(t, payload)
-			if group == ads.IGrpSymHndByName {
-				handleReqs++
-				return &fakeResp{payload: readDataPayload([]byte{7, 0, 0, 0})}
-			}
-		}
-		return nil
-	})
-	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
-		t.Fatalf("Connect: %v", err)
-	}
-	if h, err := c.CreateVariableHandle("MAIN.a"); err != nil || h != 7 {
-		t.Fatalf("CreateVariableHandle: h = %d, err = %v", h, err)
-	}
-	if h, err := c.CreateVariableHandle("MAIN.a"); err != nil || h != 7 {
-		t.Fatalf("cached CreateVariableHandle: h = %d, err = %v", h, err)
-	}
-	if handleReqs != 1 {
-		t.Fatalf("handle lookups sent = %d, want 1 (second must hit the cache)", handleReqs)
-	}
-
-	// A live notification belongs to the old target.
-	ch := make(chan ads.Sample, notifyChanBuf)
-	c.stateMu.Lock()
-	c.notifies[7] = ch
-	c.stateMu.Unlock()
-
-	if err := c.Connect(mustTestNetId(t).String(), 852); err != nil {
-		t.Fatalf("re-Connect: %v", err)
-	}
-	select {
-	case _, ok := <-ch:
-		if ok {
-			t.Error("notification channel still open after re-Connect")
-		}
-	default:
-		t.Fatal("notification channel not closed after re-Connect")
-	}
-	c.stateMu.Lock()
-	n := len(c.notifies)
-	c.stateMu.Unlock()
-	if n != 0 {
-		t.Errorf("registry holds %d entries after re-Connect, want 0", n)
-	}
-	// The handle cache is cleared too.
-	if h, err := c.CreateVariableHandle("MAIN.a"); err != nil || h != 7 {
-		t.Fatalf("CreateVariableHandle after re-Connect: h = %d, err = %v", h, err)
-	}
-	if handleReqs != 2 {
-		t.Errorf("handle lookups sent = %d, want 2 (cache cleared by re-Connect)", handleReqs)
 	}
 }
 

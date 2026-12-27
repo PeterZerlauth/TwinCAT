@@ -1,4 +1,4 @@
-package client
+package client_test
 
 import (
 	"encoding/binary"
@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
 func TestReadValueWriteValue(t *testing.T) {
@@ -42,7 +43,7 @@ func TestReadValueWriteValue(t *testing.T) {
 	})
 
 	// ReadValue decodes the wire bytes as int32.
-	v, err := ReadValue[int32](c, "MAIN.n")
+	v, err := client.ReadValue[int32](c, "MAIN.n")
 	if err != nil {
 		t.Fatalf("ReadValue: %v", err)
 	}
@@ -51,7 +52,7 @@ func TestReadValueWriteValue(t *testing.T) {
 	}
 
 	// WriteValue encodes and writes by handle.
-	if err := WriteValue(c, "MAIN.n", int32(9)); err != nil {
+	if err := client.WriteValue(c, "MAIN.n", int32(9)); err != nil {
 		t.Fatalf("WriteValue: %v", err)
 	}
 	if atomic.LoadInt32(&writeHits) != 1 {
@@ -85,25 +86,25 @@ func TestReadValueMismatch(t *testing.T) {
 	})
 
 	// Same width, different ADS type: rejected.
-	if _, err := ReadValue[uint32](c, "MAIN.n"); err == nil {
-		t.Error("ReadValue[uint32] on DINT should fail")
+	if _, err := client.ReadValue[uint32](c, "MAIN.n"); err == nil {
+		t.Error("client.ReadValue[uint32] on DINT should fail")
 	}
 	// Different width: rejected.
-	if _, err := ReadValue[int16](c, "MAIN.n"); err == nil {
-		t.Error("ReadValue[int16] on DINT should fail")
+	if _, err := client.ReadValue[int16](c, "MAIN.n"); err == nil {
+		t.Error("client.ReadValue[int16] on DINT should fail")
 	}
 	// Mismatches fail before any value read or write.
-	if err := WriteValue(c, "MAIN.n", float64(1)); err == nil {
+	if err := client.WriteValue(c, "MAIN.n", float64(1)); err == nil {
 		t.Error("WriteValue[float64] on DINT should fail")
 	}
 	if atomic.LoadInt32(&valueHits) != 0 || atomic.LoadInt32(&writeHits) != 0 {
 		t.Error("mismatched Read/WriteValue reached the wire")
 	}
 	// Unsupported Go types fail before any wire traffic.
-	if _, err := ReadValue[string](c, "MAIN.n"); err == nil {
-		t.Error("ReadValue[string] should fail")
+	if _, err := client.ReadValue[string](c, "MAIN.n"); err == nil {
+		t.Error("client.ReadValue[string] should fail")
 	}
-	if err := WriteValue(c, "MAIN.n", []byte{1}); err == nil {
+	if err := client.WriteValue(c, "MAIN.n", []byte{1}); err == nil {
 		t.Error("WriteValue[[]byte] should fail")
 	}
 	if atomic.LoadInt32(&valueHits) != 0 || atomic.LoadInt32(&writeHits) != 0 {
@@ -126,7 +127,7 @@ func TestReadValueUnknownSymbol(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := ReadValue[int32](c, "MAIN.gone"); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if _, err := client.ReadValue[int32](c, "MAIN.gone"); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("ReadValue unknown = %v, want ErrSymbolNotFound", err)
 	}
 	if atomic.LoadInt32(&valueHits) != 0 {

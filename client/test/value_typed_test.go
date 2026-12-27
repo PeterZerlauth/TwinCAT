@@ -1,4 +1,4 @@
-package client
+package client_test
 
 import (
 	"bytes"
@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
 func TestReadValueString(t *testing.T) {
@@ -52,14 +53,14 @@ func TestReadValueString(t *testing.T) {
 				return nil
 			})
 
-			got, err := ReadValue[string](c, name)
+			got, err := client.ReadValue[string](c, name)
 			if err != nil {
-				t.Fatalf("ReadValue[string]: %v", err)
+				t.Fatalf("client.ReadValue[string]: %v", err)
 			}
 			if got != tc.s {
-				t.Errorf("ReadValue[string] = %q, want %q", got, tc.s)
+				t.Errorf("client.ReadValue[string] = %q, want %q", got, tc.s)
 			}
-			if err := WriteValue(c, name, tc.s); err != nil {
+			if err := client.WriteValue(c, name, tc.s); err != nil {
 				t.Fatalf("WriteValue: %v", err)
 			}
 			if atomic.LoadInt32(&writeHits) != 1 {

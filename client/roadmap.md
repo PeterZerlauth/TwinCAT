@@ -379,24 +379,29 @@ User review of the public client surface; approved 2026-12-27
   out of `client.go` (struct + request core stay). Pure reorganisation apart
   from the API points above. **Approved.**
 
-## Test layout — move unit tests to client/test/ (2026-12-27)
+## Test layout — unit tests in client/test/ (done 2026-12-27)
 
-Recorded, pending execution. All 15 client test files are currently
-in-package (`package client`). Plan:
+Executed. Final shape:
 
-- **13 black-box files** (only public API + fakes) move to `client/test/`
-  as `package client_test` (or an internal test-helper package if they share
-  the fake-router scaffolding from `client_test.go`: `mustTestNetId`,
-  `fakeResp`, `newFakeClient`/`newPushFake`, `silentHandler`,
+- **12 black-box files** live in `client/test/` as `package client_test`:
+  `adsfile`, `api_device`, `api_error`, `api_rw`, `api_symbol`, `api`,
+  `array`, `rpc`, `startprocess`, `struct`, `value`, `value_typed`.
+- **Scaffolding** is duplicated minimally in `client/test/helpers_test.go`
+  (`mustTestNetId`, `fakeResp`, `newFakeClient`, `silentHandler`,
   `readDataPayload`, `parseReadReq`, `parseReadWriteReq`, `handleLookupReq`,
-  `newClient`).
-- **2 white-box files stay in `client/`:** `client_test.go` (`nextInvokeId`,
-  `readLoop`, `c.timeout`, `c.conn`) and `notify_test.go` (`portConnect`,
-  `readLoop`) — they touch unexported internals; keeping them in-package
-  avoids exporting test hooks.
-- Shared scaffolding: either export via a small `client/internal/testutil`
-  helper or duplicate minimally per package. Decision at execution time.
-- Verification: `gofmt`, `go vet`, `go test -race -count=1 ./client/...`.
+  `resultPayload`, `symbolInfoReadSize`, `testParamInfo`). The fake is a TCP
+  listener answering scripted frames; clients attach through the public
+  `DialTimeout` — no exported test hooks, no internal package.
+- **White-box files stay in `client/`:** `client_test.go` (pipe fake,
+  `newClient`, `localAddr`, `stateMu`/`notifies` assertions, dial family),
+  `notify_test.go` (`newPushFake`, `portConnect`, `readLoop`), and
+  `benchmark_test.go` (uses the internal `c.request`).
+- Tests needing unexported internals stay in-package:
+  `TestRequestWriteFailure`, `TestReadLoopExitsOnCloseWhileBlocked`,
+  `TestConnectClearsOldTargetState`, `TestDialAndDialTimeout`,
+  `TestNewClient` (+ the `startTCPRouter` helper).
+- Verification: `gofmt`, `go vet`, `go test -race -count=1 ./client/...`,
+  staticcheck, golangci-lint, full suite + cxx harness — all green.
 
 ## Explicitly NOT in `client/` (for now)
 - TLS (router/server-side only for now), async/multi-request pipelining.

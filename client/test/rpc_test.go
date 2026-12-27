@@ -1,4 +1,4 @@
-package client
+package client_test
 
 import (
 	"encoding/binary"
@@ -7,12 +7,25 @@ import (
 	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
 // Struct-based RPC invocation tests on the scripted fake.
 
+// testParamInfo mirrors the client's cached RPC
+// parameter declaration (data type and buffer size).
+type testParamInfo struct {
+	dataType uint32
+	size     int
+}
+
+// appendU32 appends v as a little-endian u32 to b.
+func appendU32(b []byte, v uint32) []byte {
+	return append(b, byte(v), byte(v>>8), byte(v>>16), byte(v>>24))
+}
+
 // rpcInfoData builds a 0xF00E method-info response.
-func rpcInfoData(retDT, retSize uint32, in, out []rpcParamInfo) []byte {
+func rpcInfoData(retDT, retSize uint32, in, out []testParamInfo) []byte {
 	var b []byte
 	b = appendU32(b, retDT)
 	b = appendU32(b, retSize)
@@ -37,7 +50,7 @@ func rpcErrPayload(code uint32) []byte {
 }
 
 // rpcTestClient connects a fake-routed client.
-func rpcTestClient(t *testing.T, handle func(ads.Header, []byte) *fakeResp) *Client {
+func rpcTestClient(t *testing.T, handle func(ads.Header, []byte) *fakeResp) *client.Client {
 	t.Helper()
 	c := newFakeClient(t, time.Second, handle)
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
@@ -71,7 +84,7 @@ func TestInvokeRpcSum(t *testing.T) {
 			}
 			return &fakeResp{payload: readDataPayload(
 				rpcInfoData(ads.DTDInt, 4,
-					[]rpcParamInfo{{ads.DTDInt, 4}, {ads.DTDInt, 4}}, nil))}
+					[]testParamInfo{{ads.DTDInt, 4}, {ads.DTDInt, 4}}, nil))}
 		case ads.CmdReadWrite:
 			callReqs++
 			group, _, readSize, _, writeData := parseReadWriteReq(t, payload)
@@ -127,8 +140,8 @@ func TestInvokeRpcStringsAndOuts(t *testing.T) {
 		case ads.CmdRead:
 			return &fakeResp{payload: readDataPayload(rpcInfoData(
 				ads.DTWString, 16,
-				[]rpcParamInfo{{ads.DTString, 8}, {ads.DTBigType, 4}},
-				[]rpcParamInfo{{ads.DTWord, 2}, {ads.DTBool, 1}}))}
+				[]testParamInfo{{ads.DTString, 8}, {ads.DTBigType, 4}},
+				[]testParamInfo{{ads.DTWord, 2}, {ads.DTBool, 1}}))}
 		case ads.CmdReadWrite:
 			_, _, _, _, writeData := parseReadWriteReq(t, payload)
 			// Args carry the STRING buffer and BIGTYPE image.
@@ -189,8 +202,8 @@ func TestInvokeRpcCharArrays(t *testing.T) {
 		case ads.CmdRead:
 			return &fakeResp{payload: readDataPayload(rpcInfoData(
 				ads.DTString, 8,
-				[]rpcParamInfo{{ads.DTString, 8}, {ads.DTWString, 8}},
-				[]rpcParamInfo{{ads.DTString, 8}, {ads.DTWString, 8}}))}
+				[]testParamInfo{{ads.DTString, 8}, {ads.DTWString, 8}},
+				[]testParamInfo{{ads.DTString, 8}, {ads.DTWString, 8}}))}
 		case ads.CmdReadWrite:
 			_, _, _, _, writeData := parseReadWriteReq(t, payload)
 			// STRING sent as raw [8]byte image, WSTRING as
@@ -289,7 +302,7 @@ func TestInvokeRpcCallErrorPropagates(t *testing.T) {
 		switch hdr.CmdId {
 		case ads.CmdRead:
 			return &fakeResp{payload: readDataPayload(
-				rpcInfoData(ads.DTDInt, 4, []rpcParamInfo{{ads.DTDInt, 4}}, nil))}
+				rpcInfoData(ads.DTDInt, 4, []testParamInfo{{ads.DTDInt, 4}}, nil))}
 		case ads.CmdReadWrite:
 			return &fakeResp{payload: rpcErrPayload(ads.ErrDeviceBusy.Code)}
 		}
@@ -348,7 +361,7 @@ func TestInvokeRpcCountMismatch(t *testing.T) {
 		case ads.CmdRead:
 			return &fakeResp{payload: readDataPayload(rpcInfoData(
 				ads.DTDInt, 4,
-				[]rpcParamInfo{{ads.DTDInt, 4}, {ads.DTDInt, 4}}, nil))}
+				[]testParamInfo{{ads.DTDInt, 4}, {ads.DTDInt, 4}}, nil))}
 		case ads.CmdReadWrite:
 			callReqs++
 			return nil
@@ -379,8 +392,8 @@ func TestInvokeRpcTypeMismatch(t *testing.T) {
 		case ads.CmdRead:
 			return &fakeResp{payload: readDataPayload(rpcInfoData(
 				ads.DTDInt, 4,
-				[]rpcParamInfo{{ads.DTDInt, 4}},
-				[]rpcParamInfo{{ads.DTString, 8}}))}
+				[]testParamInfo{{ads.DTDInt, 4}},
+				[]testParamInfo{{ads.DTString, 8}}))}
 		case ads.CmdReadWrite:
 			callReqs++
 			return nil
@@ -421,7 +434,7 @@ func TestInvokeRpcTruncatedResponse(t *testing.T) {
 		switch hdr.CmdId {
 		case ads.CmdRead:
 			return &fakeResp{payload: readDataPayload(rpcInfoData(
-				ads.DTDInt, 4, []rpcParamInfo{{ads.DTDInt, 4}}, nil))}
+				ads.DTDInt, 4, []testParamInfo{{ads.DTDInt, 4}}, nil))}
 		case ads.CmdReadWrite:
 			// retLen claims 4 bytes but only 2 follow.
 			return &fakeResp{payload: readDataPayload([]byte{4, 0, 0, 0, 1, 2})}
@@ -457,7 +470,7 @@ func TestInvokeRpcNamedScalarTypes(t *testing.T) {
 		switch hdr.CmdId {
 		case ads.CmdRead:
 			return &fakeResp{payload: readDataPayload(rpcInfoData(
-				ads.DTDInt, 4, []rpcParamInfo{{ads.DTDInt, 4}}, nil))}
+				ads.DTDInt, 4, []testParamInfo{{ads.DTDInt, 4}}, nil))}
 		case ads.CmdReadWrite:
 			want := "MAIN.calc\x00Sum\x00"
 			want += string([]byte{1, 0, 0, 0})
