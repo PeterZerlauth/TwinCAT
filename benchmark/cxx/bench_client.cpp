@@ -79,7 +79,7 @@ static const std::vector<int> kSizes = {1, 64, 1024, 65536, 1048576};
 static const std::vector<int> kConcurrencies = {1, 4, 16, 64};
 
 static const char *const kFixedCommands[] = {
-	"deviceinfo", "state", "hnd_by_name", "syminfo",
+	"deviceinfo", "state", "control", "hnd_by_name", "syminfo",
 	"list", "dtypes", "download", "notify",
 };
 static const char *const kSizeCommands[] = {
