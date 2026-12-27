@@ -533,9 +533,9 @@ The project runs on Windows/Linux. Investigation 2026-12-27:
 
 Items (if greenlit):
 
-1. [ ] `nproc` fallback in `integration/{router,server}/cxx/build.sh`.
-2. [ ] `macos-latest` in the CI Go-test matrix; suite green there.
-3. [ ] darwin targets in release.yml build/package loops.
+1. [x] `nproc` fallback in `integration/{router,server}/cxx/build.sh`.
+2. [x] `macos-latest` in the CI Go-test matrix; suite green there.
+3. [x] darwin targets in release.yml build/package loops.
 4. [ ] (optional) macOS cxx job in CI.
 
 ## RPC parameter ergonomics — JSON vs typed alternatives (2026-12-27)
@@ -632,7 +632,7 @@ Everything needed before tagging a first (1.0.0) release:
       tests updated.
 - [ ] **client/test/ folder** for unit tests (white-box files stay
       in-package; see Client roadmap usability section).
-- [ ] **macOS support items** (see macOS section): nproc fallback,
+- [x] **macOS support items** (see macOS section): nproc fallback,
       `macos-latest` CI matrix, darwin release targets.
 - [ ] **README parity:** decide on `server/README.md` / `router/README.md`
       (client has one; server/router currently roadmap-only).

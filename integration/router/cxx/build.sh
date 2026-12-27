@@ -37,7 +37,9 @@ if [ ! -f "$ADS_LIB" ]; then
 		-DWITH_TLS=OFF \
 		-DWITH_TESTS=OFF \
 		-DWITH_EXAMPLES=OFF >/dev/null
-	cmake --build "$BUILD" --target AdsLib -j"$(nproc)" >/dev/null
+	# nproc is Linux-only; fall back to sysctl (macOS) then a safe default.
+	JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)"
+	cmake --build "$BUILD" --target AdsLib -j"$JOBS" >/dev/null
 else
 	echo "== AdsLib already built: $ADS_LIB =="
 fi

@@ -1,7 +1,7 @@
-# CI gate: the full Go test suite on Linux and Windows, plus the formatting
-# and vet checks, staticcheck, and the C++ AdsLib integration harnesses on
-# Linux. Also usable as a reusable workflow (workflow_call) — the release
-# pipeline runs it as the test gate before publishing anything.
+# CI gate: the full Go test suite on Linux, macOS and Windows, plus the
+# formatting and vet checks, staticcheck, and the C++ AdsLib integration
+# harnesses on Linux. Also usable as a reusable workflow (workflow_call) —
+# the release pipeline runs it as the test gate before publishing anything.
 #
 # The C++ job checks out the ADS submodule (the vendored Beckhoff/ADS
 # reference the harnesses build against); the Go jobs need no submodule
@@ -135,7 +135,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
 
