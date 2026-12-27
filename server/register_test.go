@@ -226,7 +226,7 @@ func TestServeLoop(t *testing.T) {
 
 	// 3. Closing the conn ends Serve with io.EOF.
 	cliConn.Close()
-	if err := <-done; err != io.EOF {
+	if err := <-done; !errors.Is(err, io.EOF) {
 		t.Errorf("Serve returned %v, want io.EOF", err)
 	}
 }
@@ -346,7 +346,7 @@ func TestServeConcurrentGuard(t *testing.T) {
 
 	// First conn dies; a fresh Serve then succeeds.
 	cliConn1.Close()
-	if err := <-done; err != io.EOF {
+	if err := <-done; !errors.Is(err, io.EOF) {
 		t.Fatalf("first Serve err = %v, want io.EOF", err)
 	}
 	srvConn3, cliConn3 := net.Pipe()

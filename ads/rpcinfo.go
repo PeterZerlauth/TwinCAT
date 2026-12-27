@@ -2,6 +2,7 @@ package ads
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 )
 
@@ -56,7 +57,7 @@ func ParseRpcMethodInfo(b []byte) (RpcMethodInfo, error) {
 	}
 	params := func(n uint32) ([]RpcParamInfo, error) {
 		if uint64(off)+uint64(n)*8 > uint64(len(b)) {
-			return nil, fmt.Errorf("ads: rpc declaration params truncated")
+			return nil, errors.New("ads: rpc declaration params truncated")
 		}
 		out := make([]RpcParamInfo, n)
 		for i := range out {

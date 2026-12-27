@@ -90,7 +90,7 @@ func TestHooksOnReadOverride(t *testing.T) {
 		return nil, symError(ads.ErrAccessDenied.Code, "hook denies")
 	}
 	payload = callRead(readPayload(ads.IGrpSymValByHnd, 1, 4))
-	if len(payload) != 8 || u32At(payload, 0) != uint32(ads.ErrAccessDenied.Code) ||
+	if len(payload) != 8 || u32At(payload, 0) != ads.ErrAccessDenied.Code ||
 		u32At(payload, 4) != 0 {
 		t.Errorf("read error payload = %v, want {AccessDenied, 0}", payload)
 	}
@@ -136,7 +136,7 @@ func TestHooksOnWriteOverride(t *testing.T) {
 
 	// Hook error reaches the client as the result code.
 	_, payload = call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 2, 1, 0))
-	if len(payload) != 4 || u32At(payload, 0) != uint32(ads.ErrAccessDenied.Code) {
+	if len(payload) != 4 || u32At(payload, 0) != ads.ErrAccessDenied.Code {
 		t.Errorf("hook error payload = %v, want {AccessDenied}", payload)
 	}
 
@@ -185,7 +185,7 @@ func TestHooksOnReadWriteOverride(t *testing.T) {
 
 	// Hook error: 8-byte read-error shape.
 	_, payload = call(t, s, ads.CmdReadWrite, rwPayload(ads.IGrpSymValByHnd, 1, 4))
-	if len(payload) != 8 || u32At(payload, 0) != uint32(ads.ErrDeviceError.Code) {
+	if len(payload) != 8 || u32At(payload, 0) != ads.ErrDeviceError.Code {
 		t.Errorf("hook error payload = %v, want {DeviceError, 0}", payload)
 	}
 }
@@ -230,7 +230,7 @@ func TestHooksOnReadBySymbol(t *testing.T) {
 	// Hook error: 8-byte read-error.
 	_, payload = call(t, s, ads.CmdRead,
 		readPayload(ads.IGrpSymValByName, 0, 4, []byte("MAIN.nope")...))
-	if len(payload) != 8 || u32At(payload, 0) != uint32(ads.ErrSymbolNotFound.Code) {
+	if len(payload) != 8 || u32At(payload, 0) != ads.ErrSymbolNotFound.Code {
 		t.Errorf("symbolic read error payload = %v, want {SymbolNotFound, 0}", payload)
 	}
 }

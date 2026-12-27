@@ -2,6 +2,7 @@ package ads
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -170,7 +171,7 @@ func TestEncodeStructValueErrors(t *testing.T) {
 	if err == nil {
 		t.Fatal("want error")
 	}
-	if !bytes.Contains([]byte(err.Error()), []byte("count")) {
+	if !strings.Contains(err.Error(), "count") {
 		t.Errorf("error = %q, want the field name", err)
 	}
 }

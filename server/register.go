@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"sync/atomic"
@@ -19,7 +20,7 @@ func (s *Server) Register(conn net.Conn) error {
 	port := s.port
 	s.mu.Unlock()
 	if port == 0 {
-		return fmt.Errorf("server: Register: no AMS port (NewServer(name, port) sets it)")
+		return errors.New("server: Register: no AMS port (NewServer(name, port) sets it)")
 	}
 	payload := ads.RegisterPortRequest{Port: port}.Encode()
 	hdr := ads.Header{
@@ -71,7 +72,7 @@ func (s *Server) Serve(conn net.Conn) error {
 	s.notifyMu.Lock()
 	if s.connW != nil {
 		s.notifyMu.Unlock()
-		return fmt.Errorf("server: Serve: already serving on another connection")
+		return errors.New("server: Serve: already serving on another connection")
 	}
 	s.connW = &connWriter{conn: conn}
 	s.notifyMu.Unlock()

@@ -1,6 +1,8 @@
 package router
 
 import (
+	"errors"
+
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
@@ -17,9 +19,9 @@ func (r *Router) handleControlFrame(conn *amsConn, hdr ads.Header, payload []byt
 
 	switch hdr.CmdId {
 	case ads.CmdRegisterPort:
-		result, respPayload = r.registerPort(conn, hdr, payload)
+		result, respPayload = r.registerPort(conn, payload)
 	default:
-		result = uint32(ads.ErrServiceNotSupported.Code)
+		result = ads.ErrServiceNotSupported.Code
 		respPayload = ads.ResultResponse{Result: result}.Encode()
 	}
 
@@ -29,11 +31,11 @@ func (r *Router) handleControlFrame(conn *amsConn, hdr ads.Header, payload []byt
 
 // registerPort handles CmdRegisterPort.
 // A server declares its port; port 0 registers a client.
-func (r *Router) registerPort(conn *amsConn, hdr ads.Header, payload []byte) (uint32, []byte) {
+func (r *Router) registerPort(conn *amsConn, payload []byte) (uint32, []byte) {
 	req, err := ads.ParseRegisterPortRequest(payload)
 	if err != nil {
-		return uint32(ads.ErrClientInvalidParam.Code),
-			ads.ResultResponse{Result: uint32(ads.ErrClientInvalidParam.Code)}.Encode()
+		return ads.ErrClientInvalidParam.Code,
+			ads.ResultResponse{Result: ads.ErrClientInvalidParam.Code}.Encode()
 	}
 
 	r.mu.Lock()
@@ -41,13 +43,21 @@ func (r *Router) registerPort(conn *amsConn, hdr ads.Header, payload []byte) (ui
 
 	if req.Port == 0 {
 		if _, err := r.ensureClientPort(conn); err != nil {
-			code := uint32(err.(*ads.Error).Code)
+			code := func() *ads.Error {
+				target := &ads.Error{}
+				_ = errors.As(err, &target)
+				return target
+			}().Code
 			return code, ads.ResultResponse{Result: code}.Encode()
 		}
 		return 0, ads.ResultResponse{Result: 0}.Encode()
 	}
 	if err := r.bindPort(req.Port, kindServer, conn, nil); err != nil {
-		code := uint32(err.(*ads.Error).Code)
+		code := func() *ads.Error {
+			target := &ads.Error{}
+			_ = errors.As(err, &target)
+			return target
+		}().Code
 		return code, ads.ResultResponse{Result: code}.Encode()
 	}
 	return 0, ads.ResultResponse{Result: 0}.Encode()
@@ -67,5 +77,5 @@ func (r *Router) writeResponse(conn *amsConn, req ads.Header, src ads.Addr, erro
 		ErrorCode:   errorCode,
 		InvokeId:    req.InvokeId,
 	}
-	writeFrame(conn, resp, payload)
+	_ = writeFrame(conn, resp, payload)
 }

@@ -115,7 +115,7 @@ func (r *Router) bind() (ln net.Listener, ok bool, err error) {
 	r.mu.Lock()
 	if r.ln != nil {
 		r.mu.Unlock()
-		ln.Close()
+		_ = ln.Close()
 		return nil, false, nil // already serving
 	}
 	r.ln = ln
@@ -162,7 +162,7 @@ func (r *Router) startTLSListener() error {
 	r.mu.Lock()
 	if r.tlsLn != nil {
 		r.mu.Unlock()
-		ln.Close()
+		_ = ln.Close()
 		return nil // already serving
 	}
 	r.tlsLn = ln
@@ -196,7 +196,7 @@ func (r *Router) serveTLSConn(conn net.Conn) {
 	ac := &amsConn{Conn: conn, isTLS: true}
 	defer func() {
 		r.cleanupConn(ac)
-		conn.Close()
+		_ = conn.Close()
 	}()
 
 	tlsConn, ok := conn.(*tls.Conn)
@@ -313,14 +313,14 @@ func (r *Router) Stop() error {
 	r.mu.Unlock()
 
 	if ln != nil {
-		ln.Close()
+		_ = ln.Close()
 	}
 	if tlsLn != nil {
-		tlsLn.Close()
+		_ = tlsLn.Close()
 	}
 	for _, p := range ports {
 		if p.conn != nil {
-			p.conn.Close()
+			_ = p.conn.Close()
 		}
 	}
 	for _, rt := range routes {

@@ -9,10 +9,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +27,7 @@ const adstoolTimeout = 30 * time.Second
 func runAdstool(t *testing.T, bin, gwAddr string, stdin []byte, args ...string) (stdout, stderr string, exitCode int, timedOut bool) {
 	t.Helper()
 
-	target := routerNetIDStr + ":" + fmt.Sprint(serverPort)
+	target := routerNetIDStr + ":" + strconv.Itoa(serverPort)
 	fullArgs := append([]string{target, "--gw=" + gwAddr}, args...)
 
 	ctx, cancel := context.WithTimeout(context.Background(), adstoolTimeout)
@@ -268,11 +268,11 @@ func TestAdsToolFile(t *testing.T) {
 	gw := r.Address()
 
 	hostPath := func(rel string) string { return filepath.Join(root, rel) }
-	hostContent := func(t2 *testing.T, rel string) string {
-		t2.Helper()
+	hostContent := func(t *testing.T, rel string) string {
+		t.Helper()
 		b, err := os.ReadFile(hostPath(rel))
 		if err != nil {
-			t2.Fatalf("host file %s: %v", rel, err)
+			t.Fatalf("host file %s: %v", rel, err)
 		}
 		return string(b)
 	}

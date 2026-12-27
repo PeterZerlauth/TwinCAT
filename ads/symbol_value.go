@@ -8,7 +8,7 @@ import (
 
 // EncodeValue encodes v per the ADS data type code.
 // Integers also accept plain Go int, range-checked.
-func EncodeValue(dataType uint32, v any) ([]byte, error) {
+func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funlen // one case per ADS type
 	switch dataType {
 	case DTBool:
 		b, ok := v.(bool)
@@ -167,14 +167,16 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) {
 		}
 		return append(make([]byte, 0, len(b)), b...), nil
 	case DTString, DTWString:
-		return nil, fmt.Errorf("ads: encode %s: buffer size unknown; use ads.EncodePlcString/EncodePlcWString with the symbol's wire size", DataTypeName(dataType))
+		return nil, fmt.Errorf("ads: encode %s: buffer size unknown; "+
+			"use ads.EncodePlcString/EncodePlcWString with the symbol's wire size",
+			DataTypeName(dataType))
 	default:
 		return nil, fmt.Errorf("ads: unsupported data type 0x%X", dataType)
 	}
 }
 
 // DecodeValue decodes b per the ADS data type code.
-func DecodeValue(dataType uint32, b []byte) (any, error) {
+func DecodeValue(dataType uint32, b []byte) (any, error) { //nolint:gocyclo // one case per ADS type
 	switch dataType {
 	case DTBool:
 		if len(b) < 1 {

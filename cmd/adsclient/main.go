@@ -8,7 +8,7 @@ import (
 
 func main() {
 	c := client.NewClient()
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 
 	// Connect to the example adsserver on localhost.
 	if err := c.Connect("127.0.0.1.1.1", 26000); err != nil {

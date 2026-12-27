@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"sort"
 
@@ -16,7 +17,7 @@ const symbolInfoReadSize = 1 << 16
 // (0xF003), caching the result.
 func (c *Client) CreateVariableHandle(name string) (uint32, error) {
 	if name == "" {
-		return 0, fmt.Errorf("client: empty symbol name")
+		return 0, errors.New("client: empty symbol name")
 	}
 
 	c.stateMu.Lock()
@@ -194,7 +195,7 @@ func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error) {
 // (0xF009) without handle lookup or cache updates.
 func (c *Client) SymbolInfoRaw(name string) ([]byte, error) {
 	if name == "" {
-		return nil, fmt.Errorf("client: empty symbol name")
+		return nil, errors.New("client: empty symbol name")
 	}
 	req := ads.ReadRequest{IGroup: ads.IGrpSymInfoByNameEx, Size: symbolInfoReadSize}
 	payload := append(req.Encode(), []byte(name)...)

@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/binary"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -144,7 +146,7 @@ func (rt *route) ensureConn() (*amsConn, error) {
 				// DelRoute ran during the dial: drop the
 				// orphaned conn so it can't outlive the route.
 				rt.mu.Unlock()
-				conn.Close()
+				_ = conn.Close()
 				return nil, ads.ErrMissingRoute
 			}
 			rt.conn = conn
@@ -189,25 +191,25 @@ func (rt *route) dialTLS() (*amsConn, error) {
 
 	// For SelfSigned, verify the fingerprint
 	// after the handshake.
-	if rt.tls.Mode == "SelfSigned" {
+	if rt.tls.Mode == modeSelfSigned {
 		if len(tlsConn.ConnectionState().PeerCertificates) == 0 {
-			tlsConn.Close()
-			return nil, fmt.Errorf("self-signed mode: no peer certificate")
+			_ = tlsConn.Close()
+			return nil, errors.New("self-signed mode: no peer certificate")
 		}
 
 		peerCert := tlsConn.ConnectionState().PeerCertificates[0]
 
 		// Compute SHA-256 fingerprint of the peer certificate.
 		fingerprint := sha256.Sum256(peerCert.Raw)
-		fingerprintHex := fmt.Sprintf("%x", fingerprint)
+		fingerprintHex := hex.EncodeToString(fingerprint[:])
 
 		match, err := ads.FingerprintMatches(fingerprint[:], rt.tls.Fingerprint)
 		if err != nil {
-			tlsConn.Close()
+			_ = tlsConn.Close()
 			return nil, fmt.Errorf("fingerprint comparison: %w", err)
 		}
 		if !match {
-			tlsConn.Close()
+			_ = tlsConn.Close()
 			return nil, fmt.Errorf("fingerprint mismatch: got %s, want %s", fingerprintHex, rt.tls.Fingerprint)
 		}
 	}
@@ -215,7 +217,7 @@ func (rt *route) dialTLS() (*amsConn, error) {
 	// Perform the TlsConnectInfo handshake
 	// (client half).
 	if err := exchangeTlsConnectInfo(tlsConn, rt.owner.netId, rt.tls); err != nil {
-		tlsConn.Close()
+		_ = tlsConn.Close()
 		return nil, err
 	}
 
@@ -236,7 +238,7 @@ func exchangeTlsConnectInfo(conn net.Conn, localNetId ads.NetId, cfg *TlsConfig)
 		}
 		req.Hostname = h
 	}
-	if cfg.Mode == "SelfSigned" {
+	if cfg.Mode == modeSelfSigned {
 		req.Flags |= ads.FlagSelfSigned
 	}
 	if cfg.Username != "" || cfg.Password != "" {
@@ -271,10 +273,10 @@ func exchangeTlsConnectInfo(conn net.Conn, localNetId ads.NetId, cfg *TlsConfig)
 		return fmt.Errorf("tls connect info refused: error code %d", resp.Error)
 	}
 	if resp.Flags&ads.FlagResponse == 0 {
-		return fmt.Errorf("tls connect info response missing FLAG_RESPONSE")
+		return errors.New("tls connect info response missing FLAG_RESPONSE")
 	}
 	if resp.Flags&ads.FlagAmsAllowed == 0 {
-		return fmt.Errorf("tls connect info response missing FLAG_AMS_ALLOWED")
+		return errors.New("tls connect info response missing FLAG_AMS_ALLOWED")
 	}
 	return nil
 }
@@ -288,7 +290,7 @@ func (rt *route) close() {
 	rt.conn = nil
 	rt.mu.Unlock()
 	if c != nil {
-		c.Close()
+		_ = c.Close()
 	}
 }
 
@@ -312,7 +314,7 @@ func (rt *route) readLoop() {
 		rt.conn = nil
 	}
 	rt.mu.Unlock()
-	c.Close()
+	_ = c.Close()
 }
 
 // normalizeGateway appends the default router port

@@ -1,0 +1,112 @@
+# golangci-lint v2 configuration.
+#
+# The standard set (errcheck, govet, ineffassign, staticcheck, unused) is
+# always on; the enable list below adds the repo's adopted linters.
+#
+# Deliberately NOT enabled (they fight established design):
+#   gosec     — G115 fires on every uint32 codec conversion (sizes are
+#               validated before conversion); G30x fire on the jailed
+#               file service; G204 on opt-in process spawning; G402 on
+#               the intentional TLS S1-S4 settings.
+#   err113    — demands sentinel errors; the repo uses context-rich
+#               dynamic errors by design ("ads: array encode: %d ...").
+#   noctx     — the client is synchronous and context-free by design
+#               (mirrors the C++ AdsSyncApi blocking style).
+#   wrapcheck — treats the in-module ads package as external; ads.Check
+#               and parse errors already carry op context, so re-wrapping
+#               at every boundary would duplicate it.
+version: "2"
+
+run:
+  timeout: 5m
+  # Show every occurrence; the default cap hides
+  # repeats of identical messages.
+  max-same-issues: 0
+  # Lint the cxx-gated integration harness files too.
+  build-tags:
+    - cxx
+
+linters:
+  enable:
+    - asasalint
+    - asciicheck
+    - bidichk
+    - bodyclose
+    - containedctx
+    - contextcheck
+    - copyloopvar
+    - durationcheck
+    - errchkjson
+    - errorlint
+    - exptostd
+    - fatcontext
+    - forcetypeassert
+    - funlen
+    - gochecknoinits
+    - gochecksumtype
+    - gocritic
+    - gocyclo
+    - godot
+    - godox
+    - goconst
+    - goprintffuncname
+    - lll
+    - makezero
+    - mirror
+    - misspell
+    - nakedret
+    - nestif
+    - nilerr
+    - nilnesserr
+    - nilnil
+    - nolintlint
+    - perfsprint
+    - prealloc
+    - predeclared
+    - recvcheck
+    - reassign
+    - rowserrcheck
+    - sqlclosecheck
+    - testableexamples
+    - thelper
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - usetesting
+    - whitespace
+
+  settings:
+    funlen:
+      lines: 100
+      statements: 60
+    gocyclo:
+      min-complexity: 25
+    gocritic:
+      # singleCaseSwitch is pure style; single-case switches are often
+      # deliberate structure (type switches kept extensible).
+      disabled-checks:
+        - singleCaseSwitch
+    lll:
+      line-length: 120
+    nestif:
+      min-complexity: 5
+
+  exclusions:
+    rules:
+      # Test tables and harnesses repeat strings, run long, and ignore
+      # cleanup errors; production code is held to the stricter limits.
+      - path: _test\.go
+        linters:
+          - errcheck
+          - funlen
+          - goconst
+          - gocyclo
+          - lll
+          - nestif
+          - unparam
+
+      # The sweep harness names operations by string; the
+      # repetition IS the command table.
+      - path: benchmark/
+        linters:
+          - goconst

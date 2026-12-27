@@ -26,7 +26,7 @@ func (s *Server) SharedCores() uint32 {
 
 // startProcess serves SYSTEMSERVICE_STARTPROCESS (500)
 // on CmdWrite, spawning the application as a child.
-func (s *Server) startProcess(iOffset uint32, data []byte) error {
+func (s *Server) startProcess(data []byte) error {
 	s.mu.Lock()
 	enabled := s.procsEnabled
 	s.mu.Unlock()

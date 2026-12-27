@@ -74,10 +74,10 @@ func (s *Server) handleAddDevNote(src ads.Addr, payload []byte) []byte {
 		return s.resultPayload(errorCode(err))
 	}
 	if req.TransMode != ads.TransServerCycle && req.TransMode != ads.TransServerOnCha {
-		return s.resultPayload(uint32(ads.ErrTransModeNotSupported.Code))
+		return s.resultPayload(ads.ErrTransModeNotSupported.Code)
 	}
 	if req.IGroup != ads.IGrpSymValByHnd {
-		return s.resultPayload(uint32(ads.ErrInvalidGroup.Code))
+		return s.resultPayload(ads.ErrInvalidGroup.Code)
 	}
 	sym, err := s.table.GetByHandle(req.IOffset)
 	if err != nil {
@@ -86,10 +86,10 @@ func (s *Server) handleAddDevNote(src ads.Addr, payload []byte) []byte {
 	// A watch smaller than the symbol is rejected:
 	// the client aborts the push stream otherwise.
 	if req.CbSample < uint32(len(sym.Value)) {
-		return s.resultPayload(uint32(ads.ErrInvalidWatchSize.Code))
+		return s.resultPayload(ads.ErrInvalidWatchSize.Code)
 	}
 	if req.TransMode == ads.TransServerCycle && req.CycleTime < minCycleTime {
-		return s.resultPayload(uint32(ads.ErrDeviceInvalidParam.Code))
+		return s.resultPayload(ads.ErrDeviceInvalidParam.Code)
 	}
 
 	s.notifyMu.Lock()
@@ -97,7 +97,7 @@ func (s *Server) handleAddDevNote(src ads.Addr, payload []byte) []byte {
 	// path has none, so ADD fails there.
 	if s.connW == nil {
 		s.notifyMu.Unlock()
-		return s.resultPayload(uint32(ads.ErrNotifyClientUnknown.Code))
+		return s.resultPayload(ads.ErrNotifyClientUnknown.Code)
 	}
 	h := s.nextNotify + 1
 	if h == 0 { // wrapped: 0 is never a valid hNotify
@@ -130,7 +130,7 @@ func (s *Server) handleAddDevNote(src ads.Addr, payload []byte) []byte {
 // An unknown handle is ErrNotifyHandleInvalid.
 func (s *Server) handleDelDevNote(payload []byte) []byte {
 	if len(payload) < 4 {
-		return s.resultPayload(uint32(ads.ErrDeviceInvalidParam.Code))
+		return s.resultPayload(ads.ErrDeviceInvalidParam.Code)
 	}
 	h := binary.LittleEndian.Uint32(payload[0:4])
 	s.notifyMu.Lock()
@@ -141,7 +141,7 @@ func (s *Server) handleDelDevNote(payload []byte) []byte {
 	}
 	s.notifyMu.Unlock()
 	if !ok {
-		return s.resultPayload(uint32(ads.ErrNotifyHandleInvalid.Code))
+		return s.resultPayload(ads.ErrNotifyHandleInvalid.Code)
 	}
 	return s.resultPayload(0)
 }

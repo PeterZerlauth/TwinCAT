@@ -8,12 +8,12 @@ package integration
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -162,7 +162,7 @@ func TestCppClientThroughGoServer(t *testing.T) {
 	r := startRouter(t, routerNetID)
 	startGoServer(t, r, "", false)
 
-	args := []string{routerNetIDStr, r.Address(), fmt.Sprint(serverPort), serverName}
+	args := []string{routerNetIDStr, r.Address(), strconv.Itoa(serverPort), serverName}
 	out, se, runErr, timedOut := runClient(t, clientBin, args, 90*time.Second)
 	checkClientRun(t, out, se, runErr, timedOut)
 }

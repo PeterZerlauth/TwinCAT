@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"sync"
 	"time"
 
@@ -83,7 +84,7 @@ func DialTimeout(gateway string, timeout time.Duration) (*Client, error) {
 	}
 	addr := gateway
 	if _, _, err := net.SplitHostPort(gateway); err != nil {
-		addr = net.JoinHostPort(gateway, fmt.Sprint(ads.DefaultRouterPort))
+		addr = net.JoinHostPort(gateway, strconv.Itoa(ads.DefaultRouterPort))
 	}
 
 	conn, err := net.DialTimeout("tcp", addr, ads.DefaultTimeout)
@@ -122,7 +123,7 @@ func (c *Client) connectRouter() error {
 		return nil
 	}
 
-	addr := net.JoinHostPort("127.0.0.1", fmt.Sprint(ads.DefaultRouterPort))
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(ads.DefaultRouterPort))
 	conn, err := net.DialTimeout("tcp", addr, ads.DefaultTimeout)
 	if err != nil {
 		return fmt.Errorf("client: dial %s: %w", addr, err)
@@ -221,7 +222,7 @@ func (c *Client) portConnect() error {
 	if _, err := io.ReadFull(conn, buf); err != nil {
 		return fmt.Errorf("client: PortConnect: %w", err)
 	}
-	conn.SetDeadline(time.Time{})
+	_ = conn.SetDeadline(time.Time{})
 
 	netId, port, err := ads.ParsePortConnectResponse(buf)
 	if err != nil {
@@ -352,7 +353,7 @@ func (c *Client) requestSplit(
 	}
 	frame := ads.EncodeFrameSplit(hdr, pre, data)
 	n, err := conn.Write(frame)
-	conn.SetWriteDeadline(time.Time{})
+	_ = conn.SetWriteDeadline(time.Time{})
 	if err != nil {
 		return ads.Header{}, nil, fmt.Errorf("client: write: %w", err)
 	}

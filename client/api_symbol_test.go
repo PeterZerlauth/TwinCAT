@@ -86,7 +86,7 @@ func TestListSymbolsAPI(t *testing.T) {
 		if group != ads.IGrpSymUploadInfo {
 			return nil
 		}
-		return &fakeResp{payload: readErrPayload(uint32(ads.ErrDeviceError.Code))}
+		return &fakeResp{payload: readErrPayload(ads.ErrDeviceError.Code)}
 	})
 	if _, err := badInfo.ListSymbols(); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("ListSymbols error = %v, want ErrDeviceError", err)
@@ -131,7 +131,7 @@ func TestSymbolInfoAndTypedIO(t *testing.T) {
 			group, offset, _, data := parseReadReq(t, payload)
 			if group != ads.IGrpSymValByHnd || offset != 2 {
 				t.Errorf("write = group %#x offset %d, want 0xF005 offset 2", group, offset)
-				return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
+				return &fakeResp{payload: writeErrPayload(ads.ErrDeviceError.Code)}
 			}
 			atomic.AddInt32(&writeHits, 1)
 			if len(data) != 4 || binary.LittleEndian.Uint32(data) != 9 {
@@ -261,7 +261,7 @@ func TestDataTypeAPI(t *testing.T) {
 		if group != ads.IGrpSymUploadInfo {
 			return nil
 		}
-		return &fakeResp{payload: readErrPayload(uint32(ads.ErrDeviceError.Code))}
+		return &fakeResp{payload: readErrPayload(ads.ErrDeviceError.Code)}
 	})
 	if _, err := bad.DataTypes(); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("DataTypes error = %v, want ErrDeviceError", err)
@@ -305,7 +305,7 @@ func TestStringTypedIO(t *testing.T) {
 			group, offset, _, data := parseReadReq(t, payload)
 			if group != ads.IGrpSymValByHnd {
 				t.Errorf("write = group %#x, want 0xF005", group)
-				return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
+				return &fakeResp{payload: writeErrPayload(ads.ErrDeviceError.Code)}
 			}
 			atomic.AddInt32(&writeHits, 1)
 			switch offset {
@@ -389,7 +389,7 @@ func TestBigTypeTypedIO(t *testing.T) {
 			group, offset, _, data := parseReadReq(t, payload)
 			if group != ads.IGrpSymValByHnd {
 				t.Errorf("write = group %#x, want 0xF005", group)
-				return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
+				return &fakeResp{payload: writeErrPayload(ads.ErrDeviceError.Code)}
 			}
 			atomic.AddInt32(&writeHits, 1)
 			if offset != 1 {
@@ -498,7 +498,7 @@ func TestDownloadSymbolsAPI(t *testing.T) {
 	// Error results propagate.
 	c2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWrite {
-			return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
+			return &fakeResp{payload: writeErrPayload(ads.ErrDeviceError.Code)}
 		}
 		return nil
 	})
@@ -544,7 +544,7 @@ func TestReadByNameAPI(t *testing.T) {
 		if group != ads.IGrpSymValByName {
 			return nil
 		}
-		return &fakeResp{payload: readErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+		return &fakeResp{payload: readErrPayload(ads.ErrSymbolNotFound.Code)}
 	})
 	if _, err := nf.ReadByName("MAIN.x", 4); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("ReadByName unknown = %v, want ErrSymbolNotFound", err)

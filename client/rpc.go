@@ -43,10 +43,10 @@ type rpcKey struct {
 // object at symbolPath; declarations are cached.
 func (c *Client) InvokeRpcMethod(symbolPath, methodName string, in ...any) (any, []any, error) {
 	if symbolPath == "" {
-		return nil, nil, fmt.Errorf("client: InvokeRpcMethod: empty symbol path")
+		return nil, nil, errors.New("client: InvokeRpcMethod: empty symbol path")
 	}
 	if methodName == "" {
-		return nil, nil, fmt.Errorf("client: InvokeRpcMethod: empty method name")
+		return nil, nil, errors.New("client: InvokeRpcMethod: empty method name")
 	}
 	key := rpcKey{path: symbolPath, method: methodName}
 	info, err := c.rpcInfoFor(key)
@@ -112,7 +112,7 @@ func (c *Client) rpcInfoFor(key rpcKey) (*rpcMethodInfo, error) {
 		return nil, err
 	}
 	if rr.Result != 0 {
-		if rr.Result == uint32(ads.ErrSymbolNotFound.Code) {
+		if rr.Result == ads.ErrSymbolNotFound.Code {
 			c.invalidateRpcInfo(key)
 		}
 		return nil, ads.Check(rr.Result, "client.InvokeRpcMethod")

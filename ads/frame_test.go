@@ -95,7 +95,8 @@ func TestDecodeFrameSkipsMismatchedAoELength(t *testing.T) {
 // TestDecodeFrameSkipsShortFrame skips short frames.
 func TestDecodeFrameSkipsShortFrame(t *testing.T) {
 	// Declared length 10 (< 32): skipped.
-	short := []byte{0x00, 0x00, 0x0a, 0x00, 0x00, 0x00}
+	short := make([]byte, 0, 16)
+	short = append(short, 0x00, 0x00, 0x0a, 0x00, 0x00, 0x00)
 	short = append(short, bytes.Repeat([]byte{0xEE}, 10)...)
 
 	good := goldenHeaderStruct()

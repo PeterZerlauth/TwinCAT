@@ -55,7 +55,10 @@ func (t *SymbolTable) Add(name string, dataType uint32, value []byte, writable b
 
 // AddWithTypeName is Add plus an explicit type name.
 // An empty name derives the wire name from dataType.
-func (t *SymbolTable) AddWithTypeName(name string, dataType uint32, typeName string, value []byte, writable bool) (*Symbol, error) {
+func (t *SymbolTable) AddWithTypeName(
+	name string, dataType uint32, typeName string,
+	value []byte, writable bool,
+) (*Symbol, error) {
 	if name == "" {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code, "add symbol: empty name")
 	}
@@ -287,7 +290,7 @@ func (t *SymbolTable) Download(blob []byte) error {
 
 // blobLocked builds the upload blob; hold t.mu.
 func (t *SymbolTable) blobLocked() []byte {
-	var blob []byte
+	blob := make([]byte, 0, len(t.order))
 	for _, s := range t.order {
 		blob = append(blob, encodeSymbolEntry(s)...)
 	}

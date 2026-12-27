@@ -70,10 +70,10 @@ func (s *Server) fileOpen(req ads.ReadWriteRequest) ([]byte, error) {
 		} else {
 			oFlags |= os.O_TRUNC
 		}
-		if flags&ads.FOpenEnsureDir != 0 {
-			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-				return nil, fileErr(err, "file open")
-			}
+	}
+	if writable && flags&ads.FOpenEnsureDir != 0 {
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			return nil, fileErr(err, "file open")
 		}
 	}
 	f, err := os.OpenFile(full, oFlags, 0o644)

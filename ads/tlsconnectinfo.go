@@ -120,11 +120,13 @@ func (t TlsConnectInfo) Encode() []byte {
 		rest = append(rest, 0)
 	}
 
-	// Total length (fixed + variable).
+	// Total length (fixed + variable); one allocation.
 	totalLen := 64 + len(rest)
 	binary.LittleEndian.PutUint16(fixed[0:2], uint16(totalLen))
 
-	return append(fixed, rest...)
+	out := make([]byte, 0, totalLen)
+	out = append(out, fixed...)
+	return append(out, rest...)
 }
 
 // DecodeTlsConnectInfo parses a TlsConnectInfo.
@@ -188,7 +190,6 @@ func DecodeTlsConnectInfo(b []byte) (TlsConnectInfo, error) {
 			return TlsConnectInfo{}, errors.New("ads: TlsConnectInfo: truncated password")
 		}
 		t.Password = string(rest[restPos : restPos+pwdLen-1]) // exclude NUL
-		restPos += pwdLen
 	}
 
 	t.Hostname = hostname

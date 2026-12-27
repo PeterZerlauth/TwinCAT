@@ -177,12 +177,13 @@ func TestParseStateResponse(t *testing.T) {
 func TestParseDeviceInfoResponse(t *testing.T) {
 	name := make([]byte, 16)
 	copy(name, "TwinCAT 3 PLC")
-	payload := []byte{
+	payload := make([]byte, 0, 8+len(name))
+	payload = append(payload,
 		0x00, 0x00, 0x00, 0x00, // result
 		0x03,       // version
 		0x01,       // revision
 		0x2C, 0x01, // build 300
-	}
+	)
 	payload = append(payload, name...)
 	r, err := ParseDeviceInfoResponse(payload)
 	if err != nil {
@@ -202,10 +203,11 @@ func TestParseDeviceInfoResponse(t *testing.T) {
 // ParseDeviceInfoResponse cuts name at first NUL.
 func TestParseDeviceInfoResponseNameTerminatesAtNUL(t *testing.T) {
 	name := []byte("AB\x00garbage\x00\x00\x00\x00\x00\x00") // 10 + 6 = 16 bytes
-	payload := []byte{
+	payload := make([]byte, 0, 8+len(name))
+	payload = append(payload,
 		0x00, 0x00, 0x00, 0x00, // result
 		0x01, 0x02, 0x03, 0x04, // version/revision/build
-	}
+	)
 	payload = append(payload, name...)
 	r, err := ParseDeviceInfoResponse(payload)
 	if err != nil {

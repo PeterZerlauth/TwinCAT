@@ -1,6 +1,7 @@
 package router
 
 import (
+	"errors"
 	"net"
 	"strings"
 	"sync"
@@ -79,7 +80,7 @@ func TestAddRouteGatewayMismatch(t *testing.T) {
 func TestEnsureConnAfterRouteClose(t *testing.T) {
 	rt := &route{netId: remoteNetId, gateway: "127.0.0.1:1", owner: newTestRouter()}
 	rt.close()
-	if _, err := rt.ensureConn(); err != ads.ErrMissingRoute {
+	if _, err := rt.ensureConn(); !errors.Is(err, ads.ErrMissingRoute) {
 		t.Fatalf("ensureConn after close = %v, want ErrMissingRoute", err)
 	}
 }

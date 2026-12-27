@@ -31,7 +31,7 @@ func TestDeviceInfoAPI(t *testing.T) {
 	c2 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdReadDeviceInfo {
 			p := deviceInfoRespPayload("X", 1, 1, 1)
-			binary.LittleEndian.PutUint32(p[0:4], uint32(ads.ErrServiceNotSupported.Code))
+			binary.LittleEndian.PutUint32(p[0:4], ads.ErrServiceNotSupported.Code)
 			return &fakeResp{payload: p}
 		}
 		return nil
@@ -76,7 +76,7 @@ func TestStateAPI(t *testing.T) {
 		switch hdr.CmdId {
 		case ads.CmdReadState:
 			p := stateRespPayload(0, 0)
-			binary.LittleEndian.PutUint32(p[0:4], uint32(ads.ErrDeviceError.Code))
+			binary.LittleEndian.PutUint32(p[0:4], ads.ErrDeviceError.Code)
 			return &fakeResp{payload: p}
 		}
 		return nil
@@ -172,7 +172,7 @@ func TestHandleAPI(t *testing.T) {
 		case "MAIN.good\x00":
 			return &fakeResp{payload: readDataPayload(u32LE(7))}
 		default:
-			return &fakeResp{payload: readErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+			return &fakeResp{payload: readErrPayload(ads.ErrSymbolNotFound.Code)}
 		}
 	})
 
@@ -226,7 +226,7 @@ func TestHandleAPI(t *testing.T) {
 	// DeleteVariableHandle error result propagates.
 	relErr := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWrite {
-			return &fakeResp{payload: writeErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+			return &fakeResp{payload: writeErrPayload(ads.ErrSymbolNotFound.Code)}
 		}
 		return nil
 	})

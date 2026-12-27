@@ -14,12 +14,19 @@ func main() {
 	config := flag.String("config", "config.json", "Router configuration")
 	flag.Parse()
 
-	r, err := router.NewRouter(*config)
-	if err != nil {
+	if err := run(*config); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	defer r.Stop()
+}
+
+// run loads the router config and serves until stopped.
+func run(configFile string) error {
+	r, err := router.NewRouter(configFile)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = r.Stop() }()
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
@@ -27,13 +34,9 @@ func main() {
 
 	go func() {
 		<-sig
-		r.Stop()
+		_ = r.Stop()
 	}()
 
 	fmt.Printf("ADS Router listening on %s\n", r.ListenAddr())
-
-	if err := r.Run(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	return r.Run()
 }

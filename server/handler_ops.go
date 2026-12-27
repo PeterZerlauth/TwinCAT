@@ -14,15 +14,15 @@ func (s *Server) handleRead(payload []byte) []byte {
 	if err != nil {
 		return s.readErrorPayload(err)
 	}
-	if name := hookReadName(req.IGroup, tail); name != "" {
-		if s.OnReadBySymbol != nil {
-			data, err := s.OnReadBySymbol(name, int(req.Size))
-			if err != nil && errorCode(err) != 0 {
-				return s.readErrorPayload(err)
-			}
-			return s.readDataPayload(clampRead(data, req.Size))
+	name := hookReadName(req.IGroup, tail)
+	if name != "" && s.OnReadBySymbol != nil {
+		data, err := s.OnReadBySymbol(name, int(req.Size))
+		if err != nil && errorCode(err) != 0 {
+			return s.readErrorPayload(err)
 		}
-	} else if s.OnRead != nil {
+		return s.readDataPayload(clampRead(data, req.Size))
+	}
+	if name == "" && s.OnRead != nil {
 		data, err := s.OnRead(uint(req.IGroup), uint(req.IOffset), int(req.Size))
 		if err != nil && errorCode(err) != 0 {
 			return s.readErrorPayload(err)
@@ -36,6 +36,7 @@ func (s *Server) handleRead(payload []byte) []byte {
 	return s.readDataPayload(data)
 }
 
+//nolint:gocyclo,funlen // command dispatch: one case per index group
 func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error) {
 	// read resolves one read index group to its bytes.
 	// The OnRead hook, when set, serves CmdRead before this.
@@ -160,18 +161,17 @@ func (s *Server) handleWrite(payload []byte) []byte {
 	if err != nil {
 		return s.resultPayload(errorCode(err))
 	}
-	if req.IGroup == ads.IGrpSymValByName {
-		if s.OnWriteBySymbol != nil {
-			name, value, err := splitWriteByName(req.Data)
-			if err != nil {
-				return s.resultPayload(errorCode(err))
-			}
-			if err := s.OnWriteBySymbol(name, value); err != nil && errorCode(err) != 0 {
-				return s.resultPayload(errorCode(err))
-			}
-			return s.resultPayload(0)
+	if req.IGroup == ads.IGrpSymValByName && s.OnWriteBySymbol != nil {
+		name, value, err := splitWriteByName(req.Data)
+		if err != nil {
+			return s.resultPayload(errorCode(err))
 		}
-	} else if s.OnWrite != nil {
+		if err := s.OnWriteBySymbol(name, value); err != nil && errorCode(err) != 0 {
+			return s.resultPayload(errorCode(err))
+		}
+		return s.resultPayload(0)
+	}
+	if req.IGroup != ads.IGrpSymValByName && s.OnWrite != nil {
 		if err := s.OnWrite(uint(req.IGroup), uint(req.IOffset), req.Data); err != nil && errorCode(err) != 0 {
 			return s.resultPayload(errorCode(err))
 		}
@@ -183,7 +183,6 @@ func (s *Server) handleWrite(payload []byte) []byte {
 	return s.resultPayload(0)
 }
 func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
-
 	// write applies one write index group.
 	// Value writes trigger ONCHA notifications.
 	switch iGroup {
@@ -228,7 +227,7 @@ func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 	case ads.IGrpSysServStartProcess:
 		// 500: spawn a host process; gated by
 		// SetProcessSpawning.
-		return s.startProcess(iOffset, data)
+		return s.startProcess(data)
 	case ads.IGrpSysServSetNumProc:
 		// 1200: record the shared-core count.
 		return s.setNumProc(iOffset, data)
@@ -277,15 +276,15 @@ func (s *Server) handleReadWrite(payload []byte) []byte {
 	if err != nil {
 		return s.readErrorPayload(err)
 	}
-	if name := hookReadWriteName(req.IGroup, req.WriteData); name != "" {
-		if s.OnReadWriteBySymbol != nil {
-			data, err := s.OnReadWriteBySymbol(name, int(req.ReadSize), req.WriteData)
-			if err != nil && errorCode(err) != 0 {
-				return s.readErrorPayload(err)
-			}
-			return s.readDataPayload(clampRead(data, req.ReadSize))
+	name := hookReadWriteName(req.IGroup, req.WriteData)
+	if name != "" && s.OnReadWriteBySymbol != nil {
+		data, err := s.OnReadWriteBySymbol(name, int(req.ReadSize), req.WriteData)
+		if err != nil && errorCode(err) != 0 {
+			return s.readErrorPayload(err)
 		}
-	} else if s.OnReadWrite != nil {
+		return s.readDataPayload(clampRead(data, req.ReadSize))
+	}
+	if name == "" && s.OnReadWrite != nil {
 		data, err := s.OnReadWrite(uint(req.IGroup), uint(req.IOffset), int(req.ReadSize), req.WriteData)
 		if err != nil && errorCode(err) != 0 {
 			return s.readErrorPayload(err)
@@ -299,7 +298,6 @@ func (s *Server) handleReadWrite(payload []byte) []byte {
 	return s.readDataPayload(data)
 }
 func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
-
 	// readWrite applies one READ_WRITE index group.
 	// The OnReadWrite hook takes priority when set.
 	switch req.IGroup {

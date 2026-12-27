@@ -19,27 +19,27 @@ func main() {
 	flag.Parse()
 
 	s := server.NewServer(*name, uint16(*port))
-	s.AddSymbol("MAIN.byByte", ads.DTByte, []byte{42})
-	s.AddSymbol("MAIN.byWord", ads.DTWord, []byte{0x02, 0x01})
-	s.AddSymbol("MAIN.dwDWord", ads.DTDWord, []byte{0xE8, 0x03, 0x00, 0x00})
-	s.AddSymbol("MAIN.iInt", ads.DTInt, []byte{0xF9, 0xFF})
-	s.AddSymbol("MAIN.rReal", ads.DTReal, []byte{0x00, 0x00, 0x60, 0x40})
-	s.AddSymbol("MAIN.bBool", ads.DTBool, []byte{1})
+	_ = s.AddSymbol("MAIN.byByte", ads.DTByte, []byte{42})
+	_ = s.AddSymbol("MAIN.byWord", ads.DTWord, []byte{0x02, 0x01})
+	_ = s.AddSymbol("MAIN.dwDWord", ads.DTDWord, []byte{0xE8, 0x03, 0x00, 0x00})
+	_ = s.AddSymbol("MAIN.iInt", ads.DTInt, []byte{0xF9, 0xFF})
+	_ = s.AddSymbol("MAIN.rReal", ads.DTReal, []byte{0x00, 0x00, 0x60, 0x40})
+	_ = s.AddSymbol("MAIN.bBool", ads.DTBool, []byte{1})
 
 	// MAIN.gear is an enum-typed symbol; the wire carries the
 	// base type (DINT) plus the enum type name.
-	s.AddSymbolWithTypeName("MAIN.gear", ads.DTDInt, "E_Gear", []byte{1, 0, 0, 0})
+	_ = s.AddSymbolWithTypeName("MAIN.gear", ads.DTDInt, "E_Gear", []byte{1, 0, 0, 0})
 
 	// MAIN.player is one BIGTYPE struct symbol. Fields are
 	// packed little-endian in declaration order, no padding.
-	s.AddStructSymbol("MAIN.player",
+	_ = s.AddStructSymbol("MAIN.player",
 		ads.Field("Health", ads.DTDInt, int32(100)),
 		ads.StringField("Name", 32, "hero"),
 		ads.Field("Speed", ads.DTReal, float32(3.5)))
 
 	// MAIN.calc hosts an RPC method; RegisterRpc2 reflects
 	// its int32 signature into DINT parameters and return.
-	s.AddSymbol("MAIN.calc", ads.DTBigType, make([]byte, 8))
+	_ = s.AddSymbol("MAIN.calc", ads.DTBigType, make([]byte, 8))
 	if err := server.RegisterRpc2(s, "MAIN.calc", "Sum",
 		func(a, b int32) int32 { return a + b }); err != nil {
 		fmt.Fprintln(os.Stderr, err)

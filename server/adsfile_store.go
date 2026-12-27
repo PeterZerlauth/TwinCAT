@@ -91,12 +91,12 @@ func (fs *FileStore) checkSymlinks(full string) error {
 		}
 		prefix = parent
 	}
-	real, err := filepath.EvalSymlinks(prefix)
+	realPath, err := filepath.EvalSymlinks(prefix)
 	if err != nil {
 		return symError(ads.ErrDeviceInvalidParam.Code,
 			"file path cannot be resolved (dangling symlink?): "+full)
 	}
-	rel, err := filepath.Rel(fs.rootReal, real)
+	rel, err := filepath.Rel(fs.rootReal, realPath)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return symError(ads.ErrDeviceInvalidParam.Code,
 			"file path escapes the file root through a symlink: "+full)

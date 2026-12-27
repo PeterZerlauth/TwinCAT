@@ -32,7 +32,7 @@ func (s *Server) dispatch(src ads.Addr, cmdId uint16, payload []byte) []byte {
 	case ads.CmdDelDevNote:
 		return s.handleDelDevNote(payload)
 	default:
-		return s.resultPayload(uint32(ads.ErrServiceNotSupported.Code))
+		return s.resultPayload(ads.ErrServiceNotSupported.Code)
 	}
 }
 

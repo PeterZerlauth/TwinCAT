@@ -3,6 +3,7 @@ package ads
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 )
 
@@ -86,7 +87,7 @@ func EncodeNulPair(a, b string) []byte {
 func SplitNulPair(data []byte) (string, string, error) {
 	parts := bytes.Split(data, []byte{0})
 	if len(parts) != 3 || len(parts[0]) == 0 || len(parts[1]) == 0 || len(parts[2]) != 0 {
-		return "", "", fmt.Errorf("ads: not <source>\\0<destination>\\0")
+		return "", "", errors.New("ads: not <source>\\0<destination>\\0")
 	}
 	return string(parts[0]), string(parts[1]), nil
 }

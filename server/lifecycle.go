@@ -51,7 +51,7 @@ func (s *Server) StartWithRouter(routerAddr string) error {
 	if s.stopped {
 		s.stopped = false
 		s.startMu.Unlock()
-		conn.Close()
+		_ = conn.Close()
 		return fmt.Errorf("server: Start: stopped before serving: %w", net.ErrClosed)
 	}
 	s.routerConn = conn
@@ -88,14 +88,14 @@ func (s *Server) Stop() {
 	s.routerConn = nil
 	s.startMu.Unlock()
 	if conn != nil {
-		conn.Close()
+		_ = conn.Close()
 	}
 }
 
 // abortStart closes conn and drops it from state
 // unless a Stop already replaced it.
 func (s *Server) abortStart(conn net.Conn) {
-	conn.Close()
+	_ = conn.Close()
 	s.startMu.Lock()
 	if s.routerConn == conn {
 		s.routerConn = nil

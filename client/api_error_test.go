@@ -20,7 +20,7 @@ func TestReadErrorPaths(t *testing.T) {
 	// A header-level not-found clears the cache.
 	c := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
-			return headerErr(uint32(ads.ErrSymbolNotFound.Code))
+			return headerErr(ads.ErrSymbolNotFound.Code)
 		}
 		return nil
 	})
@@ -62,7 +62,7 @@ func TestReadErrorPaths(t *testing.T) {
 			atomic.AddInt32(&lookups, 1)
 			return &fakeResp{payload: readDataPayload(u32LE(3))}
 		case ads.IGrpSymValByName:
-			return headerErr(uint32(ads.ErrSymbolNotFound.Code))
+			return headerErr(ads.ErrSymbolNotFound.Code)
 		}
 		return nil
 	})
@@ -95,7 +95,7 @@ func TestReadErrorPaths(t *testing.T) {
 	// The info fetch fails.
 	iErr := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
-			return headerErr(uint32(ads.ErrSymbolNotFound.Code))
+			return headerErr(ads.ErrSymbolNotFound.Code)
 		}
 		return nil
 	})
@@ -115,7 +115,7 @@ func TestReadErrorPaths(t *testing.T) {
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(blob)}
 		case ads.IGrpSymValByHnd:
-			return headerErr(uint32(ads.ErrDeviceError.Code))
+			return headerErr(ads.ErrDeviceError.Code)
 		}
 		return nil
 	})
@@ -172,7 +172,7 @@ func TestSymbolErrorPaths(t *testing.T) {
 	// DeleteVariableHandle: transport error and parse error.
 	re := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWrite {
-			return headerErr(uint32(ads.ErrDeviceError.Code))
+			return headerErr(ads.ErrDeviceError.Code)
 		}
 		return nil
 	})
@@ -217,7 +217,7 @@ func TestSymbolErrorPaths(t *testing.T) {
 	// ListSymbols: info request error and info parse error.
 	li := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
-			return headerErr(uint32(ads.ErrDeviceError.Code))
+			return headerErr(ads.ErrDeviceError.Code)
 		}
 		return nil
 	})
@@ -247,13 +247,13 @@ func TestSymbolErrorPaths(t *testing.T) {
 		check func(error) bool
 	}{
 		{"transport",
-			func() *fakeResp { return headerErr(uint32(ads.ErrDeviceError.Code)) },
+			func() *fakeResp { return headerErr(ads.ErrDeviceError.Code) },
 			func(err error) bool { return errors.Is(err, ads.ErrDeviceError) }},
 		{"parse",
 			func() *fakeResp { return &fakeResp{payload: []byte{1, 2, 3, 4}} },
 			func(err error) bool { return err != nil }},
 		{"result",
-			func() *fakeResp { return &fakeResp{payload: readErrPayload(uint32(ads.ErrDeviceError.Code))} },
+			func() *fakeResp { return &fakeResp{payload: readErrPayload(ads.ErrDeviceError.Code)} },
 			func(err error) bool { return errors.Is(err, ads.ErrDeviceError) }},
 		{"malformed",
 			func() *fakeResp { return &fakeResp{payload: readDataPayload([]byte{1, 2})} },
@@ -281,13 +281,13 @@ func TestSymbolErrorPaths(t *testing.T) {
 		check func(error) bool
 	}{
 		{"transport",
-			func() *fakeResp { return headerErr(uint32(ads.ErrDeviceError.Code)) },
+			func() *fakeResp { return headerErr(ads.ErrDeviceError.Code) },
 			func(err error) bool { return errors.Is(err, ads.ErrDeviceError) }},
 		{"parse",
 			func() *fakeResp { return &fakeResp{payload: []byte{1, 2, 3, 4}} },
 			func(err error) bool { return err != nil }},
 		{"result",
-			func() *fakeResp { return &fakeResp{payload: readErrPayload(uint32(ads.ErrDeviceError.Code))} },
+			func() *fakeResp { return &fakeResp{payload: readErrPayload(ads.ErrDeviceError.Code)} },
 			func(err error) bool { return errors.Is(err, ads.ErrDeviceError) }},
 		{"malformed",
 			func() *fakeResp { return &fakeResp{payload: readDataPayload([]byte{1, 2})} },
@@ -316,7 +316,7 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 	// Write: transport not-found.
 	w1 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWrite {
-			return headerErr(uint32(ads.ErrSymbolNotFound.Code))
+			return headerErr(ads.ErrSymbolNotFound.Code)
 		}
 		return nil
 	})
@@ -336,7 +336,7 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 	}
 	w3 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWrite {
-			return &fakeResp{payload: writeErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+			return &fakeResp{payload: writeErrPayload(ads.ErrSymbolNotFound.Code)}
 		}
 		return nil
 	})
@@ -347,7 +347,7 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 	// Write: the info fetch fails.
 	wv := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
-			return headerErr(uint32(ads.ErrSymbolNotFound.Code))
+			return headerErr(ads.ErrSymbolNotFound.Code)
 		}
 		return nil
 	})
@@ -358,7 +358,7 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 	// ReadDeviceInfo: transport error.
 	d1 := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdReadDeviceInfo {
-			return headerErr(uint32(ads.ErrDeviceError.Code))
+			return headerErr(ads.ErrDeviceError.Code)
 		}
 		return nil
 	})

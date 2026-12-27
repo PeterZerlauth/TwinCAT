@@ -3,6 +3,7 @@ package ads
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -28,7 +29,8 @@ func EncodePlcString(s string, size int) ([]byte, error) {
 			return nil, fmt.Errorf("ads: encode STRING: invalid UTF-8 in %q at byte %d", s, i)
 		}
 		if r > 0xFF {
-			return nil, fmt.Errorf("ads: encode STRING: %q contains rune %q above U+00FF (STRING is Latin-1); use WSTRING for Unicode", s, r)
+			return nil, fmt.Errorf("ads: encode STRING: %q contains rune %q "+
+				"above U+00FF (STRING is Latin-1); use WSTRING for Unicode", s, r)
 		}
 		out[n] = byte(r)
 		n++
@@ -41,7 +43,7 @@ func EncodePlcString(s string, size int) ([]byte, error) {
 // Latin-1 bytes to UTF-8; stops at first NUL.
 func DecodePlcString(b []byte) (string, error) {
 	if len(b) == 0 {
-		return "", fmt.Errorf("ads: decode STRING: empty buffer")
+		return "", errors.New("ads: decode STRING: empty buffer")
 	}
 	if i := bytes.IndexByte(b, 0); i >= 0 {
 		b = b[:i]
@@ -62,7 +64,8 @@ func DecodePlcString(b []byte) (string, error) {
 // UTF-16LE; size must be even and ≥ 2.
 func EncodePlcWString(s string, size int) ([]byte, error) {
 	if size < 2 || size%2 != 0 {
-		return nil, fmt.Errorf("ads: encode WSTRING: buffer size %d invalid (need an even size ≥ 2: UTF-16 code units + NUL word)", size)
+		return nil, fmt.Errorf("ads: encode WSTRING: buffer size %d invalid "+
+			"(need an even size ≥ 2: UTF-16 code units + NUL word)", size)
 	}
 	units := utf16.Encode([]rune(s))
 	if len(units) > size/2-1 {
@@ -79,7 +82,7 @@ func EncodePlcWString(s string, size int) ([]byte, error) {
 // UTF-16LE to first NUL word; odd length is an error.
 func DecodePlcWString(b []byte) (string, error) {
 	if len(b) == 0 {
-		return "", fmt.Errorf("ads: decode WSTRING: empty buffer")
+		return "", errors.New("ads: decode WSTRING: empty buffer")
 	}
 	if len(b)%2 != 0 {
 		return "", fmt.Errorf("ads: decode WSTRING: odd buffer length %d (WSTRING holds UTF-16LE code units)", len(b))

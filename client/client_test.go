@@ -235,7 +235,7 @@ func TestHeaderErrorCode(t *testing.T) {
 	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdRead:
-			return &fakeResp{code: uint32(ads.ErrPortNotRegistered.Code)}
+			return &fakeResp{code: ads.ErrPortNotRegistered.Code}
 		}
 		return nil
 	})
@@ -254,7 +254,7 @@ func TestPayloadResultError(t *testing.T) {
 		switch hdr.CmdId {
 		case ads.CmdRead:
 			p := make([]byte, 8)
-			binary.LittleEndian.PutUint32(p[0:4], uint32(ads.ErrSymbolNotFound.Code))
+			binary.LittleEndian.PutUint32(p[0:4], ads.ErrSymbolNotFound.Code)
 			return &fakeResp{payload: p}
 		}
 		return nil

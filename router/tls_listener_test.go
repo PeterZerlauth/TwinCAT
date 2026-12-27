@@ -3,6 +3,7 @@ package router
 import (
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
@@ -21,7 +22,11 @@ func freeTestPort(t *testing.T) int {
 	if err != nil {
 		t.Fatalf("reserve port: %v", err)
 	}
-	port := ln.Addr().(*net.TCPAddr).Port
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("listen addr type %T, want *net.TCPAddr", ln.Addr())
+	}
+	port := addr.Port
 	ln.Close()
 	return port
 }
@@ -34,7 +39,7 @@ func certFingerprint(t *testing.T, certFile, keyFile string) string {
 		t.Fatalf("load key pair: %v", err)
 	}
 	sum := sha256.Sum256(pair.Certificate[0])
-	return fmt.Sprintf("%x", sum)
+	return hex.EncodeToString(sum[:])
 }
 
 // tlsHandshakeClient dials TLS and verifies the cert.

@@ -65,7 +65,11 @@ func RegisterRpc2(s *Server, symbolPath, methodName string, fn any) error {
 			if isStringDT(m.In[i].DataType) {
 				// The wire decoded this argument to a Go string; fill the
 				// handler's fixed char-array parameter with it.
-				av, err := stringToCharArray(v.(string), ft.In(i))
+				sv, ok := v.(string)
+				if !ok {
+					return nil, nil, fmt.Errorf("rpc2: argument %d: want string, got %T", i, v)
+				}
+				av, err := stringToCharArray(sv, ft.In(i))
 				if err != nil {
 					return nil, nil, fmt.Errorf("rpc2: argument %d: %w", i, err)
 				}

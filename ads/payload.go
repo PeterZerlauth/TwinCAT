@@ -2,6 +2,7 @@ package ads
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -322,14 +323,14 @@ func ParseDevNotePush(payload []byte) (DevNotePush, error) {
 		off += 4
 		for j := uint32(0); j < numSamples; j++ {
 			if off+8 > end {
-				return DevNotePush{}, fmt.Errorf("ads: notification truncated in sample header")
+				return DevNotePush{}, errors.New("ads: notification truncated in sample header")
 			}
 			s := DevNoteSample{Handle: binary.LittleEndian.Uint32(payload[off : off+4])}
 			off += 4
 			size := binary.LittleEndian.Uint32(payload[off : off+4])
 			off += 4
 			if uint32(end-off) < size {
-				return DevNotePush{}, fmt.Errorf("ads: notification truncated in sample data")
+				return DevNotePush{}, errors.New("ads: notification truncated in sample data")
 			}
 			s.Data = append(make([]byte, 0, size), payload[off:off+int(size)]...)
 			off += int(size)

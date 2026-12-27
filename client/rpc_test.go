@@ -137,7 +137,8 @@ func TestInvokeRpcMethodStringsAndOuts(t *testing.T) {
 			for i, r := range "ab=10" { // UTF-16LE with NUL terminator
 				retBuf[2*i] = byte(r)
 			}
-			data := []byte{16, 0, 0, 0}
+			data := make([]byte, 0, 4+len(retBuf)+4+6+5)
+			data = append(data, 16, 0, 0, 0)
 			data = append(data, retBuf...)
 			data = append(data, 2, 0, 0, 0)
 			data = append(data, 2, 0, 0, 0, 10, 0) // out0: len 2, WORD 10
@@ -193,7 +194,7 @@ func TestInvokeRpcMethodUnknownMethod(t *testing.T) {
 	c := rpcTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
 			infoReqs++
-			return &fakeResp{payload: rpcErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+			return &fakeResp{payload: rpcErrPayload(ads.ErrSymbolNotFound.Code)}
 		}
 		return nil
 	})
@@ -217,7 +218,7 @@ func TestInvokeRpcMethodCallErrorPropagates(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(
 				rpcInfoData(ads.DTDInt, 4, []rpcParamInfo{{ads.DTDInt, 4}}, nil))}
 		case ads.CmdReadWrite:
-			return &fakeResp{payload: rpcErrPayload(uint32(ads.ErrDeviceBusy.Code))}
+			return &fakeResp{payload: rpcErrPayload(ads.ErrDeviceBusy.Code)}
 		}
 		return nil
 	})

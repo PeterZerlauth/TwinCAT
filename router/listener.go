@@ -30,10 +30,10 @@ func writeFrame(c *amsConn, hdr ads.Header, payload []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	if c.isTLS {
-		_, err := c.Conn.Write(ads.EncodeFrameSecure(hdr, payload))
+		_, err := c.Write(ads.EncodeFrameSecure(hdr, payload))
 		return err
 	}
-	_, err := c.Conn.Write(ads.EncodeFrame(hdr, payload))
+	_, err := c.Write(ads.EncodeFrame(hdr, payload))
 	return err
 }
 
@@ -47,7 +47,7 @@ func (r *Router) serveConn(c net.Conn) {
 	ac := &amsConn{Conn: c}
 	defer func() {
 		r.cleanupConn(ac)
-		c.Close()
+		_ = c.Close()
 	}()
 
 	r.mu.Lock()
@@ -78,7 +78,7 @@ func (r *Router) negotiatePortConnect(br *bufio.Reader, ac *amsConn) {
 	}
 	// Only answer an actual request: AdsLib parses
 	// any leading bytes as AoE frames.
-	_, _ = ac.Conn.Write(ads.EncodePortConnectResponse(r.netId, ac.port))
+	_, _ = ac.Write(ads.EncodePortConnectResponse(r.netId, ac.port))
 }
 
 // readFrames is the per-connection frame reader loop.

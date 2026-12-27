@@ -117,7 +117,11 @@ func readPlcStringValue[T any](c *Client, name string, rv reflect.Value) (T, err
 	if !ok {
 		return zero, fmt.Errorf("client: %s: value is not a string", name)
 	}
-	return reflect.ValueOf(s).Convert(rv.Type()).Interface().(T), nil
+	out, ok := reflect.ValueOf(s).Convert(rv.Type()).Interface().(T)
+	if !ok {
+		return zero, fmt.Errorf("client: %s: cannot convert to %s", name, rv.Type())
+	}
+	return out, nil
 }
 
 // WriteValue encodes v and writes it to name. T may

@@ -184,9 +184,9 @@ func TestRouterPeerFailure(t *testing.T) {
 	if hdr.StateFlags != ads.StateFlagResponse {
 		t.Fatalf("response state flags = 0x%04X, want a response", hdr.StateFlags)
 	}
-	if hdr.ErrorCode != uint32(ads.ErrMissingRoute.Code) {
+	if hdr.ErrorCode != ads.ErrMissingRoute.Code {
 		t.Fatalf("error code = 0x%04X, want 0x%04X (missing route)",
-			hdr.ErrorCode, uint32(ads.ErrMissingRoute.Code))
+			hdr.ErrorCode, ads.ErrMissingRoute.Code)
 	}
 	if hdr.InvokeId != 99 {
 		t.Fatalf("invoke id = %d, want 99", hdr.InvokeId)
@@ -194,7 +194,7 @@ func TestRouterPeerFailure(t *testing.T) {
 }
 
 func isTimeout(err error) bool {
-	if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
 		return true
 	}
 	return false

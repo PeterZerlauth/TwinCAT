@@ -182,11 +182,11 @@ func TestFileFindNextWalk(t *testing.T) {
 			return &fakeResp{payload: rpcErrPayload(ads.ErrInvalidGroup.Code)}
 		}
 		calls++
-		switch {
-		case offset == 1: // FindFirst "/*": first child + cursor 5
+		switch offset {
+		case 1: // FindFirst "/*": first child + cursor 5
 			return &fakeResp{payload: readDataPayload(
 				fileFindDataImage(5, 0, "a.txt"))}
-		case offset == 5: // FindNext: second child (a directory), cursor 5
+		case 5: // FindNext: second child (a directory), cursor 5
 			if calls == 2 {
 				return &fakeResp{payload: readDataPayload(
 					fileFindDataImage(5, ads.FileAttributeDirectory, "sub"))}

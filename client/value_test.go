@@ -30,7 +30,7 @@ func TestReadValueWriteValue(t *testing.T) {
 			group, offset, _, data := parseReadReq(t, payload)
 			if group != ads.IGrpSymValByHnd || offset != 2 {
 				t.Errorf("write = group %#x offset %d, want 0xF005/2", group, offset)
-				return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
+				return &fakeResp{payload: writeErrPayload(ads.ErrDeviceError.Code)}
 			}
 			atomic.AddInt32(&writeHits, 1)
 			if len(data) != 4 || binary.LittleEndian.Uint32(data) != 9 {
@@ -119,7 +119,7 @@ func TestReadValueUnknownSymbol(t *testing.T) {
 		}
 		group, _, _, _ := parseReadReq(t, payload)
 		if group == ads.IGrpSymHndByName {
-			return &fakeResp{payload: readErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+			return &fakeResp{payload: readErrPayload(ads.ErrSymbolNotFound.Code)}
 		}
 		if group == ads.IGrpSymValByHnd {
 			atomic.AddInt32(&valueHits, 1)

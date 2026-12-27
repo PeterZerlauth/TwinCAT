@@ -46,10 +46,10 @@ func authorizeTlsConnectInfo(req ads.TlsConnectInfo, cfg *TlsConfig) uint8 {
 		return ads.TlsErrUnknownCert
 	}
 	switch cfg.Mode {
-	case "SelfSigned":
+	case modeSelfSigned:
 		// Fingerprint pinning is the client's job; the
 		// server just allows.
-	case "SharedCA":
+	case modeSharedCA:
 		// Peer cert verification happened in the TLS
 		// handshake (ClientAuth + RootCAs).
 	default:
@@ -102,7 +102,7 @@ func handleTlsConnectInfoServer(conn net.Conn, localNetId ads.NetId, cfg *TlsCon
 		Hostname: hostnameOrDefault(cfg),
 	}
 	// Echo the self-signed flag for the client.
-	if cfg != nil && cfg.Mode == "SelfSigned" {
+	if cfg != nil && cfg.Mode == modeSelfSigned {
 		resp.Flags |= ads.FlagSelfSigned
 	}
 	if errCode != ads.TlsErrNone {
@@ -150,7 +150,7 @@ func serverTLSPolicy(cfg *TlsConfig) (*tls.Config, error) {
 		MinVersion:   tls.VersionTLS12,
 		MaxVersion:   tls.VersionTLS13,
 	}
-	if cfg.Mode == "SharedCA" {
+	if cfg.Mode == modeSharedCA {
 		pool, err := cfg.LoadCACert()
 		if err != nil {
 			return nil, err

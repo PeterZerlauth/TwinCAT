@@ -65,7 +65,7 @@ func (c *Client) WriteRaw(indexGroup, indexOffset uint32, data []byte) error {
 		return err
 	}
 	if wr.Result != 0 {
-		if indexGroup == ads.IGrpSymValByHnd && wr.Result == uint32(ads.ErrSymbolNotFound.Code) {
+		if indexGroup == ads.IGrpSymValByHnd && wr.Result == ads.ErrSymbolNotFound.Code {
 			c.invalidateHandle(indexOffset)
 		}
 		return ads.Check(wr.Result, "client.WriteRaw")

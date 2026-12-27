@@ -9,7 +9,6 @@ import (
 // ReadWrite performs one atomic read+write
 // (CmdReadWrite), returning the data read back.
 func (c *Client) ReadWrite(group, offset, readSize uint32, writeData []byte) ([]byte, error) {
-
 	req := ads.ReadWriteRequest{
 		IGroup:    group,
 		IOffset:   offset,
@@ -35,7 +34,7 @@ func (c *Client) ReadWrite(group, offset, readSize uint32, writeData []byte) ([]
 
 	if rwr.Result != 0 {
 		if group == ads.IGrpSymValByHnd &&
-			rwr.Result == uint32(ads.ErrSymbolNotFound.Code) {
+			rwr.Result == ads.ErrSymbolNotFound.Code {
 			c.invalidateHandle(offset)
 		}
 		return nil, ads.Check(rwr.Result, "client.ReadWrite")

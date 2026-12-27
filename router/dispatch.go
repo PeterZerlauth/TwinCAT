@@ -95,7 +95,7 @@ func (r *Router) dispatchLocalInProcess(src *amsConn, hdr ads.Header, payload []
 			respPayload = []byte{}
 		}
 	}
-	writeFrame(src, out, respPayload)
+	_ = writeFrame(src, out, respPayload)
 }
 
 // dispatchLocalForwarded writes the request to an
@@ -176,7 +176,7 @@ func (r *Router) deliverResponse(hdr ads.Header, payload []byte) {
 	// matches responses by that port.
 	out := hdr
 	out.TargetPort = pr.clientPort
-	writeFrame(pr.conn, out, payload)
+	_ = writeFrame(pr.conn, out, payload)
 }
 
 // deliverPush routes a notification push to the
@@ -191,7 +191,7 @@ func (r *Router) deliverPush(src *amsConn, hdr ads.Header, payload []byte) {
 	// Only this router can deliver the push; drops
 	// anything addressed elsewhere.
 	if hdr.TargetNetId != r.netId &&
-		!(hdr.TargetNetId == ads.NetIdLocalhost && !src.isRoute) {
+		(hdr.TargetNetId != ads.NetIdLocalhost || src.isRoute) {
 		r.mu.Unlock()
 		return
 	}
@@ -211,7 +211,7 @@ func (r *Router) deliverPush(src *amsConn, hdr ads.Header, payload []byte) {
 	if claimed != 0 {
 		out.TargetPort = claimed
 	}
-	writeFrame(conn, out, payload)
+	_ = writeFrame(conn, out, payload)
 }
 
 // sendError writes an error response back to the
@@ -227,7 +227,7 @@ func (r *Router) sendError(src *amsConn, req ads.Header, err error) {
 		ErrorCode:   errorCode(err),
 		InvokeId:    req.InvokeId,
 	}
-	writeFrame(src, resp, []byte{})
+	_ = writeFrame(src, resp, []byte{})
 }
 
 // errorCode extracts an ADS code from a Go error;
@@ -237,7 +237,7 @@ func errorCode(err error) uint32 {
 	if errors.As(err, &ae) {
 		return ae.Code
 	}
-	return uint32(ads.ErrDeviceError.Code)
+	return ads.ErrDeviceError.Code
 }
 
 // addPending records an outstanding forwarded request.

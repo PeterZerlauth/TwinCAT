@@ -1,6 +1,9 @@
 package ads
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // RPC parameters use symbol-value data-type codes;
 // variable-size types need an explicit buffer size.
@@ -10,7 +13,7 @@ import "fmt"
 func RpcEncodeParam(dataType uint32, size int, v any) ([]byte, error) {
 	switch dataType {
 	case DTVoid:
-		return nil, fmt.Errorf("ads: rpc encode: VOID has no encoding")
+		return nil, errors.New("ads: rpc encode: VOID has no encoding")
 	case DTString:
 		s, ok := v.(string)
 		if !ok {
@@ -41,7 +44,7 @@ func RpcEncodeParam(dataType uint32, size int, v any) ([]byte, error) {
 func RpcDecodeParam(dataType uint32, b []byte) (any, error) {
 	switch dataType {
 	case DTVoid:
-		return nil, fmt.Errorf("ads: rpc decode: VOID has no encoding")
+		return nil, errors.New("ads: rpc decode: VOID has no encoding")
 	case DTString:
 		return DecodePlcString(b)
 	case DTWString:

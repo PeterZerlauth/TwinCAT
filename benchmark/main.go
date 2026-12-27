@@ -40,18 +40,18 @@ func main() {
 
 	netID, err := ads.ParseNetId(benchNetIDStr)
 	if err != nil {
-		fail("parse router netid: %v", err)
+		failf("parse router netid: %v", err)
 	}
 	r := router.NewRouterWithNetId(netID, "127.0.0.1:0")
 	if err := r.Start(); err != nil {
-		fail("start router: %v", err)
+		failf("start router: %v", err)
 	}
-	defer r.Stop()
+	defer func() { _ = r.Stop() }()
 
 	s := server.NewServer(benchServerName, benchServerPort)
 	setup, err := startBenchServer(r, s)
 	if err != nil {
-		fail("bench server: %v", err)
+		failf("bench server: %v", err)
 	}
 	setup.gateway = r.Address()
 
@@ -69,12 +69,12 @@ func main() {
 		}
 	}
 	if len(results) == 0 {
-		fail("no results produced")
+		failf("no results produced")
 	}
 
 	sortResults(results)
 	if err := writeResults(*out, results); err != nil {
-		fail("write %s: %v", *out, err)
+		failf("write %s: %v", *out, err)
 	}
 	printTable(results)
 	fmt.Printf("\nwrote %s (%d rows)\n", *out, len(results))
@@ -88,10 +88,10 @@ func startBenchServer(r *router.Router, s *server.Server) (*sweepSetup, error) {
 		return nil, fmt.Errorf("dial router: %w", err)
 	}
 	if err := s.Register(conn); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, fmt.Errorf("register server: %w", err)
 	}
-	go s.Serve(conn)
+	go func() { _ = s.Serve(conn) }()
 
 	t := s.Table()
 	for _, size := range sweepSizes {
@@ -123,7 +123,7 @@ func startBenchServer(r *router.Router, s *server.Server) (*sweepSetup, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dial router for handle resolution: %w", err)
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	names := append([]string{notifySymbol}, benchNamesForSizes()...)
 	for _, name := range names {
 		h, err := c.CreateVariableHandle(name)
@@ -151,18 +151,18 @@ func runCxxSweep(opts sweepOptions, setup *sweepSetup) ([]result, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(blobFile.Name())
+	defer func() { _ = os.Remove(blobFile.Name()) }()
 	if _, err := blobFile.Write(setup.download); err != nil {
-		blobFile.Close()
+		_ = blobFile.Close()
 		return nil, err
 	}
-	blobFile.Close()
+	_ = blobFile.Close()
 
 	outFile, err := os.CreateTemp("", "bench-cxx-*.csv")
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(outFile.Name())
+	defer func() { _ = os.Remove(outFile.Name()) }()
 
 	warmup, measured := opts.windows()
 	cmd := exec.Command(cxxBinary,
@@ -184,7 +184,7 @@ func runCxxSweep(opts sweepOptions, setup *sweepSetup) ([]result, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	rows, err := csv.NewReader(f).ReadAll()
 	if err != nil {
 		return nil, fmt.Errorf("parse C++ results: %w", err)
@@ -228,9 +228,12 @@ func writeResults(path string, results []result) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	w := csv.NewWriter(f)
-	if err := w.Write([]string{"client", "command", "size", "concurrency", "ops_per_sec", "p50_us", "p99_us", "errors"}); err != nil {
+	if err := w.Write([]string{
+		"client", "command", "size", "concurrency",
+		"ops_per_sec", "p50_us", "p99_us", "errors",
+	}); err != nil {
 		return err
 	}
 	for _, r := range results {
@@ -273,7 +276,7 @@ func sortResults(results []result) {
 	})
 }
 
-func fail(format string, args ...any) {
+func failf(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "benchmark: "+format+"\n", args...)
 	os.Exit(1)
 }

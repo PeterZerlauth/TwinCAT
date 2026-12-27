@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"time"
 
@@ -17,7 +18,9 @@ const notifyChanBuf = 64
 
 // Notifications registers a device notification for name
 // and returns its handle plus a sample channel.
-func (c *Client) Notifications(name string, transMode uint32, cycleTime time.Duration) (uint32, <-chan ads.Sample, error) {
+func (c *Client) Notifications(
+	name string, transMode uint32, cycleTime time.Duration,
+) (uint32, <-chan ads.Sample, error) {
 	if cycleTime < 0 {
 		return 0, nil, fmt.Errorf("client: negative cycle time %s", cycleTime)
 	}
@@ -54,7 +57,7 @@ func (c *Client) Notifications(name string, transMode uint32, cycleTime time.Dur
 	}
 	h := binary.LittleEndian.Uint32(respPayload[4:8])
 	if h == 0 {
-		return 0, nil, fmt.Errorf("client: zero notification handle in ADD response")
+		return 0, nil, errors.New("client: zero notification handle in ADD response")
 	}
 
 	ch := make(chan ads.Sample, notifyChanBuf)
@@ -81,7 +84,7 @@ func (c *Client) DelNotification(handle uint32) error {
 		return fmt.Errorf("client: short del-notification response: %d bytes", len(respPayload))
 	}
 	result := binary.LittleEndian.Uint32(respPayload[0:4])
-	if result == 0 || result == uint32(ads.ErrNotifyHandleInvalid.Code) {
+	if result == 0 || result == ads.ErrNotifyHandleInvalid.Code {
 		// Definitive: the notification is gone either way.
 		c.unregNotification(handle)
 	}

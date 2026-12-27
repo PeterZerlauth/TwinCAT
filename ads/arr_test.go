@@ -3,6 +3,7 @@ package ads
 import (
 	"bytes"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -160,7 +161,7 @@ func TestEncodeArrayValueErrors(t *testing.T) {
 	if err == nil {
 		t.Fatal("want error")
 	}
-	if !bytes.Contains([]byte(err.Error()), []byte("element 1")) {
+	if !strings.Contains(err.Error(), "element 1") {
 		t.Errorf("error = %q, want the element index", err)
 	}
 }

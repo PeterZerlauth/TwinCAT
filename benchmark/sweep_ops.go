@@ -254,7 +254,7 @@ func (w goPushWorker) collect(deadline time.Time, record bool) (int, []float64) 
 
 // goOpFactory maps a command to its op closure.
 // The wire sequence mirrors the C++ client exactly.
-func goOpFactory(command string, size int, setup *sweepSetup) opFactory {
+func goOpFactory(command string, size int, setup *sweepSetup) opFactory { //nolint:funlen // one closure per command
 	name := ""
 	if size > 0 {
 		name = benchNameForSize(size)

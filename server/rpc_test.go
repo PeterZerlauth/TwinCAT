@@ -127,7 +127,11 @@ func TestRpcCallSum(t *testing.T) {
 		},
 		Ret: rpcParam{DataType: ads.DTDInt},
 		Invoke: func(in []any) (any, []any, error) {
-			a, b := in[0].(int32), in[1].(int32)
+			a, ok1 := in[0].(int32)
+			b, ok2 := in[1].(int32)
+			if !ok1 || !ok2 {
+				return nil, nil, fmt.Errorf("sum: want int32, got %T %T", in[0], in[1])
+			}
 			return a + b, nil, nil
 		},
 	}); err != nil {
@@ -363,7 +367,12 @@ func TestRpcMethodInfo(t *testing.T) {
 		},
 		Ret: rpcParam{DataType: ads.DTDInt},
 		Invoke: func(in []any) (any, []any, error) {
-			return in[0].(int32) + in[1].(int32), nil, nil
+			a, ok1 := in[0].(int32)
+			b, ok2 := in[1].(int32)
+			if !ok1 || !ok2 {
+				return nil, nil, fmt.Errorf("sum: want int32, got %T %T", in[0], in[1])
+			}
+			return a + b, nil, nil
 		},
 	}); err != nil {
 		t.Fatalf("register: %v", err)

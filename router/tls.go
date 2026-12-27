@@ -3,8 +3,15 @@ package router
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"os"
+)
+
+// TLS config modes (TlsConfig.Mode).
+const (
+	modeSelfSigned = "SelfSigned"
+	modeSharedCA   = "SharedCA"
 )
 
 // TlsUser is one inbound-authorized credential pair.
@@ -52,24 +59,24 @@ type TlsConfig struct {
 // Validate checks the TlsConfig for consistency.
 func (tc *TlsConfig) Validate() error {
 	if tc == nil {
-		return fmt.Errorf("tls config is nil")
+		return errors.New("tls config is nil")
 	}
 	if tc.Mode == "" {
-		return fmt.Errorf("tls mode is empty (TLS disabled)")
+		return errors.New("tls mode is empty (TLS disabled)")
 	}
 
 	switch tc.Mode {
-	case "SelfSigned":
+	case modeSelfSigned:
 		if tc.Fingerprint == "" {
-			return fmt.Errorf("self-signed mode requires fingerprint")
+			return errors.New("self-signed mode requires fingerprint")
 		}
 		if len(tc.Fingerprint) != 64 {
-			return fmt.Errorf("fingerprint must be 64 hex characters (32 bytes)")
+			return errors.New("fingerprint must be 64 hex characters (32 bytes)")
 		}
 
-	case "SharedCA":
+	case modeSharedCA:
 		if tc.CaFile == "" {
-			return fmt.Errorf("shared CA mode requires ca_file")
+			return errors.New("shared CA mode requires ca_file")
 		}
 		if _, err := os.Stat(tc.CaFile); err != nil {
 			return fmt.Errorf("ca_file not accessible: %w", err)
@@ -85,7 +92,7 @@ func (tc *TlsConfig) Validate() error {
 // LoadCACert loads the CA certificate into a pool.
 func (tc *TlsConfig) LoadCACert() (*x509.CertPool, error) {
 	if tc.CaFile == "" {
-		return nil, fmt.Errorf("ca_file not set")
+		return nil, errors.New("ca_file not set")
 	}
 
 	pem, err := os.ReadFile(tc.CaFile)
@@ -95,7 +102,7 @@ func (tc *TlsConfig) LoadCACert() (*x509.CertPool, error) {
 
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM(pem) {
-		return nil, fmt.Errorf("failed to parse ca_file as PEM")
+		return nil, errors.New("failed to parse ca_file as PEM")
 	}
 
 	return pool, nil
@@ -104,7 +111,7 @@ func (tc *TlsConfig) LoadCACert() (*x509.CertPool, error) {
 // LoadKeyPair loads the certificate and key.
 func (tc *TlsConfig) LoadKeyPair() (tls.Certificate, error) {
 	if tc.CertFile == "" || tc.KeyFile == "" {
-		return tls.Certificate{}, fmt.Errorf("cert_file and key_file required")
+		return tls.Certificate{}, errors.New("cert_file and key_file required")
 	}
 
 	cert, err := tls.LoadX509KeyPair(tc.CertFile, tc.KeyFile)
@@ -128,11 +135,11 @@ func (tc *TlsConfig) TLSPolicy() (*tls.Config, error) {
 	}
 
 	switch tc.Mode {
-	case "SelfSigned":
+	case modeSelfSigned:
 		// Verified via fingerprint post-handshake.
 		cfg.InsecureSkipVerify = true
 
-	case "SharedCA":
+	case modeSharedCA:
 		// Verify against the CA pool.
 		pool, err := tc.LoadCACert()
 		if err != nil {

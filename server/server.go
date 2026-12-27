@@ -182,14 +182,14 @@ func (s *Server) SetFileRoot(dir string) error {
 	}
 	// Resolve the root's symlinks once: the baseline
 	// for jail-escape checks (checkSymlinks).
-	real, err := filepath.EvalSymlinks(abs)
+	realPath, err := filepath.EvalSymlinks(abs)
 	if err != nil {
 		return fmt.Errorf("server: SetFileRoot: %w", err)
 	}
 	s.files.mu.Lock()
 	defer s.files.mu.Unlock()
 	s.files.root = abs
-	s.files.rootReal = real
+	s.files.rootReal = realPath
 	return nil
 }
 

@@ -124,7 +124,7 @@ func TestReadStructErrors(t *testing.T) {
 		if hdr.CmdId != ads.CmdRead {
 			return nil
 		}
-		return &fakeResp{payload: readErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+		return &fakeResp{payload: readErrPayload(ads.ErrSymbolNotFound.Code)}
 	})
 	if _, err := unknown.ReadStruct("MAIN.nope", structFields...); err == nil {
 		t.Error("ReadStruct on an unknown symbol should fail")
@@ -147,7 +147,7 @@ func TestWriteStruct(t *testing.T) {
 			group, offset, _, data := parseReadReq(t, payload)
 			if group != ads.IGrpSymValByHnd || offset != 2 {
 				t.Errorf("write = group %#x offset %d, want 0xF005 offset 2", group, offset)
-				return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
+				return &fakeResp{payload: writeErrPayload(ads.ErrDeviceError.Code)}
 			}
 			atomic.AddInt32(&writeHits, 1)
 			if !bytes.Equal(data, structImage) {

@@ -2,7 +2,6 @@ package client
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
@@ -37,7 +36,7 @@ func (c *Client) ReadRaw(indexGroup, indexOffset, size uint32) ([]byte, error) {
 		return nil, err
 	}
 	if rr.Result != 0 {
-		if indexGroup == ads.IGrpSymValByHnd && rr.Result == uint32(ads.ErrSymbolNotFound.Code) {
+		if indexGroup == ads.IGrpSymValByHnd && rr.Result == ads.ErrSymbolNotFound.Code {
 			c.invalidateHandle(indexOffset)
 		}
 		return nil, ads.Check(rr.Result, "client.ReadRaw")
@@ -58,7 +57,7 @@ func (c *Client) ReadByHandle(handle uint32, size uint32) ([]byte, error) {
 // the name rides after the 12-byte request header.
 func (c *Client) ReadByName(name string, size uint32) ([]byte, error) {
 	if name == "" {
-		return nil, fmt.Errorf("client: empty symbol name")
+		return nil, errors.New("client: empty symbol name")
 	}
 	req := ads.ReadRequest{IGroup: ads.IGrpSymValByName, Size: size}
 	payload := append(req.Encode(), []byte(name)...)
@@ -74,7 +73,7 @@ func (c *Client) ReadByName(name string, size uint32) ([]byte, error) {
 		return nil, err
 	}
 	if rr.Result != 0 {
-		if rr.Result == uint32(ads.ErrSymbolNotFound.Code) {
+		if rr.Result == ads.ErrSymbolNotFound.Code {
 			c.invalidateName(name)
 		}
 		return nil, ads.Check(rr.Result, "client.ReadByName")

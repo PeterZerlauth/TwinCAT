@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net"
 	"testing"
@@ -357,7 +358,7 @@ func TestServeTeardownStopsNotifications(t *testing.T) {
 
 	// The conn dies: Serve returns io.EOF.
 	cliConn.Close()
-	if err := <-done; err != io.EOF {
+	if err := <-done; !errors.Is(err, io.EOF) {
 		t.Errorf("Serve err = %v, want io.EOF", err)
 	}
 	s.notifyMu.Lock()

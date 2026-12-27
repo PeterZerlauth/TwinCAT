@@ -83,7 +83,10 @@ func capConcurrencies(n int) {
 // runGoSweep runs the full sweep with the Go client.
 func runGoSweep(opts sweepOptions, setup *sweepSetup) []result {
 	warmup, measured := opts.windows()
-	var out []result
+	// Capacity: fixed + push + size-sweep results.
+	out := make([]result, 0, len(fixedCommands)*len(sweepConcurrencies)+
+		len(sweepConcurrencies)+
+		len(sizeCommands)*len(sweepSizes)*len(sweepConcurrencies))
 
 	for _, cmd := range fixedCommands {
 		for _, conc := range sweepConcurrencies {

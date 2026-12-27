@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -105,7 +107,7 @@ func secureCertFingerprint(t *testing.T, certFile, keyFile string) string {
 		t.Fatalf("load key pair: %v", err)
 	}
 	sum := sha256.Sum256(pair.Certificate[0])
-	return fmt.Sprintf("%x", sum)
+	return hex.EncodeToString(sum[:])
 }
 
 // secureFreePort returns a TCP port free right now;
@@ -116,7 +118,11 @@ func secureFreePort(t *testing.T) int {
 	if err != nil {
 		t.Fatalf("reserve port: %v", err)
 	}
-	port := ln.Addr().(*net.TCPAddr).Port
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("listen addr type %T, want *net.TCPAddr", ln.Addr())
+	}
+	port := addr.Port
 	ln.Close()
 	return port
 }
@@ -212,11 +218,11 @@ func TestSecureRouterRouteEndToEnd(t *testing.T) {
 		CertFile:    certFile,
 		KeyFile:     keyFile,
 	})
-	startSecureServer(t, net.JoinHostPort("127.0.0.1", fmt.Sprint(plainPortB)))
+	startSecureServer(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(plainPortB)))
 
 	// RouterA: local router, one TLS route to RouterB.
 	rA := startRouter(t, parseNetID(t, routerNetIDStr))
-	gateway := net.JoinHostPort("127.0.0.1", fmt.Sprint(tlsPortB))
+	gateway := net.JoinHostPort("127.0.0.1", strconv.Itoa(tlsPortB))
 	err := rA.AddRouteWithTLS(parseNetID(t, secureRouterBNetIDStr), gateway, &router.TlsConfig{
 		Mode:        "SelfSigned",
 		Fingerprint: fingerprint,
@@ -280,7 +286,7 @@ func TestSecureRouteWrongFingerprintRefused(t *testing.T) {
 	})
 
 	rA := startRouter(t, parseNetID(t, routerNetIDStr))
-	gateway := net.JoinHostPort("127.0.0.1", fmt.Sprint(tlsPortB))
+	gateway := net.JoinHostPort("127.0.0.1", strconv.Itoa(tlsPortB))
 	wrong := fmt.Sprintf("%x", [32]byte{}) // 64 zeros: valid shape, wrong value
 	err := rA.AddRouteWithTLS(parseNetID(t, secureRouterBNetIDStr), gateway, &router.TlsConfig{
 		Mode:        "SelfSigned",
@@ -314,8 +320,8 @@ func TestSecureRouteCredentials(t *testing.T) {
 			{Username: "admin", Password: "secret"},
 		},
 	})
-	startSecureServer(t, net.JoinHostPort("127.0.0.1", fmt.Sprint(plainPortB)))
-	gateway := net.JoinHostPort("127.0.0.1", fmt.Sprint(tlsPortB))
+	startSecureServer(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(plainPortB)))
+	gateway := net.JoinHostPort("127.0.0.1", strconv.Itoa(tlsPortB))
 	targetNetID := parseNetID(t, secureRouterBNetIDStr)
 
 	// Accepted creds: full round trip through the route.

@@ -161,7 +161,7 @@ func EncodeSymbolEntry(e SymbolEntry) []byte {
 // EncodeSymbolEntries concatenates encoded entries.
 // This is the symbol upload/download blob format.
 func EncodeSymbolEntries(entries []SymbolEntry) []byte {
-	var blob []byte
+	blob := make([]byte, 0, len(entries))
 	for _, e := range entries {
 		blob = append(blob, EncodeSymbolEntry(e)...)
 	}

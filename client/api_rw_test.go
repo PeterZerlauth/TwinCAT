@@ -23,7 +23,7 @@ func TestWriteAPI(t *testing.T) {
 			group, offset, _, data := parseReadReq(t, payload)
 			if group != ads.IGrpSymValByHnd || offset != 5 || len(data) != 1 || data[0] != 1 {
 				t.Errorf("write = group %#x offset %d data %v, want 0xF005/5/{1}", group, offset, data)
-				return &fakeResp{payload: writeErrPayload(uint32(ads.ErrDeviceError.Code))}
+				return &fakeResp{payload: writeErrPayload(ads.ErrDeviceError.Code)}
 			}
 			return &fakeResp{payload: okResult4()}
 		}
@@ -44,7 +44,7 @@ func TestWriteAPI(t *testing.T) {
 	// A write error result propagates.
 	denied := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWrite {
-			return &fakeResp{payload: writeErrPayload(uint32(ads.ErrAccessDenied.Code))}
+			return &fakeResp{payload: writeErrPayload(ads.ErrAccessDenied.Code)}
 		}
 		return nil
 	})
@@ -57,7 +57,7 @@ func TestWriteAPI(t *testing.T) {
 	unknown := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdRead:
-			return &fakeResp{payload: readErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+			return &fakeResp{payload: readErrPayload(ads.ErrSymbolNotFound.Code)}
 		case ads.CmdWrite:
 			atomic.AddInt32(&writes, 1)
 			return &fakeResp{payload: okResult4()}
@@ -86,7 +86,7 @@ func TestReadWriteAPI(t *testing.T) {
 			writeData[0] != 9 || writeData[3] != 9 {
 			t.Errorf("read/write = group %#x offset %d read %d write %d data %v, "+
 				"want 0xF005/5/4/4/{9,9,9,9}", group, offset, readSize, writeSize, writeData)
-			return &fakeResp{payload: readErrPayload(uint32(ads.ErrDeviceError.Code))}
+			return &fakeResp{payload: readErrPayload(ads.ErrDeviceError.Code)}
 		}
 		return &fakeResp{payload: readDataPayload([]byte{9, 9, 9, 9})}
 	})
@@ -121,7 +121,7 @@ func TestReadWriteAPI(t *testing.T) {
 	// Error results propagate.
 	denied := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdReadWrite {
-			return &fakeResp{payload: readErrPayload(uint32(ads.ErrAccessDenied.Code))}
+			return &fakeResp{payload: readErrPayload(ads.ErrAccessDenied.Code)}
 		}
 		return nil
 	})
@@ -167,7 +167,7 @@ func TestReadWriteInvalidatesHandle(t *testing.T) {
 			// Only 0xF005 is scripted here.
 			group, _, _, _, _ := parseReadWriteReq(t, payload)
 			if group == ads.IGrpSymValByHnd {
-				return &fakeResp{payload: readErrPayload(uint32(ads.ErrSymbolNotFound.Code))}
+				return &fakeResp{payload: readErrPayload(ads.ErrSymbolNotFound.Code)}
 			}
 		}
 		return nil
