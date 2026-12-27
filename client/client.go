@@ -326,6 +326,16 @@ func (c *Client) request(
 	cmd uint16,
 	payload []byte,
 ) (ads.Header, []byte, error) {
+	return c.requestSplit(dst, cmd, payload, nil)
+}
+
+// requestSplit sends a frame whose payload is two
+// parts (pre + data), copied once into the frame.
+func (c *Client) requestSplit(
+	dst ads.Addr,
+	cmd uint16,
+	pre, data []byte,
+) (ads.Header, []byte, error) {
 	c.reqMu.Lock()
 	defer c.reqMu.Unlock()
 
@@ -347,14 +357,14 @@ func (c *Client) request(
 		SourcePort:  port,
 		CmdId:       cmd,
 		StateFlags:  ads.StateFlagRequest,
-		Length:      uint32(len(payload)),
+		Length:      uint32(len(pre) + len(data)),
 		InvokeId:    c.nextInvokeId(),
 	}
 
 	if err := conn.SetWriteDeadline(time.Now().Add(timeout)); err != nil {
 		return ads.Header{}, nil, fmt.Errorf("client: set deadline: %w", err)
 	}
-	frame := ads.EncodeFrame(hdr, payload)
+	frame := ads.EncodeFrameSplit(hdr, pre, data)
 	n, err := conn.Write(frame)
 	conn.SetWriteDeadline(time.Time{})
 	if err != nil {

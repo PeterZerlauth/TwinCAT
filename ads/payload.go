@@ -41,6 +41,16 @@ func (w WriteRequest) Encode() []byte {
 	return append(b, w.Data...)
 }
 
+// EncodeHeader serializes just the 12-byte request
+// header, leaving Data out (for split-payload sends).
+func (w WriteRequest) EncodeHeader() []byte {
+	b := make([]byte, 12)
+	binary.LittleEndian.PutUint32(b[0:4], w.IGroup)
+	binary.LittleEndian.PutUint32(b[4:8], w.IOffset)
+	binary.LittleEndian.PutUint32(b[8:12], w.Size)
+	return b
+}
+
 // ReadWriteRequest is a CmdReadWrite payload.
 // 16 bytes + write data.
 type ReadWriteRequest struct {

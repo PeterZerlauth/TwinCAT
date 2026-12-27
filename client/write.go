@@ -56,8 +56,8 @@ func (c *Client) WriteRaw(indexGroup, indexOffset uint32, data []byte) error {
 	if err != nil {
 		return err
 	}
-	req := ads.WriteRequest{IGroup: indexGroup, IOffset: indexOffset, Size: uint32(len(data)), Data: data}
-	_, respPayload, err := c.request(dst, ads.CmdWrite, req.Encode())
+	req := ads.WriteRequest{IGroup: indexGroup, IOffset: indexOffset, Size: uint32(len(data))}
+	_, respPayload, err := c.requestSplit(dst, ads.CmdWrite, req.EncodeHeader(), data)
 	if err != nil {
 		if indexGroup == ads.IGrpSymValByHnd && errors.Is(err, ads.ErrSymbolNotFound) {
 			c.invalidateHandle(indexOffset)

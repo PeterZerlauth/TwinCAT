@@ -34,7 +34,9 @@ func main() {
 	out := flag.String("out", "benchmark/results/latest.csv", "merged results CSV path")
 	goOnly := flag.Bool("go-only", false, "skip the C++ client side")
 	cxxOnly := flag.Bool("cxx-only", false, "skip the Go client side")
+	maxConc := flag.Int("maxconc", 0, "cap concurrency levels (0 = all; e.g. 16 drops 64)")
 	flag.Parse()
+	capConcurrencies(*maxConc)
 
 	netID, err := ads.ParseNetId(benchNetIDStr)
 	if err != nil {

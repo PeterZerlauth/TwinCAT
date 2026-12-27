@@ -65,6 +65,21 @@ func (o sweepOptions) windows() (warmup, measured time.Duration) {
 	return 250 * time.Millisecond, time.Second
 }
 
+// capConcurrencies drops concurrency levels above n
+// (n <= 0 keeps all levels).
+func capConcurrencies(n int) {
+	if n <= 0 {
+		return
+	}
+	kept := make([]int, 0, len(sweepConcurrencies))
+	for _, c := range sweepConcurrencies {
+		if c <= n {
+			kept = append(kept, c)
+		}
+	}
+	sweepConcurrencies = kept
+}
+
 // runGoSweep runs the full sweep with the Go client.
 func runGoSweep(opts sweepOptions, setup *sweepSetup) []result {
 	warmup, measured := opts.windows()

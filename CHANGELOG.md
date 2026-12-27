@@ -17,8 +17,18 @@
   (4 mutexes → 2: `reqMu` gates the one-outstanding-request model, `stateMu`
   guards all shared state); `nextInvokeId` no longer locks (its only caller
   holds `reqMu`). No behavior or wire change.
+- **TCP_NODELAY on AMS connections** (client, router, server): the AdsLib
+  reference sets it; disables Nagle latency on small AMS frames. No measurable
+  harness effect (within run-to-run noise), but correct for real routed links.
+- **Single-copy write-path frames**: new `ads.EncodeFrameSplit` +
+  `WriteRequest.EncodeHeader` let `WriteRaw` build the request frame in one
+  allocation, copying the payload once instead of twice. Wire-identical (golden
+  tests + C++ AdsLib integration). A/B run: large writes (>=64 KiB) ~13% faster.
 
 ### Added
+- **`-maxconc` benchmark flag**: caps the Go concurrency sweep (e.g. `-maxconc
+  16` drops the 64-worker level) to cut benchmark CPU load. The C++ sweep's
+  concurrency is fixed in the prebuilt binary.
 - **Benchmark snapshot** `benchmark/results/2026-12-27.csv` (post-refactor run).
 
 ## [Unreleased — 2026-12-24]

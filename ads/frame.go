@@ -23,10 +23,18 @@ type Frame struct {
 // EncodeFrame builds one complete wire frame.
 // Caller keeps Header.Length in sync with payload.
 func EncodeFrame(h Header, payload []byte) []byte {
-	frame := make([]byte, TcpHeaderSize+HeaderSize+len(payload))
-	binary.LittleEndian.PutUint32(frame[2:6], uint32(HeaderSize+len(payload)))
+	return EncodeFrameSplit(h, payload, nil)
+}
+
+// EncodeFrameSplit encodes a frame with the payload
+// split in two, using one allocation and one copy.
+func EncodeFrameSplit(h Header, pre, data []byte) []byte {
+	frame := make([]byte, TcpHeaderSize+HeaderSize+len(pre)+len(data))
+	binary.LittleEndian.PutUint32(frame[2:6], uint32(HeaderSize+len(pre)+len(data)))
 	copy(frame[TcpHeaderSize:], h.Encode())
-	copy(frame[TcpHeaderSize+HeaderSize:], payload)
+	n := TcpHeaderSize + HeaderSize
+	n += copy(frame[n:], pre)
+	copy(frame[n:], data)
 	return frame
 }
 
