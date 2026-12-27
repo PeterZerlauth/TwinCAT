@@ -13,17 +13,18 @@ Everything here is standard-library Go — no external dependencies, no CGO.
 A real TwinCAT system is wired as one router per PC, with clients and servers
 opening AMS ports on it. This repository mirrors that shape:
 
-- **[Router](router/roadmap.md)** (`router/`) — one per PC, listens on TCP
+- **[Router](router/README.md)** (`router/`) — one per PC, listens on TCP
   :48898. It owns the AMS port namespace (client ports 30000–30127), routes
   frames to local servers or to other routers, and can tunnel router↔router
-  traffic over TLS (Secure ADS). It is configured from a JSON file. The full
-  design — ports, routes, dispatch, registration, TLS — lives in
+  traffic over TLS (Secure ADS). It is configured from a JSON file. API:
+  [router/README.md](router/README.md), design:
   [router/roadmap.md](router/roadmap.md).
-- **[Server](server/roadmap.md)** (`server/`) — an ADS server with an
+- **[Server](server/README.md)** (`server/`) — an ADS server with an
   in-memory symbol table: you add symbols in Go, and any ADS client can read
   and write them. It serves the full command set (below), device
   notifications, RPC methods, file access, and handler override hooks.
-  Details: [server/roadmap.md](server/roadmap.md).
+  API: [server/README.md](server/README.md), design:
+  [server/roadmap.md](server/roadmap.md).
 - **[Client](client/README.md)** (`client/`) — a synchronous client
   (blocking request/response, one outstanding request per port), mirroring
   AdsLib's `AdsSyncApi` style. API: [client/README.md](client/README.md),
@@ -127,9 +128,11 @@ golangci-lint run                      # lint gate (CI runs it on Linux)
 |---|---|
 | [roadmap.md](roadmap.md) | Master plan: milestones, phases, design decisions |
 | [ads/roadmap.md](ads/roadmap.md) | Wire protocol details (steps A1–A7) |
+| [router/README.md](router/README.md) | Router public API + config format |
 | [router/roadmap.md](router/roadmap.md) | Router service: ports, routes, dispatch, TLS (R1–R8) |
 | [client/README.md](client/README.md) | Client public API reference |
 | [client/roadmap.md](client/roadmap.md) | Client design history (C1–C7) |
+| [server/README.md](server/README.md) | Server public API reference |
 | [server/roadmap.md](server/roadmap.md) | Server: symbol table, handler, notifications (S1–S10) |
 | [SECURE_ADS_SPEC.md](SECURE_ADS_SPEC.md) | Secure ADS (TLS) specification + S1–S6 roadmap |
 | [GO-PORT-ANALYSIS.md](GO-PORT-ANALYSIS.md) | File-by-file analysis of the C++ reference |
