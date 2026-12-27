@@ -319,9 +319,9 @@ func TestConnectClearsOldTargetState(t *testing.T) {
 
 	// A live notification belongs to the old target.
 	ch := make(chan ads.Sample, notifyChanBuf)
-	c.notifyMu.Lock()
+	c.stateMu.Lock()
 	c.notifies[7] = ch
-	c.notifyMu.Unlock()
+	c.stateMu.Unlock()
 
 	if err := c.Connect(mustTestNetId(t).String(), 852); err != nil {
 		t.Fatalf("re-Connect: %v", err)
@@ -334,9 +334,9 @@ func TestConnectClearsOldTargetState(t *testing.T) {
 	default:
 		t.Fatal("notification channel not closed after re-Connect")
 	}
-	c.notifyMu.Lock()
+	c.stateMu.Lock()
 	n := len(c.notifies)
-	c.notifyMu.Unlock()
+	c.stateMu.Unlock()
 	if n != 0 {
 		t.Errorf("registry holds %d entries after re-Connect, want 0", n)
 	}

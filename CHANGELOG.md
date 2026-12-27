@@ -13,6 +13,10 @@
   lookup (behavior-preserving, O(1)); file back under the ~400-line threshold.
 - **`client/rpc.go`**: removed unused `rpcReader.checkCount`/`param` helpers
   (the only staticcheck U1000 warnings).
+- **`client` mutex reduction**: `cacheMu` and `notifyMu` merged into `stateMu`
+  (4 mutexes → 2: `reqMu` gates the one-outstanding-request model, `stateMu`
+  guards all shared state); `nextInvokeId` no longer locks (its only caller
+  holds `reqMu`). No behavior or wire change.
 
 ### Added
 - **Benchmark snapshot** `benchmark/results/2026-12-27.csv` (post-refactor run).

@@ -19,9 +19,9 @@ func (c *Client) CreateVariableHandle(name string) (uint32, error) {
 		return 0, fmt.Errorf("client: empty symbol name")
 	}
 
-	c.cacheMu.Lock()
+	c.stateMu.Lock()
 	h, ok := c.handles[name]
-	c.cacheMu.Unlock()
+	c.stateMu.Unlock()
 
 	if ok {
 		return h, nil
@@ -128,7 +128,7 @@ func (c *Client) ListSymbols() ([]ads.SymbolEntry, error) {
 		return nil, err
 	}
 
-	c.cacheMu.Lock()
+	c.stateMu.Lock()
 	for i := range entries {
 		e := entries[i]
 		c.handles[e.Name] = e.IOffset
@@ -136,7 +136,7 @@ func (c *Client) ListSymbols() ([]ads.SymbolEntry, error) {
 		entry := e
 		c.symInfo[e.IOffset] = &entry
 	}
-	c.cacheMu.Unlock()
+	c.stateMu.Unlock()
 	return entries, nil
 }
 
@@ -195,10 +195,10 @@ func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error) {
 	}
 
 	entry := entries[0]
-	c.cacheMu.Lock()
+	c.stateMu.Lock()
 	c.symInfo[handle] = &entry
 	c.handleName[handle] = name
-	c.cacheMu.Unlock()
+	c.stateMu.Unlock()
 	return entry, nil
 }
 
@@ -259,9 +259,9 @@ func (c *Client) symInfoFor(name string) (ads.SymbolEntry, error) {
 	if err != nil {
 		return ads.SymbolEntry{}, err
 	}
-	c.cacheMu.Lock()
+	c.stateMu.Lock()
 	e, ok := c.symInfo[handle]
-	c.cacheMu.Unlock()
+	c.stateMu.Unlock()
 	if ok {
 		return *e, nil
 	}
@@ -270,16 +270,16 @@ func (c *Client) symInfoFor(name string) (ads.SymbolEntry, error) {
 
 // cachePut records a name→handle pair and its reverse.
 func (c *Client) cachePut(name string, handle uint32) {
-	c.cacheMu.Lock()
+	c.stateMu.Lock()
 	c.handles[name] = handle
 	c.handleName[handle] = name
-	c.cacheMu.Unlock()
+	c.stateMu.Unlock()
 }
 
 // invalidateName drops every cache entry for a name;
 // called when a name-keyed op fails.
 func (c *Client) invalidateName(name string) {
-	c.cacheMu.Lock()
+	c.stateMu.Lock()
 	delete(c.handles, name)
 	for h, n := range c.handleName {
 		if n == name {
@@ -287,17 +287,17 @@ func (c *Client) invalidateName(name string) {
 			delete(c.symInfo, h)
 		}
 	}
-	c.cacheMu.Unlock()
+	c.stateMu.Unlock()
 }
 
 // invalidateHandle drops every cache entry for a
 // handle, using the reverse map for its name.
 func (c *Client) invalidateHandle(handle uint32) {
-	c.cacheMu.Lock()
+	c.stateMu.Lock()
 	if name, ok := c.handleName[handle]; ok {
 		delete(c.handles, name)
 		delete(c.handleName, handle)
 	}
 	delete(c.symInfo, handle)
-	c.cacheMu.Unlock()
+	c.stateMu.Unlock()
 }

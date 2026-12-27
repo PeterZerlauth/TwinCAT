@@ -445,9 +445,9 @@ func TestDelNotification(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("channel not closed after DelNotification")
 	}
-	c.notifyMu.Lock()
+	c.stateMu.Lock()
 	n := len(c.notifies)
-	c.notifyMu.Unlock()
+	c.stateMu.Unlock()
 	if n != 0 {
 		t.Errorf("registry holds %d entries after DelNotification, want 0", n)
 	}
@@ -464,9 +464,9 @@ func TestDelNotification(t *testing.T) {
 		t.Fatalf("Connect: %v", err)
 	}
 	ch2 := make(chan ads.Sample, notifyChanBuf)
-	c2.notifyMu.Lock()
+	c2.stateMu.Lock()
 	c2.notifies[999] = ch2
-	c2.notifyMu.Unlock()
+	c2.stateMu.Unlock()
 	if err := c2.DelNotification(999); !errors.Is(err, ads.ErrNotifyHandleInvalid) {
 		t.Fatalf("DelNotification unknown handle: err = %v, want ErrNotifyHandleInvalid", err)
 	}
@@ -526,9 +526,9 @@ func TestDeliverSampleOverflow(t *testing.T) {
 	// Newest notifyChanBuf samples remain, in order.
 	c := newFakeClient(t, time.Second, func(ads.Header, []byte) *fakeResp { return nil })
 	ch := make(chan ads.Sample, notifyChanBuf)
-	c.notifyMu.Lock()
+	c.stateMu.Lock()
 	c.notifies[1] = ch
-	c.notifyMu.Unlock()
+	c.stateMu.Unlock()
 
 	const total = notifyChanBuf + 10
 	for i := 1; i <= total; i++ {
@@ -572,9 +572,9 @@ func TestPushDoesNotDisturbRequest(t *testing.T) {
 		t.Fatalf("Connect: %v", err)
 	}
 	ch := make(chan ads.Sample, notifyChanBuf)
-	c.notifyMu.Lock()
+	c.stateMu.Lock()
 	c.notifies[1] = ch
-	c.notifyMu.Unlock()
+	c.stateMu.Unlock()
 
 	type readResult struct {
 		data []byte

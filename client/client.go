@@ -20,8 +20,8 @@ type Client struct {
 	// reqMu allows one outstanding request per client.
 	reqMu sync.Mutex
 
-	// stateMu guards the fields below; held briefly,
-	// never across a request.
+	// stateMu guards all shared state below; held
+	// briefly, never across a request.
 	stateMu    sync.Mutex
 	port       uint16 // local AMS port (0 = no port open)
 	netId      ads.NetId
@@ -29,19 +29,18 @@ type Client struct {
 	connected  bool     // Connect has been called successfully
 	closed     bool
 
-	// invokeId is monotonic and skips 0.
+	// invokeId is monotonic and skips 0; mutated
+	// under reqMu inside request.
 	invokeId uint32
 
-	// Symbol caches under cacheMu; cleared when the
+	// Symbol caches under stateMu; cleared when the
 	// port closes (handles are port-scoped).
-	cacheMu    sync.Mutex
 	handles    map[string]uint32
 	handleName map[uint32]string
 	symInfo    map[uint32]*ads.SymbolEntry
 	rpcInfo    map[rpcKey]*rpcMethodInfo
 
-	// notifyMu guards the hNotify→channel registry.
-	notifyMu sync.Mutex
+	// Notification registry under stateMu.
 	notifies map[uint32]chan ads.Sample
 
 	// timeout: per-request deadline, guarded by stateMu.
@@ -303,9 +302,8 @@ func (c *Client) readLoop(conn net.Conn) {
 }
 
 // nextInvokeId returns the next invokeId, skipping 0.
+// The caller must hold reqMu.
 func (c *Client) nextInvokeId() uint32 {
-	c.stateMu.Lock()
-	defer c.stateMu.Unlock()
 	c.invokeId++
 	if c.invokeId == 0 {
 		c.invokeId++

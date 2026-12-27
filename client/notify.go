@@ -62,15 +62,15 @@ func (c *Client) Notifications(name string, transMode uint32, cycleTime time.Dur
 	}
 
 	ch := make(chan ads.Sample, notifyChanBuf)
-	// Register under notifyMu with the closed check in the
-	// same hold, so it is atomic against Close's teardown.
-	c.notifyMu.Lock()
-	if c.isClosed() {
-		c.notifyMu.Unlock()
+	// Register with the closed check in one hold,
+	// atomic against Close's teardown.
+	c.stateMu.Lock()
+	if c.closed {
+		c.stateMu.Unlock()
 		return 0, nil, ads.ErrClosed
 	}
 	c.notifies[h] = ch
-	c.notifyMu.Unlock()
+	c.stateMu.Unlock()
 	return h, ch, nil
 }
 
@@ -117,7 +117,7 @@ func (c *Client) dispatchPush(payload []byte) {
 // deliverSample routes one sample to its channel,
 // dropping the oldest when the channel is full.
 func (c *Client) deliverSample(s ads.Sample) {
-	c.notifyMu.Lock()
+	c.stateMu.Lock()
 	ch, ok := c.notifies[s.Handle]
 	if ok {
 		select {
@@ -134,28 +134,28 @@ func (c *Client) deliverSample(s ads.Sample) {
 			}
 		}
 	}
-	c.notifyMu.Unlock()
+	c.stateMu.Unlock()
 }
 
 // unregNotification removes a notification from the
 // registry and closes its channel.
 func (c *Client) unregNotification(handle uint32) {
-	c.notifyMu.Lock()
+	c.stateMu.Lock()
 	if ch, ok := c.notifies[handle]; ok {
 		delete(c.notifies, handle)
 		close(ch)
 	}
-	c.notifyMu.Unlock()
+	c.stateMu.Unlock()
 }
 
 // closeNotifications closes every live sample channel
 // and clears the registry.
 func (c *Client) closeNotifications() {
-	c.notifyMu.Lock()
+	c.stateMu.Lock()
 	for h, ch := range c.notifies {
 		close(ch)
 		delete(c.notifies, h)
 	}
 	c.notifies = make(map[uint32]chan ads.Sample)
-	c.notifyMu.Unlock()
+	c.stateMu.Unlock()
 }

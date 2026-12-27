@@ -95,9 +95,9 @@ func (c *Client) InvokeRpcMethod(symbolPath, methodName string, in ...any) (any,
 // rpcInfoFor returns a method's cached parameter
 // declarations, querying 0xF00E when missing.
 func (c *Client) rpcInfoFor(key rpcKey) (*rpcMethodInfo, error) {
-	c.cacheMu.Lock()
+	c.stateMu.Lock()
 	info, ok := c.rpcInfo[key]
-	c.cacheMu.Unlock()
+	c.stateMu.Unlock()
 	if ok {
 		return info, nil
 	}
@@ -128,18 +128,18 @@ func (c *Client) rpcInfoFor(key rpcKey) (*rpcMethodInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.cacheMu.Lock()
+	c.stateMu.Lock()
 	c.rpcInfo[key] = info
-	c.cacheMu.Unlock()
+	c.stateMu.Unlock()
 	return info, nil
 }
 
 // invalidateRpcInfo drops the cached declaration
 // of one method.
 func (c *Client) invalidateRpcInfo(key rpcKey) {
-	c.cacheMu.Lock()
+	c.stateMu.Lock()
 	delete(c.rpcInfo, key)
-	c.cacheMu.Unlock()
+	c.stateMu.Unlock()
 }
 
 // parseRpcMethodInfo parses the 0xF00E declaration
