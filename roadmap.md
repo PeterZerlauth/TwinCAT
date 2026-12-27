@@ -642,5 +642,14 @@ Everything needed before tagging a first (1.0.0) release:
       C++ harness (`-tags cxx`), golangci-lint, staticcheck — all green
       (2026-12-27: harness 55 PASS / 0 SKIP / 0 FAIL).
 - [ ] **Git tag** `v1.0.0` + release workflow run (linux/amd64, linux/arm64,
-      windows/amd64, darwin targets once added).
+      windows/amd64, darwin targets once added). Tag pushed 2026-12-27, but
+      the Release run died with `startup_failure` (0 jobs, ~1s) — the same
+      signature as the v0.5.0-pre tag attempt on 2026-12-23, so it predates
+      the 1.0.0 changes. Both workflow files pass actionlint (no CRLF/BOM,
+      valid UTF-8); the real error text is only on the run's HTML page.
+      Sandbox diagnosis blocked: GH_TOKEN expired (API 401). Next step: open
+      https://github.com/PeterZerlauth/TwinCAT/actions/runs/52130810948
+      logged in (or check Settings → Billing → Actions for exhausted
+      minutes — a 0s/zero-job startup_failure on a valid file is the classic
+      billing fingerprint), then re-run the Release workflow or re-tag.
 - [ ] Final real-TwinCAT re-verify by user (`-tags realtc`).
