@@ -31,6 +31,7 @@ jobs:
   test:
     name: Go tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -100,6 +101,7 @@ jobs:
   cxx:
     name: C++ harness (Linux)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       # The harnesses build against the vendored ADS reference, so this is
       # the one job that needs the submodule content.
@@ -110,6 +112,22 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+
+      # The router and server harnesses each cmake-build AdsLib from the
+      # vendored tree — the dominant cost here. Cache both build trees so
+      # an unchanged ADS commit only relinks the harness binaries. No
+      # restore-keys: a changed build script must force a fresh build.
+      - name: ADS submodule commit
+        id: ads
+        shell: bash
+        run: echo "sha=$(git -C third_party/ADS rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            integration/router/build
+            integration/server/build
+          key: cxx-build-${{ runner.os }}-${{ steps.ads.outputs.sha }}-${{ hashFiles('integration/router/cxx/build.sh', 'integration/server/cxx/build.sh') }}
 
       # Builds the vendored AdsLib (cmake), the shared mock_server and the
       # AdsLib clients used by the router/server harnesses, plus the client
