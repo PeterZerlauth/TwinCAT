@@ -236,28 +236,6 @@ func (r *rpcReader) take(n uint32) ([]byte, error) {
 	return v, nil
 }
 
-// checkCount rejects an element count too large for
-// the payload, so a corrupt count cannot over-allocate.
-func (r *rpcReader) checkCount(n uint32) error {
-	if uint64(n)*8 > uint64(len(r.b)) {
-		return fmt.Errorf("client: rpc response: element count %d exceeds remaining %d bytes", n, len(r.b))
-	}
-	return nil
-}
-
-// param reads one (dataType, size) declaration pair.
-func (r *rpcReader) param() (rpcParamInfo, error) {
-	dt, err := r.u32()
-	if err != nil {
-		return rpcParamInfo{}, err
-	}
-	sz, err := r.u32()
-	if err != nil {
-		return rpcParamInfo{}, err
-	}
-	return rpcParamInfo{dataType: dt, size: int(sz)}, nil
-}
-
 // done reports whether the payload is fully consumed.
 func (r *rpcReader) done() bool { return len(r.b) == 0 }
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased — 2026-12-27]
+
+### Changed
+- **Server allocator rework**: removed the `server/internal_zalloc` arena and its
+  package-level `sync.Pool` singleton; response payloads now use the standard Go
+  allocator via a per-instance `allocator.NewAllocator()` (new `allocator` package).
+  No shared allocator state, no wire/behavior change. Benchmarks: server request
+  path ~4% faster, handler micro-benchmarks 12–31% faster. Supersedes the
+  2026-12-24 arena-allocator entries below.
+- **`ads/errors_tables.go`**: `codeName` switch (136 cases) → `map[uint32]string`
+  lookup (behavior-preserving, O(1)); file back under the ~400-line threshold.
+- **`client/rpc.go`**: removed unused `rpcReader.checkCount`/`param` helpers
+  (the only staticcheck U1000 warnings).
+
+### Added
+- **Benchmark snapshot** `benchmark/results/2026-12-27.csv` (post-refactor run).
+
 ## [Unreleased — 2026-12-24]
 
 ### Added

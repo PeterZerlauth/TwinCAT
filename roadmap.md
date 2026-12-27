@@ -426,7 +426,7 @@ subagents); gates each phase — `gofmt -l .`, `go vet ./...`,
 ./integration/...` when server changes); commit EXPLICIT paths; do NOT overwrite
 `ads/rpc.go`. Do NOT modify any .cpp/.h (user rule).
 
-## File-split plan (oversized files) — IN PROGRESS (2026-12-26)
+## File-split plan (oversized files) — COMPLETE (2026-12-27)
 
 Thresholds recorded in AGENTS.md (local, gitignored): ~400 lines production,
 ~600 tests; max 3 nested functions (closures) per function. Nested-function
