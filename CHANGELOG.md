@@ -3,6 +3,11 @@
 ## [Unreleased — 2026-12-28]
 
 ### Changed
+- **Read-path deduplication**: `ReadRaw` and `ReadByName` shared the same
+  request → parse → result-check → cache-invalidation → size-clamp block;
+  it now lives in one `sendRead` helper (each caller passes its own
+  not-found invalidation closure). Pure refactor: identical error labels,
+  invalidation guards, and wire bytes (full gate + 55/0/0 cxx harness).
 - **Notification API renames + typed transmission mode**:
   `Client.Notifications` → `Client.AddNotification`,
   `Client.DelNotification` → `Client.DeleteNotification` (API review;

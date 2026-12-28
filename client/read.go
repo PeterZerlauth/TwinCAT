@@ -24,14 +24,13 @@ func (c *Client) Read(name string) (any, error) {
 	return ads.DecodeValue(entry.DataType, data)
 }
 
-// ReadRaw performs one raw read against an arbitrary
-// index group (CmdRead); the data is clamped to size.
-func (c *Client) ReadRaw(indexGroup, indexOffset, size uint32) ([]byte, error) {
-	req := ads.ReadRequest{IGroup: indexGroup, IOffset: indexOffset, Size: size}
-	_, respPayload, err := c.request(ads.CmdRead, req.Encode())
+// sendRead sends one CmdRead request and validates the
+// response; onNotFound drops a stale cache entry on a miss.
+func (c *Client) sendRead(payload []byte, size uint32, ctx string, onNotFound func()) ([]byte, error) {
+	_, respPayload, err := c.request(ads.CmdRead, payload)
 	if err != nil {
-		if indexGroup == ads.IGrpSymValByHnd && errors.Is(err, ads.ErrSymbolNotFound) {
-			c.invalidateHandle(indexOffset)
+		if errors.Is(err, ads.ErrSymbolNotFound) {
+			onNotFound()
 		}
 		return nil, err
 	}
@@ -40,15 +39,26 @@ func (c *Client) ReadRaw(indexGroup, indexOffset, size uint32) ([]byte, error) {
 		return nil, err
 	}
 	if rr.Result != 0 {
-		if indexGroup == ads.IGrpSymValByHnd && rr.Result == ads.ErrSymbolNotFound.Code {
-			c.invalidateHandle(indexOffset)
+		if rr.Result == ads.ErrSymbolNotFound.Code {
+			onNotFound()
 		}
-		return nil, ads.Check(rr.Result, "client.ReadRaw")
+		return nil, ads.Check(rr.Result, ctx)
 	}
 	if uint32(len(rr.Data)) > size {
-		return nil, ads.Check(ads.ErrInvalidSize.Code, "client.ReadRaw")
+		return nil, ads.Check(ads.ErrInvalidSize.Code, ctx)
 	}
 	return rr.Data, nil
+}
+
+// ReadRaw performs one raw read against an arbitrary
+// index group (CmdRead); the data is clamped to size.
+func (c *Client) ReadRaw(indexGroup, indexOffset, size uint32) ([]byte, error) {
+	req := ads.ReadRequest{IGroup: indexGroup, IOffset: indexOffset, Size: size}
+	return c.sendRead(req.Encode(), size, "client.ReadRaw", func() {
+		if indexGroup == ads.IGrpSymValByHnd {
+			c.invalidateHandle(indexOffset)
+		}
+	})
 }
 
 // ReadByHandle reads size bytes behind handle (0xF005);
@@ -65,27 +75,9 @@ func (c *Client) ReadByName(name string, size uint32) ([]byte, error) {
 	}
 	req := ads.ReadRequest{IGroup: ads.IGrpSymValByName, Size: size}
 	payload := append(req.Encode(), []byte(name)...)
-	_, respPayload, err := c.request(ads.CmdRead, payload)
-	if err != nil {
-		if errors.Is(err, ads.ErrSymbolNotFound) {
-			c.invalidateName(name)
-		}
-		return nil, err
-	}
-	rr, err := ads.ParseReadResponse(respPayload)
-	if err != nil {
-		return nil, err
-	}
-	if rr.Result != 0 {
-		if rr.Result == ads.ErrSymbolNotFound.Code {
-			c.invalidateName(name)
-		}
-		return nil, ads.Check(rr.Result, "client.ReadByName")
-	}
-	if uint32(len(rr.Data)) > size {
-		return nil, ads.Check(ads.ErrInvalidSize.Code, "client.ReadByName")
-	}
-	return rr.Data, nil
+	return c.sendRead(payload, size, "client.ReadByName", func() {
+		c.invalidateName(name)
+	})
 }
 
 // readInto sends one CmdRead request and decodes the
