@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"flag"
 	"fmt"
 	"os"
 	"reflect"
@@ -15,7 +16,14 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
+var (
+	routerAddr  = flag.String("router", "", "router to dial, host:port (default 127.0.0.1:48898)")
+	targetNetId = flag.String("target", "127.0.0.1.1.1", "target AMS NetId")
+	targetPort  = flag.Uint("port", 851, "target AMS port")
+)
+
 func main() {
+	flag.Parse()
 	report, err := os.Create("result.md")
 	if err != nil {
 		fmt.Printf("Cannot create result.md: %v\n", err)
@@ -27,8 +35,13 @@ func main() {
 
 	fmt.Fprintf(report, "# PLC ADS Client Test Results\n\n")
 	fmt.Fprintf(report, "- **Date:** %s\n", time.Now().Format("2006-01-02 15:04:05"))
-	fmt.Fprintf(report, "- **AMS Net ID:** `127.0.0.1.1.1`\n")
-	fmt.Fprintf(report, "- **ADS Port:** `851`\n")
+	routerDesc := "127.0.0.1:48898 (local router)"
+	if *routerAddr != "" {
+		routerDesc = *routerAddr + " (Go router)"
+	}
+	fmt.Fprintf(report, "- **Router:** `%s`\n", routerDesc)
+	fmt.Fprintf(report, "- **AMS Net ID:** `%s`\n", *targetNetId)
+	fmt.Fprintf(report, "- **ADS Port:** `%d`\n", *targetPort)
 	fmt.Fprintf(report, "- **Library:** `github.com/PeterZerlauth/TwinCAT`\n\n")
 	fmt.Fprintf(report, "> **Note:** This suite writes to `MAIN.byByte`, `MAIN.arrDint`, `MAIN.stTest`,\n")
 	fmt.Fprintf(report, "> `MAIN.sText`, `MAIN.sWText`, `MAIN.byWord`, `MAIN.rReal`, `MAIN.bBool`\n")
@@ -41,12 +54,25 @@ func main() {
 	fmt.Printf("PLC ADS Client Test\n")
 	fmt.Printf("===================\n\n")
 
-	c := client.NewClient()
+	var c *client.Client
+	if *routerAddr != "" {
+		// -router: dial the given router (e.g. our own
+		// adsrouter with a secure route to the PLC).
+		var err error
+		c, err = client.Dial(*routerAddr)
+		if err != nil {
+			testResult(report, "Dial router "+*routerAddr, err)
+			finish(report, true)
+			return
+		}
+	} else {
+		c = client.NewClient()
+	}
 	c.Logging(true) // protocol trace on stderr for diagnosis
 	defer c.Close()
 
 	// 1. Connect to PLC.
-	if err := c.Connect("127.0.0.1.1.1", 851); err != nil {
+	if err := c.Connect(*targetNetId, uint16(*targetPort)); err != nil {
 		testResult(report, "Connect to PLC", err)
 		finish(report, true)
 		return

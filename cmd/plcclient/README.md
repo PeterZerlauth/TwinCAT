@@ -7,7 +7,9 @@ read and write symbols, check the PLC state, and watch values change.
 
 `plcclient` talks ADS through your existing TwinCAT router — it is
 client-only, so the TwinCAT router and the PLC must already be running
-(this repo's [router](../../router/README.md) is *not* involved). Think of
+(this repo's [router](../../router/README.md) is *not* involved by default,
+but `-router` can put it in the middle — see
+[Running through the Go router](#running-through-the-go-router)). Think of
 it as a lightweight stand-in for Beckhoff's `adstool` CLI — the external
 client the [integration harness](../../integration/README.md) drives — for
 when you just want to verify one symbol or sanity-check a connection.
@@ -45,6 +47,51 @@ suite against the PLC, and writes the report plus wire trace to
 
 Then inspect `cmd/plcclient/output.md` — every check is logged as
 `[PASS]`/`[FAIL]` with the raw ADS frames around it.
+
+## Running through the Go router
+
+`-router`, `-target` and `-port` re-point the suite at any router and
+target, so the same checks can run **through this repo's router** instead
+of the TwinCAT one. That is how the route table and Secure ADS get
+verified against a real PLC: our router dials the PLC's TwinCAT router
+(TCP :48898 plain, or :8016 for Secure ADS) and tunnels the frames.
+
+1. Copy [`router-secure.json.example`](router-secure.json.example) to
+   `router-secure.json` and fill in:
+   - `NetId` — any valid AMS NetId that differs from the PLC's and from
+     the local TwinCAT router's (the example uses `192.168.255.1.1`).
+   - `Address` / `NetId` of `RemoteConnections[0]` — the PLC router
+     (NetId `192.168.56.1.1.1` → address `192.168.56.1`).
+   - `Tls.Fingerprint` — the SHA-256 (64 hex chars) of the PLC router's
+     self-signed certificate, shown in the *About TwinCAT* dialog
+     (Compact Edition: `\Hard Disk\TwinCAT\3.1\Target\TcSelfSigned.xml`).
+   - `Tls.Username` / `Tls.Password` — a Windows admin account on the PLC
+     (Beckhoff default: `admin` / `1`). With credentials the PLC router
+     checks them inside TLS and then **adds a route for our router
+     automatically** (the `FLAG_ADD_REMOTE` step of Secure ADS) — that is
+     the route-add being verified. Drop the credentials later: once the
+     route exists, reconnects need no password.
+   - Delete the whole `Tls` block for a plain (non-TLS) route test. Note
+     the TwinCAT router only accepts plain router↔router connections for
+     NetIds registered in its route table (XAE: *SYSTEM → Routes*), while
+     the credentialed Secure ADS path self-registers.
+2. Start the router (port 48998 avoids clashing with TwinCAT's 48898):
+
+   ```powershell
+   go run ./cmd/adsrouter -config cmd/plcclient/router-secure.json
+   ```
+
+3. Point the suite at it — the target NetId is the **PLC's**, not
+   `127.0.0.1.1.1` (that would mean "the machine the router runs on"):
+
+   ```powershell
+   go run ./cmd/plcclient -router 127.0.0.1:48998 -target 192.168.56.1.1.1
+   ```
+
+A wrong fingerprint is refused during the TLS handshake; wrong credentials
+are refused by the TlsConnectInfo exchange (error code 4); a missing
+`FLAG_AMS_ALLOWED` in the response fails the connect. All three are
+distinguishable in `output.md`.
 
 ## What the suite covers
 
