@@ -29,7 +29,8 @@ opening AMS ports on it. This repository mirrors that shape:
 Runnable services: `cmd/adsrouter`, `cmd/adsserver`, `cmd/adsclient`;
 `cmd/plcclient` is a manual read/write tool for a live PLC — build and run
 it with `cmd/plcclient/run.sh`. The test symbols it expects live in
-`integration/realtc/plc/` (a copy ships in `cmd/plcclient/`).
+`integration/realtc/plc/` (a copy ships in `cmd/plcclient/`); importable
+TwinCAT `.TcPOU`/`.TcDUT` versions are in `cmd/plcclient/plc/`.
 
 ## Quick start
 

@@ -1109,7 +1109,8 @@ Everything needed before tagging a first (1.0.0) release:
       `REALTC_NETID` set. Manual spot-checks: `cmd/plcclient` (read/write/
       state/notify against the live router+PLC); the PLC-side test symbols
       are declared in `integration/realtc/plc/realtc_test_symbols.st`
-      (copy: `cmd/plcclient/realtc_test_symbols.st`). Covers DEVICE_INFO, state read,
+      (copy: `cmd/plcclient/realtc_test_symbols.st`; importable native
+      `.TcPOU`/`.TcDUT` files: `cmd/plcclient/plc/`). Covers DEVICE_INFO, state read,
       reads/writes (name, handle, raw, typed, atomic ReadWrite), symbol
       info/upload/download, notifications (cycle + on-change), RPC, file
       service, and process spawning; invasive tests are env-gated

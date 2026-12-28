@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.12">
+  <POU Name="FB_RealtcRpc" Id="{9a672ed1-5443-4867-8e6a-03d999175cd1}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_RealtcRpc
+VAR
+    nCalls : DINT;    (* optional: counts NoOp invocations *)
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* FB body: no cyclic logic; the NoOp method does the work *)]]></ST>
+    </Implementation>
+    <Method Name="NoOp" Id="{f0cca06e-17fe-4a94-8840-f6b758e9de75}">
+      <Declaration><![CDATA[METHOD PUBLIC NoOp]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[nCalls := nCalls + 1;]]></ST>
+      </Implementation>
+    </Method>
+    <LineIds Name="FB_RealtcRpc">
+      <LineId Id="1" Count="0" />
+    </LineIds>
+    <LineIds Name="FB_RealtcRpc.NoOp">
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

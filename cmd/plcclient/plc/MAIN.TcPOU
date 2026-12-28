@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.12">
+  <POU Name="MAIN" Id="{387d435d-1db6-4a9a-962b-158499eb24ad}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM MAIN
+VAR
+    byByte  : BYTE;                 (* REALTC_SYMBOL default; size 1 *)
+    byWord  : WORD;                 (* manual unsigned-write checks  *)
+    rReal   : REAL;                 (* manual float-write checks     *)
+    bBool   : BOOL;                 (* manual bool-write checks      *)
+    arrDint : ARRAY[0..3] OF DINT;  (* REALTC_ARRAY=MAIN.arrDint     *)
+    stTest  : ST_RealtcTest;        (* REALTC_STRUCT=MAIN.stTest     *)
+    fbRpc   : FB_RealtcRpc;         (* RPC test instance (NoOp)      *)
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* realtc test symbols: no runtime logic *)]]></ST>
+    </Implementation>
+    <LineIds Name="MAIN">
+      <LineId Id="1" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>
