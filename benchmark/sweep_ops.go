@@ -273,6 +273,13 @@ func goOpFactory(command string, size int, setup *sweepSetup) opFactory { //noli
 			return func() error { _, err := c.ReadState(); return err }, nil
 		}
 
+	case "write_control":
+		return func(c *client.Client) (func() error, error) {
+			return func() error {
+				return c.WriteControl(ads.StateRun, 0, nil)
+			}, nil
+		}
+
 	case "hnd_by_name":
 		return func(c *client.Client) (func() error, error) {
 			return func() error {
