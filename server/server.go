@@ -13,6 +13,7 @@ import (
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/allocator"
+	"github.com/PeterZerlauth/TwinCAT/logging"
 )
 
 // maxStates is the exclusive bound for valid states.
@@ -29,8 +30,11 @@ type State struct {
 // Server is a named ADS device with a symbol table.
 // It starts in CONFIG; registration flips it to RUN.
 type Server struct {
-	name  string
-	port  uint16 // AMS port to register (set at construction; Register uses it)
+	name string
+	port uint16 // AMS port to register (set at construction; Register uses it)
+	// log is this server's own protocol logger, off by
+	// default; assigned once in NewServer, never nil.
+	log   *logging.Logger
 	mu    sync.Mutex
 	table *SymbolTable
 	state State
@@ -89,6 +93,7 @@ func NewServer(name string, port uint16) *Server {
 	return &Server{
 		name:           name,
 		port:           port,
+		log:            logging.New(),
 		alloc:          allocator.NewAllocator(),
 		table:          NewSymbolTable(),
 		state:          State{AdsState: ads.StateConfig, DevState: 0},
@@ -98,6 +103,10 @@ func NewServer(name string, port uint16) *Server {
 		rpcMethods:     make(map[rpcKey]*rpcMethod),
 	}
 }
+
+// Logging turns this server's protocol logging on or
+// off; off by default. Console (stderr) output only.
+func (s *Server) Logging(on bool) { s.log.Enable(on) }
 
 // Name returns the name reported by READDEVICEINFO.
 func (s *Server) Name() string { return s.name }

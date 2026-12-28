@@ -14,6 +14,9 @@ func (s *Server) HandleFrame(src ads.Addr, hdr ads.Header, payload []byte) (ads.
 // dispatch routes one request frame by cmdId.
 // Unknown cmds answer ErrServiceNotSupported.
 func (s *Server) dispatch(src ads.Addr, cmdId uint16, payload []byte) []byte {
+	if s.log.Enabled() {
+		s.log.Logf("req src=%s:%d cmd=0x%04X len=%d", src.NetId, src.Port, cmdId, len(payload))
+	}
 	switch cmdId {
 	case ads.CmdReadDeviceInfo:
 		return s.deviceInfoPayload()
