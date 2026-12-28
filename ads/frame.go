@@ -32,6 +32,32 @@ func EncodeFrameSplit(h Header, pre, data []byte) []byte {
 	return frame
 }
 
+// EncodeFrameSplitInto writes one frame into dst, the
+// reusable-buffer twin of EncodeFrameSplit: identical
+// bytes, but no allocation when dst already has room.
+// It returns the frame slice (len = full frame size);
+// keep it and pass it back in to reuse the capacity and
+// skip the per-frame make. Capacity grows geometrically,
+// so alternating frame sizes do not thrash.
+func EncodeFrameSplitInto(dst []byte, h Header, pre, data []byte) []byte {
+	total := TcpHeaderSize + HeaderSize + len(pre) + len(data)
+	if cap(dst) < total {
+		grow := total
+		if c := cap(dst); c > 0 && grow < 2*c {
+			grow = 2 * c
+		}
+		dst = make([]byte, total, grow)
+	} else {
+		dst = dst[:total]
+	}
+	binary.LittleEndian.PutUint32(dst[2:6], uint32(HeaderSize+len(pre)+len(data)))
+	copy(dst[TcpHeaderSize:], h.Encode())
+	n := TcpHeaderSize + HeaderSize
+	n += copy(dst[n:], pre)
+	copy(dst[n:], data)
+	return dst
+}
+
 // DecodeFrame reads one frame; bad frames are skipped.
 // Over-size lengths are rejected, never allocated.
 func DecodeFrame(r io.Reader) (Header, []byte, error) {
