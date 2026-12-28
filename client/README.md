@@ -75,11 +75,14 @@ allow type parameters on methods (same shape as `binary.Read`).
 | `ReadWriteByHandle(handle, readSize uint32, writeData []byte) ([]byte, error)` | Atomic read+write via symbol handle. |
 | `ReadByHandleInto(handle uint32, buf []byte) (int, error)` | Read via handle into `buf`. |
 | `ReadByNameInto(name string, buf []byte) (int, error)` | Read by name into `buf`. |
+| `ReadWriteInto(group, offset uint32, writeData, buf []byte) (int, error)` | Atomic read+write; decodes the read-back into `buf` (read size = `len(buf)`). |
+| `ReadWriteByHandleInto(handle uint32, writeData, buf []byte) (int, error)` | Atomic read+write via symbol handle; decodes the read-back into `buf`. |
 
 The `…Into` variants decode the response payload directly into the
 caller's buffer, so a read adds no per-response allocation — use them
 for large or hot reads with a reusable buffer. Only `buf[:n]` is valid;
-the server may return fewer bytes than requested.
+the server may return fewer bytes than requested (for the read/write
+pair, `n` counts the read-back bytes).
 
 ## Symbol table access
 
