@@ -13,29 +13,24 @@ Everything here is standard-library Go — no external dependencies, no CGO.
 A real TwinCAT system is wired as one router per PC, with clients and servers
 opening AMS ports on it. This repository mirrors that shape:
 
-- **[Router](router/README.md)** (`router/`) — one per PC, listens on TCP
-  :48898. It owns the AMS port namespace (client ports 30000–30127), routes
-  frames to local servers or to other routers, and can tunnel router↔router
-  traffic over TLS (Secure ADS). It is configured from a JSON file. API:
-  [router/README.md](router/README.md), design:
-  [router/roadmap.md](router/roadmap.md).
+- **[Router](router/README.md)** (`router/`) — one per PC (TCP :48898): AMS
+  port namespace, frame routing, router↔router TLS (Secure ADS), JSON config.
+  API: [router/README.md](router/README.md) · design:
+  [router/roadmap.md](router/roadmap.md)
 - **[Server](server/README.md)** (`server/`) — an ADS server with an
-  in-memory symbol table: you add symbols in Go, and any ADS client can read
-  and write them. It serves the full command set (below), device
-  notifications, RPC methods, file access, and handler override hooks.
-  API: [server/README.md](server/README.md), design:
-  [server/roadmap.md](server/roadmap.md).
-- **[Client](client/README.md)** (`client/`) — a synchronous client
-  (blocking request/response, one outstanding request per port), mirroring
-  AdsLib's `AdsSyncApi` style. API: [client/README.md](client/README.md),
-  design: [client/roadmap.md](client/roadmap.md).
+  in-memory symbol table: add symbols in Go, any ADS client reads and writes
+  them. Full command set, notifications, RPC, file access, handler hooks.
+  API: [server/README.md](server/README.md) · design:
+  [server/roadmap.md](server/roadmap.md)
+- **[Client](client/README.md)** (`client/`) — a synchronous client (one
+  outstanding request per port), mirroring AdsLib's `AdsSyncApi` style.
+  API: [client/README.md](client/README.md) · design:
+  [client/roadmap.md](client/roadmap.md)
 - **[Protocol](ads/roadmap.md)** (`ads/`) — the wire format itself: AMS
-  NetIds, headers, frames, symbol entries, data types, RPC codecs. Pure
-  functions, heavily unit-tested. Details:
-  [ads/roadmap.md](ads/roadmap.md).
+  NetIds, headers, frames, symbol entries, data types, RPC codecs.
+  Details: [ads/roadmap.md](ads/roadmap.md)
 
-Three runnable services live in `cmd/`: `adsrouter`, `adsserver`, and
-`adsclient`.
+Runnable services: `cmd/adsrouter`, `cmd/adsserver`, `cmd/adsclient`.
 
 ## Quick start
 
@@ -61,56 +56,30 @@ go run ./cmd/adsserver -port 26000
 go run ./cmd/adsclient
 ```
 
-The server and client libraries are just as usable on their own:
-`server.NewServer` + `Table().Add(...)` + `Serve`, and
-`client.NewClient` + `Connect` + typed `Read`/`Write`.
+The libraries are just as usable on their own: `server.NewServer` +
+`Table().Add(...)` + `Serve`, and `client.NewClient` + `Connect` + typed
+`Read`/`Write`.
 
-## What is implemented
+## Coverage
 
-- **Full ADS command set**: READ, WRITE, READ_WRITE, READ_STATE,
-  WRITE_CONTROL, READ_DEVICE_INFO.
-- **Symbol index groups** 0xF003–0xF00C (read/write by name and handle,
-  symbol info, version, symbol upload/download) and 0xF100.
-- **Device notifications**: ADD/DEL registration plus pushes in both
-  SERVERCYCLE and SERVERONCHA modes.
-- **Rich types**: every fixed-size ADS type, STRING/WSTRING (PLC buffer
-  semantics), BIGTYPE blobs, fixed-size arrays, and packed structs.
-- **RPC method invocation** (0xF00D/0xF00E): `RegisterRpc2` on the server,
-  struct-based `InvokeRpc` on the client.
-- **System services**: file access (AdsFile equivalent, jailed to a root
-  directory), SysServ state + reconfig, opt-in process spawning
-  (STARTPROCESS/SETNUMPROC).
-- **Secure ADS** (router↔router TLS): self-signed certificates with
-  fingerprint pinning, shared CA, and username/password auth (S1–S4),
-  covered end-to-end by integration tests. Pre-shared keys (S5) remain a
-  documented gap — see [SECURE_ADS_SPEC.md](SECURE_ADS_SPEC.md).
-- **Protocol logging** (opt-in): `Logging(true)` on the client, server, or
-  router prints request frames to stderr for debugging; off by default and
-  allocation-free while off. Each package holds its own logger instance.
+Full ADS command set (READ / WRITE / READ_WRITE / READ_STATE / WRITE_CONTROL
+/ READ_DEVICE_INFO), symbol index groups 0xF003–0xF00C + 0xF100, device
+notifications (SERVERCYCLE / ONCHA), rich types (STRING/WSTRING, BIGTYPE,
+arrays, packed structs), RPC (0xF00D/0xF00E), jailed file service, SysServ
+state + reconfig, opt-in process spawning, Secure ADS (router↔router TLS,
+S1–S4; pre-shared keys S5 are a documented gap — see
+[SECURE_ADS_SPEC.md](SECURE_ADS_SPEC.md)), and opt-in protocol logging
+(`Logging(true)`, off by default). Design history lives in the per-package
+roadmaps below.
 
-## Verified against Beckhoff's own clients
+## Verified & benchmarked
 
 The integration harness drives the Go stack with the vendored C++ AdsLib and
-Beckhoff's AdsTool CLI (`integration/...`): device state, typed and raw
-reads/writes, symbol upload, file service, and error paths — byte-level wire
-parity. The harnesses need a one-time C++ build
-(`integration/*/cxx/build.sh`); afterwards:
-
-```bash
-go test -tags cxx ./integration/...
-```
-
-## Performance
-
-The Go stack is benchmarked against AdsLib C++ across the full command set,
-payload sizes 1 B → 1 MiB, and client concurrency 1 → 64: 136 measured cells
-per client, zero errors. Go now leads overall (parity geomean 1.27 on the
-2026-12-28 run): small-payload ops run ~1.5x AdsLib, and the remaining gap is
-large (64 KiB–1 MiB) writes and read/writes under concurrency (~0.86x geomean,
-worst cell 0.65x). That run is the first under the 4-core measurement cap, so
-read the concurrency column with care. Method and full results:
-[benchmark/README.md](benchmark/README.md) and
-[benchmark/results/latest.csv](benchmark/results/latest.csv).
+Beckhoff's AdsTool CLI — byte-level wire parity (`integration/...`; one-time
+C++ build via `integration/*/cxx/build.sh`). The benchmark sweep (136 cells
+per client, 1 B–1 MiB, concurrency 1–64) has Go leading overall: parity
+geomean 1.27 on the 2026-12-28 run. Method and results:
+[benchmark/README.md](benchmark/README.md).
 
 ## Testing
 
