@@ -154,10 +154,7 @@ func (tc *TlsConfig) TLSPolicy() (*tls.Config, error) {
 		cfg.RootCAs = pool
 
 		if tc.IgnoreCn {
-			// Skip the hostname check only; the chain is
-			// still verified against the CA pool.
-			cfg.InsecureSkipVerify = true
-			cfg.VerifyPeerCertificate = verifyPeerChain(cfg.RootCAs)
+			applyChainOnlyVerification(cfg)
 		}
 
 		// Load client cert if provided.
@@ -171,6 +168,13 @@ func (tc *TlsConfig) TLSPolicy() (*tls.Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// applyChainOnlyVerification verifies the peer chain
+// against the pool, skipping the hostname check.
+func applyChainOnlyVerification(cfg *tls.Config) {
+	cfg.InsecureSkipVerify = true
+	cfg.VerifyPeerCertificate = verifyPeerChain(cfg.RootCAs)
 }
 
 // verifyPeerFingerprint pins the peer certificate
