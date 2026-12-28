@@ -705,6 +705,39 @@ snapshot `results/2026-12-27b.csv`; development graph in
   (deadline/timer/allocation budget), profile `SymbolUploadBlob`,
   resolve the `control` drift, longer windows for regression detection.
 
+## Code scanning — alert #1, disabled certificate check (2026-12-28)
+
+GitHub code-scanning alert #1 (`go/disabled-certificate-check`, CWE-295,
+security severity high, state open) flags `InsecureSkipVerify = true` in
+`router/tls.go` `TLSPolicy` — two sites: SelfSigned mode and
+SharedCA + `IgnoreCn`.
+
+Analysis — both sites are intentional Secure ADS design, not bugs:
+
+- **SelfSigned:** chain verification is replaced by SHA-256 fingerprint
+  pinning, enforced post-handshake in `router/route.go` `dialTLS` before
+  the TlsConnectInfo exchange and any ADS traffic (mismatch closes the
+  conn). The configured `Fingerprint` is validated as 64-hex SHA-256 at
+  config load. Covered by `TestSecureRouteWrongFingerprintRefused`
+  (`integration/router/tls_test.go`) and the router TLS unit tests.
+- **SharedCA + `IgnoreCn`:** the chain is verified against `RootCAs`;
+  only the hostname check is skipped, mirroring TwinCAT's `IgnoreCn`
+  semantics.
+
+CodeQL cannot see the pin because it runs outside the `tls.Config`.
+Resolution options (hardening, not a release blocker):
+
+1. **Enforce inside the TLS stack:** replace `InsecureSkipVerify` with a
+   custom `VerifyConnection`/`VerifyPeerCertificate` that checks the
+   fingerprint (SelfSigned) — CodeQL-clean and removes the window between
+   handshake and pin check.
+2. **Suppress with justification:** dismiss the alert in the GitHub UI
+   (or a CodeQL exclusion) documenting the fingerprint pinning.
+3. **Keep as-is:** record the rationale in `SECURE_ADS_SPEC.md`.
+
+Status: open; no known exposure (pin enforced + tested). Tracked as a
+hardening item.
+
 ## First release checklist
 
 Everything needed before tagging a first (1.0.0) release:
