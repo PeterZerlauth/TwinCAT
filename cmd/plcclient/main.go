@@ -1,202 +1,342 @@
 // Command plcclient is a manual ADS client for talking
-// to a real PLC: read, write, state, notifications.
+// to a real PLC: read, write, state, symbols, handles and notifications.
 package main
 
 import (
-	"flag"
+	"bytes"
 	"fmt"
-	"io"
 	"os"
+	"reflect"
+	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
-func main() {
-	netID := flag.String("netid", "127.0.0.1.1.1", "AMS NetID")
-	port := flag.Int("port", 851, "AMS port")
-	output := flag.String("output", "", "output file (default: stdout)")
-	flag.Parse()
+func reportf(report *os.File, format string, args ...any) {
+	fmt.Printf(format, args...)
+	fmt.Fprintf(report, format, args...)
+}
 
-	// Setup logger (stdout + optional file)
-	w := io.Writer(os.Stdout)
-	if *output != "" {
-		f, err := os.Create(*output)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Failed to create output file: %v\n", err)
-			os.Exit(1)
-		}
-		defer f.Close()
-		// Write to both stdout and file
-		w = io.MultiWriter(os.Stdout, f)
+func testResult(report *os.File, name string, err error) bool {
+	if err != nil {
+		reportf(report, "[FAIL] %s: %v\n", name, err)
+		return false
 	}
+
+	reportf(report, "[PASS] %s\n", name)
+	return true
+}
+
+func finish(report *os.File, failed bool) {
+	fmt.Fprintf(report, "\n## Overall Result\n\n")
+
+	if failed {
+		reportf(report, "Overall status: FAIL\n")
+	} else {
+		reportf(report, "Overall status: PASS\n")
+	}
+
+	reportf(report, "\nTest completed at: %s\n",
+		time.Now().Format("2006-01-02 15:04:05"))
+	fmt.Printf("\nResult report written to result.md\n")
+}
+
+func main() {
+	report, err := os.Create("result.md")
+	if err != nil {
+		fmt.Printf("Cannot create result.md: %v\n", err)
+		return
+	}
+	defer report.Close()
+
+	failed := false
+
+	fmt.Fprintf(report, "# PLC ADS Client Test Results\n\n")
+	fmt.Fprintf(report, "- **Date:** %s\n", time.Now().Format("2006-01-02 15:04:05"))
+	fmt.Fprintf(report, "- **AMS Net ID:** `127.0.0.1.1.1`\n")
+	fmt.Fprintf(report, "- **ADS Port:** `851`\n")
+	fmt.Fprintf(report, "- **Library:** `github.com/PeterZerlauth/TwinCAT`\n\n")
+	fmt.Fprintf(report, "> **Note:** This test suite writes to `MAIN.byByte` and `MAIN.arrDint`.\n")
+	fmt.Fprintf(report, "> Run it only against a PLC where these writes are safe.\n\n")
+	fmt.Fprintf(report, "## Test Results\n\n")
+
+	fmt.Printf("PLC ADS Client Test\n")
+	fmt.Printf("===================\n\n")
 
 	c := client.NewClient()
 	defer c.Close()
 
-	// Connect to PLC
-	if err := c.Connect(*netID, uint16(*port)); err != nil {
-		fmt.Fprintf(w, "Connect failed: %v\n", err)
-		os.Exit(1)
+	// 1. Connect to PLC.
+	if err := c.Connect("127.0.0.1.1.1", 851); err != nil {
+		testResult(report, "Connect to PLC", err)
+		finish(report, true)
+		return
 	}
-	fmt.Fprintf(w, "Connected to PLC\n")
+	testResult(report, "Connect to PLC", nil)
 
-	// Run all tests
-	runTests(c, w)
-}
+	// 2. Read ADS and device state.
+	fmt.Fprintf(report, "\n### ADS and Device State\n\n")
 
-// runTests executes all PLC tests and writes results to w.
-func runTests(c *client.Client, w io.Writer) {
-	// 1. Read ADS and device state
-	st, err := c.ReadState()
-	if err != nil {
-		fmt.Fprintf(w, "Read state failed: %v\n", err)
+	state, err := c.ReadState()
+	if !testResult(report, "Read ADS/device state", err) {
+		failed = true
 	} else {
-		fmt.Fprintf(w, "ADS State: %d, Device State: %d\n",
-			st.AdsState, st.DevState)
+		reportf(report, "- ADS State: %d\n- Device State: %d\n",
+			state.AdsState, state.DevState)
 	}
 
-	// 2. List all PLC symbols
+	// 3. List symbols and read each symbol.
+	fmt.Fprintf(report, "\n### PLC Symbols\n\n")
+
 	symbols, err := c.ListSymbols()
-	if err != nil {
-		fmt.Fprintf(w, "List symbols failed: %v\n", err)
+	if !testResult(report, "List PLC symbols", err) {
+		failed = true
 	} else {
-		fmt.Fprintf(w, "PLC Symbols:\n")
+		fmt.Fprintf(report, "| Symbol | Value |\n|---|---|\n")
+
 		for _, symbol := range symbols {
-			value, err := c.Read(symbol.IGroup, symbol.IOffset, symbol.Size)
-			if err != nil {
-				fmt.Fprintf(w, "- %s: read failed: %v\n", symbol.Name, err)
+			value, readErr := c.Read(symbol.IGroup, symbol.IOffset, symbol.Size)
+			if readErr != nil {
+				failed = true
+				reportf(report, "[FAIL] Read symbol %s: %v\n", symbol.Name, readErr)
+				fmt.Fprintf(report, "| `%s` | Read failed |\n", symbol.Name)
 				continue
 			}
-			fmt.Fprintf(w, "- %s = %v\n", symbol.Name, value)
+
+			reportf(report, "[PASS] Read symbol %s\n", symbol.Name)
+			fmt.Fprintf(report, "| `%s` | `%v` |\n", symbol.Name, value)
 		}
-		fmt.Fprintf(w, "Total symbols: %d\n", len(symbols))
+
+		reportf(report, "\nTotal symbols: %d\n", len(symbols))
 	}
 
-	// 3. Read array
-	arr, err := c.ReadArray("MAIN.arrDint", ads.DTDInt)
-	if err != nil {
-		fmt.Fprintf(w, "Read array failed: %v\n", err)
-	} else {
-		fmt.Fprintf(w, "Array arrDint:\n")
-		for i, value := range arr {
-			fmt.Fprintf(w, "[%d] = %v\n", i, value)
-		}
-	}
+	// 4. Read device information.
+	fmt.Fprintf(report, "\n### Device Information\n\n")
 
-	// 4. Write array
-	newArr := []any{int32(100), int32(200), int32(300)}
-	if err := c.WriteArray("MAIN.arrDint", ads.DTDInt, newArr); err != nil {
-		fmt.Fprintf(w, "Write array failed: %v\n", err)
-	} else {
-		fmt.Fprintf(w, "Array arrDint written: [100, 200, 300]\n")
-	}
-
-	// 5. Read device information
 	info, err := c.ReadDeviceInfo()
-	if err != nil {
-		fmt.Fprintf(w, "Read device info failed: %v\n", err)
+	if !testResult(report, "Read device information", err) {
+		failed = true
 	} else {
-		fmt.Fprintf(w, "Device: %s, Version: %d.%d.%d\n",
+		reportf(report, "- Device: %s\n- Version: %d.%d.%d\n",
 			info.Name, info.Version, info.Revision, info.Build)
 	}
 
-	// 6. Read symbol information
+	// 5. Read symbol information for MAIN.byByte.
+	fmt.Fprintf(report, "\n### Symbol Information\n\n")
+
 	sym, err := c.ReadSymbol("MAIN.byByte")
-	if err != nil {
-		fmt.Fprintf(w, "Read symbol failed: %v\n", err)
+	if !testResult(report, "Read symbol information MAIN.byByte", err) {
+		failed = true
 	} else {
-		fmt.Fprintf(w, "Symbol: %s, Type: %s, Size: %d\n",
+		reportf(report, "- Name: %s\n- Type: %s\n- Size: %d\n",
 			sym.Name, sym.Type, sym.Size)
 	}
 
-	// 7. Create handle and read by handle
-	handle, err := c.CreateHandle("MAIN.byByte")
-	if err != nil {
-		fmt.Fprintf(w, "Create handle failed: %v\n", err)
-	} else {
-		fmt.Fprintf(w, "Handle created: %d\n", handle)
-		data, err := c.ReadByHandle(handle, sym.Size)
-		if err != nil {
-			fmt.Fprintf(w, "Read by handle failed: %v\n", err)
-		} else {
-			fmt.Fprintf(w, "Read by handle: %v\n", data)
-		}
-	}
+	// 6. Read and write a typed symbol value.
+	fmt.Fprintf(report, "\n### Typed Symbol Read/Write\n\n")
 
-	// 8. Read by name
-	data, err := c.ReadByName("MAIN.byByte", sym.Size)
-	if err != nil {
-		fmt.Fprintf(w, "Read by name failed: %v\n", err)
-	} else {
-		fmt.Fprintf(w, "Read by name: %v\n", data)
-	}
-
-	// 9. Read symbol value
 	value, err := c.ReadAny("MAIN.byByte")
-	if err != nil {
-		fmt.Fprintf(w, "Read value failed: %v\n", err)
+	if !testResult(report, "ReadAny MAIN.byByte", err) {
+		failed = true
 	} else {
-		fmt.Fprintf(w, "Current value: %v\n", value)
+		reportf(report, "- Initial value: %v\n", value)
 	}
 
-	// 10. Write symbol value
-	if err := c.WriteAny("MAIN.byByte", uint8(42)); err != nil {
-		fmt.Fprintf(w, "Write value failed: %v\n", err)
+	err = c.WriteAny("MAIN.byByte", uint8(42))
+	if !testResult(report, "WriteAny 42 to MAIN.byByte", err) {
+		failed = true
 	} else {
-		fmt.Fprintf(w, "Value written: 42\n")
-	}
-
-	// 11. Write by name
-	if err := c.WriteByName("MAIN.byByte", []byte{99}); err != nil {
-		fmt.Fprintf(w, "Write by name failed: %v\n", err)
-	} else {
-		fmt.Fprintf(w, "Write by name: 99\n")
-	}
-
-	// 12. Read value again
-	value, err = c.ReadAny("MAIN.byByte")
-	if err != nil {
-		fmt.Fprintf(w, "Read back failed: %v\n", err)
-	} else {
-		fmt.Fprintf(w, "New value: %v\n", value)
-	}
-
-	// 13. ReadWrite (atomic read+write)
-	readData, err := c.ReadWrite(ads.IGrpSymValByHnd, handle, sym.Size, []byte{77})
-	if err != nil {
-		fmt.Fprintf(w, "ReadWrite failed: %v\n", err)
-	} else {
-		fmt.Fprintf(w, "ReadWrite read back: %v\n", readData)
-	}
-
-	// 14. Add notification
-	notifyHandle, samples, err := c.AddNotification("MAIN.byByte", ads.TransServerCycle, 100000000) // 100ms
-	if err != nil {
-		fmt.Fprintf(w, "Add notification failed: %v\n", err)
-	} else {
-		fmt.Fprintf(w, "Notification added, handle: %d\n", notifyHandle)
-		// Try to read one sample (non-blocking with timeout)
-		select {
-		case sample := <-samples:
-			fmt.Fprintf(w, "Notification sample: %v\n", sample)
-		default:
-			fmt.Fprintf(w, "No notification sample available yet\n")
-		}
-		// Delete notification
-		if err := c.DeleteNotification(notifyHandle); err != nil {
-			fmt.Fprintf(w, "Delete notification failed: %v\n", err)
+		value, err = c.ReadAny("MAIN.byByte")
+		if !testResult(report, "ReadAny after WriteAny", err) {
+			failed = true
 		} else {
-			fmt.Fprintf(w, "Notification deleted\n")
+			reportf(report, "- Read-back value: %v\n", value)
+			if value != uint8(42) {
+				failed = true
+				reportf(report, "[FAIL] Verify typed write: expected 42, got %v\n", value)
+			} else {
+				testResult(report, "Verify typed write value is 42", nil)
+			}
 		}
 	}
 
-	// 15. Write control (set state)
-	if err := c.WriteControl(ads.StateRun, 0, nil); err != nil {
-		fmt.Fprintf(w, "Write control failed: %v\n", err)
+	// 7. Query supported ADS data types.
+	fmt.Fprintf(report, "\n### ADS Data Types\n\n")
+
+	dataTypes, err := c.DataTypes()
+	if !testResult(report, "Read supported data types", err) {
+		failed = true
 	} else {
-		fmt.Fprintf(w, "Write control: state set to RUN\n")
+		reportf(report, "- Supported data types: %v\n", dataTypes)
+		reportf(report, "- Number of data types: %d\n", len(dataTypes))
 	}
 
-	fmt.Fprintf(w, "PLC communication test completed\n")
+	// 8. Read and write an array.
+	fmt.Fprintf(report, "\n### Array Read/Write\n\n")
+
+	arrayValues := []any{int32(100), int32(200), int32(300)}
+	err = c.WriteArray("MAIN.arrDint", ads.DTDInt, arrayValues)
+	if !testResult(report, "WriteArray MAIN.arrDint", err) {
+		failed = true
+	} else {
+		arr, readErr := c.ReadArray("MAIN.arrDint", ads.DTDInt)
+		if !testResult(report, "ReadArray after WriteArray", readErr) {
+			failed = true
+		} else {
+			reportf(report, "- Array values: %v\n", arr)
+			if !reflect.DeepEqual(arr, arrayValues) {
+				failed = true
+				reportf(report, "[FAIL] Verify array: expected %v, got %v\n",
+					arrayValues, arr)
+			} else {
+				testResult(report, "Verify array values", nil)
+			}
+		}
+	}
+
+	// 9. Create a symbol handle and test handle-based reads/writes.
+	fmt.Fprintf(report, "\n### Handle-Based Read/Write\n\n")
+
+	handle, err := c.CreateHandle("MAIN.byByte")
+	handleCreated := err == nil
+	if !testResult(report, "CreateHandle MAIN.byByte", err) {
+		failed = true
+	}
+
+	if handleCreated {
+		reportf(report, "- Handle: %d\n", handle)
+
+		rawValue, readErr := c.ReadByHandle(handle, sym.Size)
+		if !testResult(report, "ReadByHandle MAIN.byByte", readErr) {
+			failed = true
+		} else {
+			reportf(report, "- Raw value: %v\n", rawValue)
+		}
+
+		writeErr := c.WriteByHandle(handle, []byte{43})
+		if !testResult(report, "WriteByHandle 43", writeErr) {
+			failed = true
+		} else {
+			readBack, readErr := c.ReadByHandle(handle, sym.Size)
+			if !testResult(report, "ReadByHandle after WriteByHandle", readErr) {
+				failed = true
+			} else {
+				reportf(report, "- Read-back bytes: %v\n", readBack)
+				if !bytes.Equal(readBack, []byte{43}) {
+					failed = true
+					reportf(report, "[FAIL] Verify handle write: expected [43], got %v\n", readBack)
+				} else {
+					testResult(report, "Verify handle write value is 43", nil)
+				}
+			}
+		}
+
+		// 10. Atomic read/write using a symbol handle.
+		rwData, rwErr := c.ReadWriteByHandle(handle, sym.Size, []byte{46})
+		if !testResult(report, "ReadWriteByHandle MAIN.byByte", rwErr) {
+			failed = true
+		} else {
+			reportf(report, "- Read data returned by ReadWriteByHandle: %v\n", rwData)
+		}
+	}
+
+	// 11. Read and write directly by symbol name.
+	fmt.Fprintf(report, "\n### Name-Based Raw Read/Write\n\n")
+
+	if sym.Size > 0 {
+		rawValue, readErr := c.ReadByName("MAIN.byByte", sym.Size)
+		if !testResult(report, "ReadByName MAIN.byByte", readErr) {
+			failed = true
+		} else {
+			reportf(report, "- Raw value: %v\n", rawValue)
+		}
+
+		writeErr := c.WriteByName("MAIN.byByte", []byte{44})
+		if !testResult(report, "WriteByName 44", writeErr) {
+			failed = true
+		} else {
+			readBack, readErr := c.ReadByName("MAIN.byByte", sym.Size)
+			if !testResult(report, "ReadByName after WriteByName", readErr) {
+				failed = true
+			} else {
+				reportf(report, "- Read-back bytes: %v\n", readBack)
+				if !bytes.Equal(readBack, []byte{44}) {
+					failed = true
+					reportf(report, "[FAIL] Verify name write: expected [44], got %v\n", readBack)
+				} else {
+					testResult(report, "Verify name write value is 44", nil)
+				}
+			}
+		}
+	}
+
+	// 12. Atomic raw read/write using the symbol's index group and offset.
+	fmt.Fprintf(report, "\n### Raw ReadWrite\n\n")
+
+	if sym.Size > 0 {
+		rwData, rwErr := c.ReadWrite(sym.IGroup, sym.IOffset, sym.Size, []byte{45})
+		if !testResult(report, "ReadWrite MAIN.byByte", rwErr) {
+			failed = true
+		} else {
+			reportf(report, "- Read data returned by ReadWrite: %v\n", rwData)
+		}
+	}
+
+	// 13. Delete the symbol handle.
+	if handleCreated {
+		err = c.DeleteHandle(handle)
+		if !testResult(report, "DeleteHandle MAIN.byByte", err) {
+			failed = true
+		}
+	}
+
+	// 14. Register, receive and delete an ADS notification.
+	fmt.Fprintf(report, "\n### ADS Notifications\n\n")
+
+	notificationHandle, samples, err := c.AddNotification(
+		"MAIN.byByte",
+		ads.TransServerCycle,
+		100*time.Millisecond,
+	)
+	if !testResult(report, "AddNotification MAIN.byByte", err) {
+		failed = true
+	} else {
+		reportf(report, "- Notification handle: %d\n", notificationHandle)
+
+		select {
+		case sample, ok := <-samples:
+			if !ok {
+				failed = true
+				reportf(report, "[FAIL] Notification channel closed before receiving a sample\n")
+			} else {
+				testResult(report, "Receive ADS notification sample", nil)
+				reportf(report, "- Timestamp: %v\n- Handle: %d\n- Value: %v\n",
+					sample.Timestamp, sample.Handle, sample.Value)
+			}
+		case <-time.After(1500 * time.Millisecond):
+			failed = true
+			reportf(report, "[FAIL] Receive ADS notification sample: timeout\n")
+		}
+
+		if err := c.DeleteNotification(notificationHandle); !testResult(report, "DeleteNotification", err) {
+			failed = true
+		}
+	}
+
+	// 15. Exercise WriteControl without changing the PLC state:
+	// write back the state pair read from this same PLC.
+	fmt.Fprintf(report, "\n### ADS Control\n\n")
+
+	if err == nil {
+		err = c.WriteControl(state.AdsState, state.DevState, nil)
+		if !testResult(report, "WriteControl using current state", err) {
+			failed = true
+		}
+	} else {
+		failed = true
+		reportf(report, "[FAIL] WriteControl skipped: initial state could not be read\n")
+	}
+
+	finish(report, failed)
 }
