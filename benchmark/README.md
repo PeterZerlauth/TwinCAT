@@ -114,7 +114,9 @@ History: 2026-12-27 geomean 0.88. The shipped server work (copy-on-write
 values, copy-outside-lock large values, fused handle writes) lifted the write
 cells — in cap-controlled A/B probes, +41–67% at 64 B and +5–21% at 1 KiB —
 while the overall flip to 1.27+ also carries the cap effect above. The trend
-is charted in `results/development.svg` (seven runs).
+is charted below (seven runs):
+
+![Go vs C++ AdsLib throughput and parity geomean trend across seven benchmark runs](results/development.svg)
 
 ### Size-swept throughput (Go % of C++ at conc=64)
 
