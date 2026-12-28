@@ -2,13 +2,36 @@
 
 One router per PC: it listens on TCP :48898, owns the AMS port namespace,
 and routes frames between local servers, local clients, and other routers.
-Router↔router traffic can be tunnelled over TLS (Secure ADS). The router is
-configured from a JSON file.
+
+## Description
+
+A real TwinCAT installation wires one router per PC; this package is that
+router, in pure Go. Router↔router traffic can be tunnelled over TLS
+(Secure ADS S1–S4), and the router is configured from a JSON file — or it
+runs zero-config from sensible defaults when no file is present.
 
 Design rationale and history live in [roadmap.md](roadmap.md); this file
 documents the public API and the config format.
 
-## Quick start
+## Getting Started
+
+### Dependencies
+
+- Go 1.27+ — standard library only, no external dependencies, no CGO.
+- Optional: a JSON config file (a missing file selects zero-config
+  defaults — see *Executing program* below).
+
+### Installing
+
+```bash
+go get github.com/PeterZerlauth/TwinCAT
+```
+
+Then `import "github.com/PeterZerlauth/TwinCAT/router"`, or run the
+standalone service straight from a checkout: `go run ./cmd/adsrouter
+-config config.json`.
+
+### Executing program
 
 ```bash
 cat > config.json <<'EOF'
@@ -124,6 +147,37 @@ warnings only). Debugging aid only (console, no file logging); call sites
 are guarded by `Enabled()`, so the hot path stays allocation-free while
 off.
 
----
+## Help
 
-*Part of [TwinCAT / ADS in Go](../README.md) · © Peter Zerlauth · GPL-3.0 — see [LICENSE](../LICENSE) · [CHANGELOG](../CHANGELOG.md)*
+- **Why is it built this way?** [roadmap.md](roadmap.md) carries the design
+  rationale and history.
+- **Wire-level questions** — the [integration harness](../integration/README.md)
+  drives this router with Beckhoff's C++ AdsLib client.
+- **Stack overview** — the [root README](../README.md).
+
+## Authors
+
+- **Peter Zerlauth** — project owner and maintainer.
+
+The implementation was written by an AI coding agent (OpenCode) working
+under Peter's direction.
+
+## Version History
+
+Current pre-release: **v0.5.0-pre-release-2026-12-23**. The Unreleased
+(2026-12-28) cycle adds the zero-alloc `Into` read/write family, Go-type
+reflection symbols, and the docs refresh — full history in
+[CHANGELOG.md](../CHANGELOG.md).
+
+## License
+
+GPL-3.0 — see [LICENSE](../LICENSE). The vendored C++ reference under
+`third_party/ADS/` remains under its own MIT license (Beckhoff Automation
+GmbH & Co. KG).
+
+## Acknowledgments
+
+- **Beckhoff Automation GmbH & Co. KG** — the ADS protocol and the C++
+  AdsLib reference implementation ([third_party/ADS/](../third_party/ADS/)),
+  used for wire-parity verification and benchmarks.
+- README structure follows [DomPizzie's README template](https://gist.github.com/DomPizzie/7a5ff55ffa9081f2de27c315f5018afc).

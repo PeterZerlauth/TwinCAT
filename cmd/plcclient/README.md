@@ -1,27 +1,41 @@
 # `plcclient` — manual ADS client for a live PLC
 
 A small command-line tool for poking at a **real** TwinCAT system by hand:
-read and write symbols, check the PLC state, list the symbol table, and watch
-values change — all over ADS, through your existing TwinCAT router.
+read and write symbols, check the PLC state, and watch values change.
 
-It is client-only: the TwinCAT router and the PLC must already be running
-(this repo's [router](../../router/README.md) is *not* involved). Think of it
-as a lightweight stand-in for Beckhoff's `adstool` CLI — the external client
-the [integration harness](../../integration/README.md) drives — for when you
-just want to verify one symbol or sanity-check a connection.
+## Description
 
-## Requirements
+`plcclient` talks ADS through your existing TwinCAT router — it is
+client-only, so the TwinCAT router and the PLC must already be running
+(this repo's [router](../../router/README.md) is *not* involved). Think of
+it as a lightweight stand-in for Beckhoff's `adstool` CLI — the external
+client the [integration harness](../../integration/README.md) drives — for
+when you just want to verify one symbol or sanity-check a connection.
+
+## Getting Started
+
+### Dependencies
 
 - A machine that can reach the TwinCAT router (TCP :48898) — typically the
   Windows engineering PC itself.
 - The PLC running with the test symbols below imported (or any symbols you
   like — pass them with `-symbol`).
-- Go, to build. (The binary is pure Go; nothing Beckhoff-side is needed.)
+- Go 1.27+, to build. (The binary is pure Go; nothing Beckhoff-side is
+  needed.)
 
-## Build and run
+### Installing
 
-`run.sh` builds the binary into this folder (gitignored) and passes every
-argument through:
+From a repo checkout:
+
+```bash
+git clone https://github.com/PeterZerlauth/TwinCAT.git
+cd TwinCAT
+```
+
+`run.sh` builds the binary into `cmd/plcclient/` (gitignored) and passes
+every argument through — no separate install step.
+
+### Executing program
 
 ```bash
 ./cmd/plcclient/run.sh state                    # PLC state — the "is it up?" check
@@ -76,7 +90,7 @@ and the manual checks expect a small set of writable symbols on the PLC:
 - [`plc/`](plc/) — the same objects as importable TwinCAT XML files
   (`.TcPOU`/`.TcDUT`, one per POU/DUT), with an import-order README.
 
-## Troubleshooting
+## Help
 
 - **`dial router: …`** — nothing is listening on the router address; check
   TwinCAT's router (system tray icon → *TwinCAT System Service*) or fix
@@ -84,11 +98,34 @@ and the manual checks expect a small set of writable symbols on the PLC:
 - **`connect …: connection refused` / AMS errors** — the NetId or port is
   wrong. `state` against the PLC runtime is the fastest way to confirm the
   pair; remember TC2 runtimes live on port `801`.
-- **`symbol not found`** — the symbol name must match the PLC project exactly
-  (`MAIN.byByte`, not `byByte`); `list` shows what the PLC actually exposes.
+- **`symbol not found`** — the symbol name must match the PLC project
+  exactly (`MAIN.byByte`, not `byByte`); `list` shows what the PLC actually
+  exposes.
 - Writes go straight to the running PLC — keep it out of any safety-relevant
   mode while experimenting.
 
----
+## Authors
 
-*Part of [TwinCAT / ADS in Go](../../README.md) · © Peter Zerlauth · GPL-3.0 — see [LICENSE](../../LICENSE) · [CHANGELOG](../../CHANGELOG.md)*
+- **Peter Zerlauth** — project owner and maintainer.
+
+The implementation was written by an AI coding agent (OpenCode) working
+under Peter's direction.
+
+## Version History
+
+Added in the Unreleased (2026-12-28) cycle together with the importable
+TwinCAT XML test symbols — full history in
+[CHANGELOG.md](../../CHANGELOG.md).
+
+## License
+
+GPL-3.0 — see [LICENSE](../../LICENSE). The vendored C++ reference under
+`third_party/ADS/` remains under its own MIT license (Beckhoff Automation
+GmbH & Co. KG).
+
+## Acknowledgments
+
+- **Beckhoff Automation GmbH & Co. KG** — the ADS protocol and the C++
+  AdsLib reference implementation ([third_party/ADS/](../../third_party/ADS/)),
+  whose `adstool` CLI this tool loosely mimics.
+- README structure follows [DomPizzie's README template](https://gist.github.com/DomPizzie/7a5ff55ffa9081f2de27c315f5018afc).

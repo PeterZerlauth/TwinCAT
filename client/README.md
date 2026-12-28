@@ -1,14 +1,36 @@
 # `client` — synchronous ADS client
 
-A dependency-free Go client for the Beckhoff ADS protocol, mirroring the
-blocking style of AdsLib's `AdsSyncApi`: one client is bound to **one target
-device**, and **one request is outstanding at a time** (concurrent callers
-serialize on an internal mutex).
+A dependency-free Go client for the Beckhoff ADS protocol: one `Connect`,
+typed reads and writes, notifications, RPC — no external dependencies.
+
+## Description
+
+The client mirrors the blocking style of Beckhoff's C++ AdsLib
+`AdsSyncApi`: one client is bound to **one target device**, and **one
+request is outstanding at a time** (concurrent callers serialize on an
+internal mutex). That keeps the API simple and the wire behavior identical
+to AdsLib — for parallel throughput, use one client per target/connection.
 
 Design rationale and history live in [roadmap.md](roadmap.md); this file
 documents the public API.
 
-## Quick start
+## Getting Started
+
+### Dependencies
+
+- Go 1.27+ — standard library only, no external dependencies, no CGO.
+- A reachable TwinCAT router (TCP :48898) and a target device (a TwinCAT
+  PLC or this repo's [server](../server/README.md)).
+
+### Installing
+
+```bash
+go get github.com/PeterZerlauth/TwinCAT
+```
+
+Then `import "github.com/PeterZerlauth/TwinCAT/client"`.
+
+### Executing program
 
 ```go
 c := client.NewClient()
@@ -191,6 +213,38 @@ are guarded by `Enabled()`, so the hot path stays allocation-free while
 off. Each client holds its own logger; the client, server, and router
 toggles are independent.
 
----
+## Help
 
-*Part of [TwinCAT / ADS in Go](../README.md) · © Peter Zerlauth · GPL-3.0 — see [LICENSE](../LICENSE) · [CHANGELOG](../CHANGELOG.md)*
+- **Common problems** — see *Errors and concurrency* above; enable
+  protocol logging (`Logging(true)`) to watch every frame.
+- **Wire-level questions** — the [integration harness](../integration/README.md)
+  drives this client against Beckhoff's C++ AdsLib server double and `adstool`.
+- **Stack overview** — the [root README](../README.md); design rationale in
+  [roadmap.md](roadmap.md).
+
+## Authors
+
+- **Peter Zerlauth** — project owner and maintainer.
+
+The implementation was written by an AI coding agent (OpenCode) working
+under Peter's direction.
+
+## Version History
+
+Current pre-release: **v0.5.0-pre-release-2026-12-23**. The Unreleased
+(2026-12-28) cycle adds the zero-alloc `Into` read/write family, Go-type
+reflection symbols, and the docs refresh — full history in
+[CHANGELOG.md](../CHANGELOG.md).
+
+## License
+
+GPL-3.0 — see [LICENSE](../LICENSE). The vendored C++ reference under
+`third_party/ADS/` remains under its own MIT license (Beckhoff Automation
+GmbH & Co. KG).
+
+## Acknowledgments
+
+- **Beckhoff Automation GmbH & Co. KG** — the ADS protocol and the C++
+  AdsLib reference implementation ([third_party/ADS/](../third_party/ADS/)),
+  used for wire-parity verification and benchmarks.
+- README structure follows [DomPizzie's README template](https://gist.github.com/DomPizzie/7a5ff55ffa9081f2de27c315f5018afc).

@@ -1,14 +1,61 @@
 # Integration tests — the Go stack against real ADS clients
 
-These tests prove wire-level compatibility by driving the Go router, server,
-and client with **independent, non-Go ADS implementations**: Beckhoff's C++
-[AdsLib](../third_party/ADS/) (the reference client library) and Beckhoff's
-own `adstool` CLI. If a frame is wrong, a real Beckhoff client notices — that
-is the point of the harness.
+Wire-level compatibility, proven with Beckhoff's own clients — not with
+more Go code.
 
-Everything here is **opt-in**: the C++ harnesses sit behind the `cxx` build
-tag and the live-PLC suite behind `realtc`, so the default
+## Description
+
+These tests drive the Go router, server, and client with **independent,
+non-Go ADS implementations**: Beckhoff's C++
+[AdsLib](../third_party/ADS/) (the reference client library) and
+Beckhoff's own `adstool` CLI. If a frame is wrong, a real Beckhoff client
+notices — that is the point of the harness.
+
+Everything here is **opt-in**: the C++ harnesses sit behind the `cxx`
+build tag and the live-PLC suite behind `realtc`, so the default
 `go test ./...` gate stays fast and dependency-free.
+
+## Getting Started
+
+### Dependencies
+
+- Go 1.27+.
+- For the `cxx` harnesses: `cmake`, `g++` (or clang), and the vendored
+  `third_party/ADS/` git submodule (`git submodule update --init`).
+- For the `realtc` suite: a live TwinCAT system and the test symbols
+  (see *PLC-side prerequisites* below).
+
+### Installing
+
+From a repo checkout (one-time C++ builds, each idempotent and skipping
+its cmake step when AdsLib is already built):
+
+```bash
+./integration/client/cxx/build.sh   # mock_server only (no AdsLib, no cmake)
+./integration/router/cxx/build.sh   # AdsLib + mock_server + C++ client
+./integration/server/cxx/build.sh   # AdsLib + server_client + adstool
+```
+
+Outputs land in each directory's `build/` folder (gitignored). The tests
+skip themselves when a binary is missing, so building is optional locally
+— but required to actually exercise the C++ clients (and CI fails the run
+if they skip).
+
+### Executing program
+
+```bash
+go test -tags cxx -race -count=1 ./integration/...   # C++ harnesses
+go test -race -count=1 ./...                          # everything else (default gate)
+```
+
+The live-PLC suite runs from the Windows engineering PC that hosts the
+router and PLC:
+
+```bash
+# minimal: read-only conformance (state, deviceinfo, reads, symbol info,
+# notifications) — needs only the PLC's AMS NetId
+REALTC_NETID=192.168.1.10.1.1 go test -tags realtc -v ./integration/realtc/
+```
 
 ## Layout
 
@@ -19,41 +66,12 @@ tag and the live-PLC suite behind `realtc`, so the default
 | `server/` | Go server driven by AdsLib and by Beckhoff's `adstool` CLI | AdsLib static lib + `server_client` + `adstool` |
 | `realtc/` | Go client against a **live TwinCAT PLC** (state, reads/writes, symbols, notifications, RPC, file service, process control) | none — real hardware |
 
-## One-time C++ build
-
-The `cxx` tests skip themselves when their binaries are missing, so building
-is optional locally — but required to actually exercise the C++ clients (and
-CI fails the run if they skip). Each directory is idempotent and skips its
-cmake step when AdsLib is already built:
-
-```bash
-./integration/client/cxx/build.sh   # mock_server only (no AdsLib, no cmake)
-./integration/router/cxx/build.sh   # AdsLib + mock_server + C++ client
-./integration/server/cxx/build.sh   # AdsLib + server_client + adstool
-```
-
-Prerequisites: `cmake`, `g++` (or clang), and the vendored `third_party/ADS/`
-clone (a git submodule). Outputs land in each directory's `build/` folder
-(gitignored).
-
-## Running
-
-```bash
-go test -tags cxx -race -count=1 ./integration/...   # C++ harnesses
-go test -race -count=1 ./...                          # everything else (default gate)
-```
-
 ## The live-PLC suite (`realtc`)
 
 `integration/realtc/` runs the Go client against a real TwinCAT system —
 typically from the Windows engineering PC that already hosts the router and
-PLC. Nothing is mocked; the tests talk ADS over TCP :48898 like any client.
-
-```bash
-# minimal: read-only conformance (state, deviceinfo, reads, symbol info,
-# notifications) — needs only the PLC's AMS NetId
-REALTC_NETID=192.168.1.10.1.1 go test -tags realtc -v ./integration/realtc/
-```
+PLC. Nothing is mocked; the tests talk ADS over TCP :48898 like any
+client.
 
 Every test skips itself unless its gate is set, so the suite is safe to run
 against a shared PLC: start read-only, then opt into the invasive parts one
@@ -95,6 +113,39 @@ because its binary is missing, the job fails and annotates every skip. A
 green suite here means the C++ clients really ran — not that they quietly
 went nowhere.
 
----
+## Help
 
-*Part of [TwinCAT / ADS in Go](../README.md) · © Peter Zerlauth · GPL-3.0 — see [LICENSE](../LICENSE) · [CHANGELOG](../CHANGELOG.md)*
+- **A `cxx` test skips locally** — its `build/` binary is missing; run the
+  matching `cxx/build.sh` (see *Installing*).
+- **`realtc` tests skip** — the gate variables above aren't set; start with
+  `REALTC_NETID` only, then opt in per feature.
+- **Build errors in the C++ harnesses** — check the submodule is
+  initialized (`git submodule status`) and that `cmake`/`g++` are on PATH.
+
+## Authors
+
+- **Peter Zerlauth** — project owner and maintainer.
+
+The implementation was written by an AI coding agent (OpenCode) working
+under Peter's direction.
+
+## Version History
+
+Current pre-release: **v0.5.0-pre-release-2026-12-23**. The Unreleased
+(2026-12-28) cycle extends the harnesses alongside the client's `Into`
+family and reflection symbols — full history in
+[CHANGELOG.md](../CHANGELOG.md).
+
+## License
+
+GPL-3.0 — see [LICENSE](../LICENSE). The vendored C++ reference under
+`third_party/ADS/` remains under its own MIT license (Beckhoff Automation
+GmbH & Co. KG).
+
+## Acknowledgments
+
+- **Beckhoff Automation GmbH & Co. KG** — the ADS protocol and the C++
+  AdsLib reference implementation
+  ([third_party/ADS/](../third_party/ADS/)), which this harness drives
+  against the Go stack.
+- README structure follows [DomPizzie's README template](https://gist.github.com/DomPizzie/7a5ff55ffa9081f2de27c315f5018afc).

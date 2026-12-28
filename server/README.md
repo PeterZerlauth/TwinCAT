@@ -1,14 +1,34 @@
 # `server` — in-memory ADS server
 
-A dependency-free Go ADS server with an in-memory symbol table: you add
-symbols in Go, and any ADS client can read and write them. The server serves
+Add symbols in Go, and any ADS client — Beckhoff's tools, AdsLib code, or
+this repo's [client](../client/README.md) — can read and write them.
+
+## Description
+
+A dependency-free Go ADS server with an in-memory symbol table. It serves
 the full AdsLib command set, device notifications, RPC methods, an optional
-jailed file service, and handler override hooks.
+jailed file service, and handler override hooks — enough to stand in for a
+small PLC runtime or to expose a Go program as an ADS device.
 
 Design rationale and history live in [roadmap.md](roadmap.md); this file
 documents the public API.
 
-## Quick start
+## Getting Started
+
+### Dependencies
+
+- Go 1.27+ — standard library only, no external dependencies, no CGO.
+- A reachable TwinCAT router (TCP :48898) to register on.
+
+### Installing
+
+```bash
+go get github.com/PeterZerlauth/TwinCAT
+```
+
+Then `import "github.com/PeterZerlauth/TwinCAT/server"`.
+
+### Executing program
 
 ```go
 s := server.NewServer("MyServer", 26000) // AMS port to register
@@ -140,6 +160,39 @@ symbol groups 0xF003–0xF00C (handle, name/value, info, version, download,
 upload); RPC 0xF00D/0xF00E; device data 0xF100; system service state 240;
 file service 120–133; process groups 500/1200.
 
----
+## Help
 
-*Part of [TwinCAT / ADS in Go](../README.md) · © Peter Zerlauth · GPL-3.0 — see [LICENSE](../LICENSE) · [CHANGELOG](../CHANGELOG.md)*
+- **Registration fails** — check the router is up on :48898 and the
+  NetId/port pair is right; enable protocol logging (`Logging(true)`) to
+  watch the handshake.
+- **Wire-level questions** — the [integration harness](../integration/README.md)
+  drives this server with Beckhoff's C++ AdsLib client and `adstool`.
+- **Stack overview** — the [root README](../README.md); design rationale in
+  [roadmap.md](roadmap.md).
+
+## Authors
+
+- **Peter Zerlauth** — project owner and maintainer.
+
+The implementation was written by an AI coding agent (OpenCode) working
+under Peter's direction.
+
+## Version History
+
+Current pre-release: **v0.5.0-pre-release-2026-12-23**. The Unreleased
+(2026-12-28) cycle adds the zero-alloc `Into` read/write family, Go-type
+reflection symbols, and the docs refresh — full history in
+[CHANGELOG.md](../CHANGELOG.md).
+
+## License
+
+GPL-3.0 — see [LICENSE](../LICENSE). The vendored C++ reference under
+`third_party/ADS/` remains under its own MIT license (Beckhoff Automation
+GmbH & Co. KG).
+
+## Acknowledgments
+
+- **Beckhoff Automation GmbH & Co. KG** — the ADS protocol and the C++
+  AdsLib reference implementation ([third_party/ADS/](../third_party/ADS/)),
+  used for wire-parity verification and benchmarks.
+- README structure follows [DomPizzie's README template](https://gist.github.com/DomPizzie/7a5ff55ffa9081f2de27c315f5018afc).

@@ -1,5 +1,10 @@
 # ADS Benchmark Harness — Go vs C++ AdsLib vs C# Full Stack
 
+Head-to-head throughput of the Go ADS stack against Beckhoff's C++ AdsLib
+and a C# full-stack baseline, across the full ADS command set.
+
+## Description
+
 Benchmarks the Go ADS stack (`client/` + `router/` + `server/`) against two
 reference stacks over the full command set × payload size (1 B–1 MiB) ×
 client concurrency (1–64):
@@ -210,9 +215,9 @@ comparison would measure allocator behavior instead of the wire path.
 - `-race` off (it would distort throughput); the correctness gate is the
   separate `go test -race ./...` suite.
 
-## Running
+## Getting Started
 
-### Prerequisites
+### Dependencies
 
 | Side | Needs |
 |---|---|
@@ -220,7 +225,20 @@ comparison would measure allocator behavior instead of the wire path.
 | C++ AdsLib client | one-time `./integration/server/cxx/build.sh` (cmake + g++) producing `integration/server/build/AdsLib/libAdsLib.a`; `benchmark/cxx/build.sh` then compiles the client against it |
 | C# full stack | .NET 8 SDK; `benchmark/cs/build.sh` restores the NuGet packages on first build (incremental and offline afterwards) |
 
-### The sweep
+### Installing
+
+The harness runs from a repo checkout — there is nothing to install:
+
+```bash
+git clone https://github.com/PeterZerlauth/TwinCAT.git
+cd TwinCAT
+```
+
+`run.sh` builds the driver (`benchmark/bench_driver`, gitignored) itself.
+
+### Executing program
+
+**The sweep** — full command set × payload sizes × concurrency:
 
 ```bash
 ./benchmark/run.sh            # full run: 250 ms warmup + 1 s measured per cell
@@ -242,10 +260,8 @@ To rebuild and re-run just the C++ side, use `./benchmark/cxx/run.sh` (same
 flags; results default to `results/cxx-only.csv`, gitignored, so the checked-in
 `latest.csv` stays untouched).
 
-### Microbenchmarks
-
-In-process `testing.B` benchmarks (build tag `benchmark`), 17 in
-`micro_test.go`:
+**Microbenchmarks** — in-process `testing.B` benchmarks (build tag
+`benchmark`), 17 in `micro_test.go`:
 
 - Frame encode/decode (2)
 - Symbol lookups: by name, by handle, info-by-name, upload blob (4)
@@ -329,6 +345,39 @@ comparison beyond its documented topology (stack-vs-stack by design).
   the benchmark topology rationale (shared router + server, C# baseline).
 - `roadmap.md` — Phase 4 (benchmark) status and history.
 
----
+## Help
 
-*Part of [TwinCAT / ADS in Go](../README.md) · © Peter Zerlauth · GPL-3.0 — see [LICENSE](../LICENSE) · [CHANGELOG](../CHANGELOG.md)*
+- **Numbers look off** — check *Measurement notes* and *What this proves —
+  and what it doesn't* above; machine load and missing prerequisites are
+  the usual suspects (missing sides degrade with a notice, see
+  *Dependencies*).
+- **Reproduce a checked-in run** — the dated CSVs in `results/` record the
+  exact run; re-run with `./benchmark/run.sh` and compare cell by cell.
+- **Stack overview** — the [root README](../README.md).
+
+## Authors
+
+- **Peter Zerlauth** — project owner and maintainer.
+
+The implementation was written by an AI coding agent (OpenCode) working
+under Peter's direction.
+
+## Version History
+
+Current pre-release: **v0.5.0-pre-release-2026-12-23** — this harness
+landed with it (Phase 4). The Unreleased (2026-12-28) cycle added the
+`Into`-family and reflection-symbol sweeps — full history in
+[CHANGELOG.md](../CHANGELOG.md).
+
+## License
+
+GPL-3.0 — see [LICENSE](../LICENSE). The vendored C++ reference under
+`third_party/ADS/` remains under its own MIT license (Beckhoff Automation
+GmbH & Co. KG).
+
+## Acknowledgments
+
+- **Beckhoff Automation GmbH & Co. KG** — the ADS protocol and the C++
+  AdsLib reference implementation ([third_party/ADS/](../third_party/ADS/)),
+  used for wire-parity verification and benchmarks.
+- README structure follows [DomPizzie's README template](https://gist.github.com/DomPizzie/7a5ff55ffa9081f2de27c315f5018afc).

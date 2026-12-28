@@ -16,10 +16,10 @@ benchmarks the Go client leads overall (parity geomean 1.41×).
 ## Table of contents
 
 - [Features](#features)
-- [Getting started](#getting-started)
+- [Getting Started](#getting-started)
   - [Dependencies](#dependencies)
-  - [Installation](#installation)
-  - [Running the demo](#running-the-demo)
+  - [Installing](#installing)
+  - [Executing program](#executing-program)
 - [Usage](#usage)
   - [Go libraries](#go-libraries)
   - [plcclient (live PLC CLI)](#plcclient-live-plc-cli)
@@ -59,7 +59,7 @@ opt-in protocol logging. Secure ADS S1–S4 is implemented end-to-end
 Everything is standard-library Go — no external dependencies, no CGO — so it
 builds and runs anywhere Go does.
 
-## Getting started
+## Getting Started
 
 ### Dependencies
 
@@ -67,7 +67,7 @@ builds and runs anywhere Go does.
 - Optional: `g++` + `cmake` for the C++ integration harness, and a live
   TwinCAT system for the `realtc` tests and the `plcclient` CLI.
 
-### Installation
+### Installing
 
 Fetch the latest version from any module of your own:
 
@@ -85,7 +85,7 @@ cd TwinCAT
 go build ./...
 ```
 
-### Running the demo
+### Executing program
 
 On one machine, three terminals are all it takes:
 
@@ -197,7 +197,7 @@ Beckhoff clients really ran. Details:
 The implementation itself was written by an AI coding agent (OpenCode)
 working under Peter's direction — the commit history shows the split.
 
-## Version history
+## Version History
 
 ### Unreleased (2026-12-28)
 
