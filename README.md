@@ -143,9 +143,8 @@ client for poking at a **real** TwinCAT system by hand:
 ./cmd/plcclient/run.sh watch                     # live value monitor
 ```
 
-The test symbols it expects ship as Structured Text
-(`integration/realtc/plc/realtc_test_symbols.st`) and as importable TwinCAT
-XML (`.TcPOU`/`.TcDUT`, in `cmd/plcclient/plc/`).
+The test symbols it expects ship as importable TwinCAT XML
+(`.TcPOU`/`.TcDUT` in `cmd/plcclient/plc/`, import steps in its README).
 
 ## Testing
 

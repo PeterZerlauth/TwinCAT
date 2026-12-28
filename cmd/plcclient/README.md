@@ -77,9 +77,7 @@ in `output.md`.
 The integration suite ([`integration/realtc`](../../integration/README.md))
 and the manual checks expect a small set of writable symbols on the PLC:
 
-- [`realtc_test_symbols.st`](../../integration/realtc/plc/realtc_test_symbols.st) — the declarations in
-  Structured Text, for hand-typing into a PLC project.
-- [`plc/`](plc/) — the same objects as importable TwinCAT XML files
+- [`plc/`](plc/) — the declarations as importable TwinCAT XML files
   (`.TcPOU`/`.TcDUT`, one per POU/DUT), with an import-order README.
 
 ## Help

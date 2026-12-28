@@ -101,9 +101,8 @@ Invasive gates — each unlocks the matching tests:
 ### PLC-side prerequisites
 
 The suite expects a small set of writable test symbols on the PLC
-(`MAIN.byByte`, an array, a struct, an RPC function block). The declarations
-live in [`realtc/plc/realtc_test_symbols.st`](realtc/plc/realtc_test_symbols.st);
-importable TwinCAT XML versions of the same objects are under
+(`MAIN.byByte`, an array, a struct, an RPC function block). The
+importable TwinCAT XML declarations (`.TcPOU`/`.TcDUT`) live under
 [`cmd/plcclient/plc/`](../cmd/plcclient/plc/).
 
 ## Why skip guards matter
