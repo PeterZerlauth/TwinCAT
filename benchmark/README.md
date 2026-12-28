@@ -34,7 +34,10 @@ a fairness caveat, not a regression. Before 2026-12-28 the geomean was
 copy-outside-lock large values, fused handle writes) flipped it. The
 12-28d run adds the client/router frame-buffer reuse on the write path:
 large-payload write parity rose from 0.83× to 0.97× (geomean), with no
-small-payload regression.
+small-payload regression. Both clients share this one Go router, so
+router-side changes move both sides: the same frame-buffer reuse lifted
+the C++ large-payload cells ~1.5× too (64 KiB/1 MiB up, small/fixed flat)
+— the signature of per-frame allocation reuse, not machine drift.
 
 ## Running
 
