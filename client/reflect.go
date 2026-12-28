@@ -1,0 +1,82 @@
+package client
+
+import (
+	"fmt"
+	"reflect"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
+)
+
+// Typed reflection support: ReadReflect/WriteReflect move
+// values across the wire using a Go type's layout.
+
+// ReadReflect reads a symbol and decodes it into ptr.
+// ptr must be a non-nil pointer to a fixed-layout value;
+// the symbol's type and size must match the target's.
+func (c *Client) ReadReflect(name string, ptr any) error {
+	rv := reflect.ValueOf(ptr)
+	if !rv.IsValid() || rv.Kind() != reflect.Ptr || rv.IsNil() {
+		return fmt.Errorf("client.ReadReflect: %s: ptr must be a non-nil pointer", name)
+	}
+	if rv.Type().Elem().Kind() == reflect.Ptr {
+		return fmt.Errorf("client.ReadReflect: %s: pointer-to-pointer not supported", name)
+	}
+	base := rv.Type().Elem()
+	dt, size, ok := ads.ReflectType(base)
+	if !ok {
+		return fmt.Errorf("client.ReadReflect: %s: %s has no fixed wire layout", name, base)
+	}
+	entry, err := c.symInfoFor(name)
+	if err != nil {
+		return err
+	}
+	if err := reflectDrift(name, entry, dt, size); err != nil {
+		return err
+	}
+	data, err := c.ReadByHandle(entry.IOffset, entry.Size)
+	if err != nil {
+		return err
+	}
+	return ads.ReflectDecode(base, rv.Elem(), data)
+}
+
+// WriteReflect encodes value by its Go type and writes
+// it to the symbol. value may be a pointer or a plain
+// value; the symbol's type and size must match.
+func (c *Client) WriteReflect(name string, value any) error {
+	base, src, err := ads.ReflectBase(value)
+	if err != nil {
+		return fmt.Errorf("client.WriteReflect: %s: %w", name, err)
+	}
+	dt, size, ok := ads.ReflectType(base)
+	if !ok {
+		return fmt.Errorf("client.WriteReflect: %s: %s has no fixed wire layout", name, base)
+	}
+	entry, err := c.symInfoFor(name)
+	if err != nil {
+		return err
+	}
+	if err := reflectDrift(name, entry, dt, size); err != nil {
+		return err
+	}
+	data, err := ads.ReflectEncode(base, src)
+	if err != nil {
+		return fmt.Errorf("client.WriteReflect: %s: %w", name, err)
+	}
+	return c.WriteByHandle(entry.IOffset, data)
+}
+
+// reflectDrift rejects symbols whose wire type or size
+// disagree with the Go type's layout.
+func reflectDrift(name string, entry ads.SymbolEntry, dt uint32, size int) error {
+	if entry.DataType != dt {
+		return fmt.Errorf("client: %s is %s (0x%X), not %s (0x%X)",
+			name, ads.DataTypeName(entry.DataType), entry.DataType,
+			ads.DataTypeName(dt), dt)
+	}
+	if uint64(entry.Size) != uint64(size) {
+		return fmt.Errorf("client: %s is %d bytes, the Go type needs %d",
+			name, entry.Size, size)
+	}
+	return nil
+}
