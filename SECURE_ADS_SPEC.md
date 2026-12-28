@@ -403,18 +403,12 @@ topology; revisit only if a direct-exposure use case appears.
 >    "plan to implement all, but the fingerprint is the first step, order
 >    the other ones by difficulty"; stdlib limits documented in §13 S6.
 >    3. PSK → planned last as the hardest item, research spike first
->    (§13 S5). 4. MQTT → kept as optional roadmap item 12.
+>    (§13 S5).
 
 1. **Scope**: A (client-side), B (router-to-router), or C (A then B)?
 2. **Hardware keys / store URIs**: accept "PEM files only" for the Go port
    (recommended), or is shelling out to openssl required?
 3. **PSK mode**: defer (recommended) or research Go TLS-PSK feasibility?
-4. **MQTT** (separate topic, see roadmap): add as an optional future item?
-   It is a PLC-side IoT bridge (TF6701 / `FB_IotMqttClient`, Tc3_IotBase),
-   **not** part of ADS or AdsLib — a Go MQTT bridge would be a new app-layer
-   service (ADS symbols/notifications ↔ MQTT topics), and it conflicts with
-   the stdlib-only rule unless a minimal MQTT client is hand-rolled or a
-   dependency exception is made. User's call whether it goes on the roadmap.
 
 ---
 
@@ -826,15 +820,13 @@ S1–S4 need no new dependencies; S5/S6 may.
    surface. (User hypothesis confirmed against TE1000 + AdsLib.)
 2. **Trust modes**: implement all; SSC/fingerprint first, remainder ordered
    by implementation difficulty (§13).
-3. **MQTT**: stays an optional roadmap item (roadmap item 12), not part of
-   Secure ADS.
-4. **Naming**: resolved 2026-12-22 by investigation (§12.1) — the C++
+3. **Naming**: resolved 2026-12-22 by investigation (§12.1) — the C++
    reference is client-only (no router-side config naming; AdsTool uses
    `--tls-*` flags), so TE1000 governs: TwinCAT's `<RemoteConnections>`
    holds `<Route>` + `<Server>` siblings. The inbound section is named
    **`Servers`** (TwinCAT's element name), entries nest TLS fields under
    `Tls` mirroring `<Server><Tls>`. Supersedes the `TlsServers` proposal.
-5. **PSK**: research spike before any code; may end as a documented gap
+4. **PSK**: research spike before any code; may end as a documented gap
    (§13 S5). — **Resolved 2026-12-23: documented as a known gap, not
    implemented.** The C++ reference has no PSK client (out of the port's
    scope), stdlib `crypto/tls` has no external-PSK hook, and TwinCAT's PSK
