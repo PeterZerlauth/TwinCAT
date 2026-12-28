@@ -6,7 +6,7 @@
 
      1. ST_RealtcTest  — DUT (struct), for the REALTC_STRUCT test
      2. MAIN           — paste the VAR block into your MAIN program
-     3. FB_RealtcRpc   — function block + NoOp method (RPC test)
+     3. FB_RealtcRpc   — function block + NoOp/Add methods (RPC)
 
    Create each object in your TwinCAT project (XAE), build it into
    the PLC project, and activate it. All symbols stay writable —
@@ -46,14 +46,17 @@ VAR
     bBool   : BOOL;             (* manual bool-write checks *)
     arrDint : ARRAY[0..3] OF DINT;  (* REALTC_ARRAY=MAIN.arrDint *)
     stTest  : ST_RealtcTest;        (* REALTC_STRUCT=MAIN.stTest *)
+    sText   : STRING(31);           (* string RW test; 32 B wire  *)
+    sWText  : WSTRING(15);          (* wide string; 32 B on wire  *)
     fbRpc   : FB_RealtcRpc;         (* RPC test instance (3 below) *)
 END_VAR
 *)
 
-(* --- 3. FB_RealtcRpc: function block with one parameterless method -- *)
-(* Create the FB, then add the method as its own POU child object.
-   The RPC test calls InvokeRpc(MAIN.fbRpc, "NoOp", nil, nil) —
-   no parameters, no return value. *)
+(* --- 3. FB_RealtcRpc: function block with RPC-exposed methods ------- *)
+(* Create the FB, then add each method as its own POU child object.
+   {attribute 'TcRpcEnable'} exposes a method to ADS RPC. The
+   TC3 call rides 0xF005 with a method handle created from
+   "MAIN.fbRpc#<Method>" (see client.InvokeRpcMethod). *)
 (*
 FUNCTION_BLOCK FB_RealtcRpc
 VAR
@@ -61,7 +64,18 @@ VAR
 END_VAR
 *)
 (*
+{attribute 'TcRpcEnable'}
 METHOD PUBLIC NoOp
 nCalls := nCalls + 1;
+END_METHOD
+*)
+(*
+{attribute 'TcRpcEnable'}
+METHOD PUBLIC Add : DINT
+VAR_INPUT
+    iA : DINT;
+    iB : DINT;
+END_VAR
+Add := iA + iB;
 END_METHOD
 *)

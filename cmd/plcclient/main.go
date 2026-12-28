@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"reflect"
@@ -57,7 +58,9 @@ func main() {
 	fmt.Fprintf(report, "- **AMS Net ID:** `127.0.0.1.1.1`\n")
 	fmt.Fprintf(report, "- **ADS Port:** `851`\n")
 	fmt.Fprintf(report, "- **Library:** `github.com/PeterZerlauth/TwinCAT`\n\n")
-	fmt.Fprintf(report, "> **Note:** This test suite writes to `MAIN.byByte` and `MAIN.arrDint`.\n")
+	fmt.Fprintf(report, "> **Note:** This suite writes to `MAIN.byByte`, `MAIN.arrDint`, `MAIN.stTest`,\n")
+	fmt.Fprintf(report, "> `MAIN.sText`, `MAIN.sWText`, `MAIN.byWord`, `MAIN.rReal`, `MAIN.bBool`\n")
+	fmt.Fprintf(report, "> and calls methods on `MAIN.fbRpc`.\n")
 	fmt.Fprintf(report, "> Run it only against a PLC where these writes are safe.\n\n")
 	fmt.Fprintf(report, "## Test Results\n\n")
 
@@ -242,13 +245,28 @@ func main() {
 				}
 			}
 		}
+	}
 
-		// 10. Atomic read/write using a symbol handle.
-		rwData, rwErr := c.ReadWriteByHandle(handle, sym.Size, []byte{46})
-		if !testResult(report, "ReadWriteByHandle MAIN.byByte", rwErr) {
+	// 10. Atomic handle resolution: CmdReadWrite on
+	// 0xF003 (the C++ AdsLib pattern).
+	fmt.Fprintf(report, "\n### Atomic Handle Resolution\n\n")
+	reportf(report, "- TC3 serves atomic RW on 0xF003 (name to handle); "+
+		"value RW on 0xF005 stays separate.\n")
+
+	rwData, rwErr := c.ReadWrite(ads.IGrpSymHndByName, 0, 4, []byte("MAIN.byWord\x00"))
+	if !testResult(report, "ReadWrite 0xF003 for MAIN.byWord handle", rwErr) {
+		failed = true
+	} else if len(rwData) != 4 {
+		failed = true
+		reportf(report, "[FAIL] Atomic handle: expected 4 bytes, got %d\n", len(rwData))
+	} else {
+		rawHandle := binary.LittleEndian.Uint32(rwData)
+		reportf(report, "- Handle from atomic RW: %d\n", rawHandle)
+		if rawHandle == 0 {
 			failed = true
-		} else {
-			reportf(report, "- Read data returned by ReadWriteByHandle: %v\n", rwData)
+			reportf(report, "[FAIL] Atomic handle is zero\n")
+		} else if err := c.DeleteHandle(rawHandle); !testResult(report, "DeleteHandle atomic handle", err) {
+			failed = true
 		}
 	}
 
@@ -285,26 +303,143 @@ func main() {
 		}
 	}
 
-	// 12. Atomic raw read/write through the generic API.
-	// TC3 only serves RW on handles (0x4040 -> 0x0701).
-	fmt.Fprintf(report, "\n### Raw ReadWrite\n\n")
+	// 12. String and WSTRING round-trips.
+	fmt.Fprintf(report, "\n### String Read/Write\n\n")
 
-	if sym.Size == 0 {
-		failed = true
-		reportf(report, "[FAIL] Raw ReadWrite skipped: symbol size unknown\n")
-	} else if !handleCreated {
-		failed = true
-		reportf(report, "[FAIL] Raw ReadWrite skipped: symbol handle unavailable\n")
-	} else {
-		rwData, rwErr := c.ReadWrite(ads.IGrpSymValByHnd, handle, sym.Size, []byte{45})
-		if !testResult(report, "ReadWrite MAIN.byByte", rwErr) {
+	stringTests := []struct{ name, text string }{
+		{"MAIN.sText", "hello PLC"},
+		{"MAIN.sWText", "wide text"},
+	}
+	for _, s := range stringTests {
+		if err := c.WriteAny(s.name, s.text); !testResult(report, "WriteAny "+s.name, err) {
 			failed = true
+			continue
+		}
+		value, readErr := c.ReadAny(s.name)
+		if !testResult(report, "ReadAny "+s.name, readErr) {
+			failed = true
+			continue
+		}
+		reportf(report, "- %s read-back: %q\n", s.name, value)
+		if value != s.text {
+			failed = true
+			reportf(report, "[FAIL] Verify %s: expected %q, got %q\n", s.name, s.text, value)
 		} else {
-			reportf(report, "- Read data returned by ReadWrite: %v\n", rwData)
+			testResult(report, "Verify "+s.name+" value", nil)
 		}
 	}
 
-	// 13. Delete the symbol handle.
+	// The generic typed API on the same STRING symbol.
+	err = client.WriteValue(c, "MAIN.sText", "generic API")
+	if !testResult(report, "WriteValue[string] MAIN.sText", err) {
+		failed = true
+	} else {
+		text, readErr := client.ReadValue[string](c, "MAIN.sText")
+		if !testResult(report, "ReadValue[string] after WriteValue", readErr) {
+			failed = true
+		} else {
+			reportf(report, "- ReadValue: %q\n", text)
+			if text != "generic API" {
+				failed = true
+				reportf(report, "[FAIL] Verify ReadValue: expected %q, got %q\n", "generic API", text)
+			} else {
+				testResult(report, "Verify ReadValue[string] value", nil)
+			}
+		}
+	}
+
+	// 13. Struct read/write (MAIN.stTest).
+	fmt.Fprintf(report, "\n### Struct Read/Write\n\n")
+
+	stFields := []ads.StructField{
+		ads.Field("Counter", ads.DTDInt, int32(7)),
+		ads.Field("Flag", ads.DTBool, true),
+		ads.Field("Scale", ads.DTReal, float32(2.5)),
+	}
+	if err := c.WriteStruct("MAIN.stTest", stFields...); !testResult(report, "WriteStruct MAIN.stTest", err) {
+		failed = true
+	} else {
+		values, readErr := c.ReadStruct("MAIN.stTest", stFields...)
+		if !testResult(report, "ReadStruct after WriteStruct", readErr) {
+			failed = true
+		} else {
+			reportf(report, "- Struct values: %v\n", values)
+			if !reflect.DeepEqual(values, []any{int32(7), true, float32(2.5)}) {
+				failed = true
+				reportf(report, "[FAIL] Verify struct: expected [7 true 2.5], got %v\n", values)
+			} else {
+				testResult(report, "Verify struct values", nil)
+			}
+		}
+	}
+
+	// 14. PLC method calls (TC3 RPC via 0xF005 handles).
+	fmt.Fprintf(report, "\n### PLC Method Calls\n\n")
+
+	if err := c.InvokeRpcMethod("MAIN.fbRpc", "NoOp", nil, nil); !testResult(report, "InvokeRpcMethod NoOp", err) {
+		failed = true
+	} else {
+		// nCalls counts invocations; non-zero proves
+		// the method ran on the PLC.
+		calls, readErr := c.ReadAny("MAIN.fbRpc.nCalls")
+		if !testResult(report, "ReadAny MAIN.fbRpc.nCalls", readErr) {
+			failed = true
+		} else {
+			reportf(report, "- nCalls after NoOp: %v\n", calls)
+			if n, ok := calls.(int32); !ok || n == 0 {
+				failed = true
+				reportf(report, "[FAIL] Verify nCalls: expected non-zero DINT, got %v (%T)\n", calls, calls)
+			} else {
+				testResult(report, "Verify nCalls is non-zero", nil)
+			}
+		}
+	}
+
+	addIn := struct{ A, B int32 }{A: 20, B: 22}
+	addOut := struct{ Sum int32 }{}
+	if err := c.InvokeRpcMethod("MAIN.fbRpc", "Add", &addIn, &addOut); !testResult(report, "InvokeRpcMethod Add(20, 22)", err) {
+		failed = true
+	} else {
+		reportf(report, "- Add(20, 22) = %d\n", addOut.Sum)
+		if addOut.Sum != 42 {
+			failed = true
+			reportf(report, "[FAIL] Verify Add: expected 42, got %d\n", addOut.Sum)
+		} else {
+			testResult(report, "Verify Add returns 42", nil)
+		}
+	}
+
+	// 15. Write and read the remaining MAIN variables.
+	fmt.Fprintf(report, "\n### Remaining Variables\n\n")
+
+	varTests := []struct {
+		name  string
+		value any
+	}{
+		{"MAIN.byWord", uint16(1234)},
+		{"MAIN.rReal", float32(3.5)},
+		{"MAIN.bBool", true},
+	}
+	for _, v := range varTests {
+		if err := c.WriteAny(v.name, v.value); !testResult(report, "WriteAny "+v.name, err) {
+			failed = true
+			continue
+		}
+		got, readErr := c.ReadAny(v.name)
+		if !testResult(report, "ReadAny "+v.name, readErr) {
+			failed = true
+			continue
+		}
+		reportf(report, "- %s read-back: %v\n", v.name, got)
+		if got != v.value {
+			failed = true
+			reportf(report, "[FAIL] Verify %s: expected %v, got %v\n", v.name, v.value, got)
+		} else {
+			testResult(report, "Verify "+v.name+" value", nil)
+		}
+	}
+
+	// 16. Delete the symbol handle.
 	if handleCreated {
 		err = c.DeleteHandle(handle)
 		if !testResult(report, "DeleteHandle MAIN.byByte", err) {
@@ -312,7 +447,7 @@ func main() {
 		}
 	}
 
-	// 14. Register, receive and delete an ADS notification.
+	// 17. Register, receive and delete an ADS notification.
 	fmt.Fprintf(report, "\n### ADS Notifications\n\n")
 
 	notificationHandle, samples, err := c.AddNotification(
@@ -345,8 +480,8 @@ func main() {
 		}
 	}
 
-	// 15. Exercise WriteControl without changing the PLC state:
-	// write back the state pair read from this same PLC.
+	// 18. Exercise WriteControl without changing the PLC
+	// state: write back the state read from this PLC.
 	fmt.Fprintf(report, "\n### ADS Control\n\n")
 
 	if stateOK {

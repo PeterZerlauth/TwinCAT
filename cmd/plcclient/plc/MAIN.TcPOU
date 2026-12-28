@@ -9,7 +9,9 @@ VAR
     bBool   : BOOL;                 (* manual bool-write checks      *)
     arrDint : ARRAY[0..3] OF DINT;  (* REALTC_ARRAY=MAIN.arrDint     *)
     stTest  : ST_RealtcTest;        (* REALTC_STRUCT=MAIN.stTest     *)
-    fbRpc   : FB_RealtcRpc;         (* RPC test instance (NoOp)      *)
+    sText   : STRING(31);           (* string RW test, 32 B on wire  *)
+    sWText  : WSTRING(15);          (* wide string, 32 B on wire     *)
+    fbRpc   : FB_RealtcRpc;         (* RPC test instance             *)
 END_VAR
 ]]></Declaration>
     <Implementation>
