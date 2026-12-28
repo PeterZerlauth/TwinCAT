@@ -50,17 +50,17 @@ func TestClientFullAPIMatrix(t *testing.T) {
 	}
 
 	// Handles follow insertion order.
-	h1, err := c.CreateVariableHandle("MAIN.nCounter")
+	h1, err := c.CreateHandle("MAIN.nCounter")
 	if err != nil || h1 != 1 {
-		t.Fatalf("CreateVariableHandle MAIN.nCounter = %d, %v; want 1", h1, err)
+		t.Fatalf("CreateHandle MAIN.nCounter = %d, %v; want 1", h1, err)
 	}
-	h2, err := c.CreateVariableHandle("MAIN.byFlag")
+	h2, err := c.CreateHandle("MAIN.byFlag")
 	if err != nil || h2 != 2 {
-		t.Fatalf("CreateVariableHandle MAIN.byFlag = %d, %v; want 2", h2, err)
+		t.Fatalf("CreateHandle MAIN.byFlag = %d, %v; want 2", h2, err)
 	}
-	h3, err := c.CreateVariableHandle("MAIN.roConst")
+	h3, err := c.CreateHandle("MAIN.roConst")
 	if err != nil || h3 != 3 {
-		t.Fatalf("CreateVariableHandle MAIN.roConst = %d, %v; want 3", h3, err)
+		t.Fatalf("CreateHandle MAIN.roConst = %d, %v; want 3", h3, err)
 	}
 
 	// Raw write by handle, checked against the table.
@@ -173,8 +173,8 @@ func TestClientFullAPIMatrix(t *testing.T) {
 	}
 
 	// Unknown symbols: every name-keyed path errors.
-	if _, err := c.CreateVariableHandle("MAIN.nope"); !errors.Is(err, ads.ErrSymbolNotFound) {
-		t.Errorf("CreateVariableHandle unknown = %v, want ErrSymbolNotFound", err)
+	if _, err := c.CreateHandle("MAIN.nope"); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("CreateHandle unknown = %v, want ErrSymbolNotFound", err)
 	}
 	if _, err := c.ReadByName("MAIN.nope", 4); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("ReadByName unknown = %v, want ErrSymbolNotFound", err)
@@ -184,11 +184,11 @@ func TestClientFullAPIMatrix(t *testing.T) {
 	}
 
 	// Release, then re-resolve: handles are reusable.
-	if err := c.DeleteVariableHandle(h1); err != nil {
-		t.Fatalf("DeleteVariableHandle: %v", err)
+	if err := c.DeleteHandle(h1); err != nil {
+		t.Fatalf("DeleteHandle: %v", err)
 	}
-	if h, err := c.CreateVariableHandle("MAIN.nCounter"); err != nil || h != 1 {
-		t.Errorf("CreateVariableHandle after release = %d, %v; want 1", h, err)
+	if h, err := c.CreateHandle("MAIN.nCounter"); err != nil || h != 1 {
+		t.Errorf("CreateHandle after release = %d, %v; want 1", h, err)
 	}
 
 	// A closed client fails every operation.

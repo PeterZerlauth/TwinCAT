@@ -13,9 +13,9 @@ import (
 // single-symbol info (0xF009).
 const symbolInfoReadSize = 1 << 16
 
-// CreateVariableHandle resolves a symbol name to its u32 handle
+// CreateHandle resolves a symbol name to its u32 handle
 // (0xF003), caching the result.
-func (c *Client) CreateVariableHandle(name string) (uint32, error) {
+func (c *Client) CreateHandle(name string) (uint32, error) {
 	if name == "" {
 		return 0, errors.New("client: empty symbol name")
 	}
@@ -55,9 +55,9 @@ func (c *Client) CreateVariableHandle(name string) (uint32, error) {
 	return handle, nil
 }
 
-// DeleteVariableHandle frees a symbol handle on the server
+// DeleteHandle frees a symbol handle on the server
 // (0xF006) and drops its cache entries.
-func (c *Client) DeleteVariableHandle(handle uint32) error {
+func (c *Client) DeleteHandle(handle uint32) error {
 	data := make([]byte, 4)
 	binary.LittleEndian.PutUint32(data, handle)
 	req := ads.WriteRequest{IGroup: ads.IGrpSymReleaseHnd, IOffset: 0, Size: 4, Data: data}
@@ -73,7 +73,7 @@ func (c *Client) DeleteVariableHandle(handle uint32) error {
 	}
 	if wr.Result != 0 {
 		c.invalidateHandle(handle)
-		return ads.Check(wr.Result, "client.DeleteVariableHandle")
+		return ads.Check(wr.Result, "client.DeleteHandle")
 	}
 	c.invalidateHandle(handle)
 	return nil
@@ -155,7 +155,7 @@ func (c *Client) DataTypes() ([]uint32, error) {
 // SymbolInfo returns the info entry for one symbol
 // (0xF009) and caches it under the handle.
 func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error) {
-	handle, err := c.CreateVariableHandle(name)
+	handle, err := c.CreateHandle(name)
 	if err != nil {
 		return ads.SymbolEntry{}, err
 	}
@@ -236,7 +236,7 @@ func (c *Client) DownloadSymbols(entries []ads.SymbolEntry) error {
 // symInfoFor returns the symbol info for name,
 // fetching it via SymbolInfo when not cached.
 func (c *Client) symInfoFor(name string) (ads.SymbolEntry, error) {
-	handle, err := c.CreateVariableHandle(name)
+	handle, err := c.CreateHandle(name)
 	if err != nil {
 		return ads.SymbolEntry{}, err
 	}

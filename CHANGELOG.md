@@ -3,6 +3,12 @@
 ## [Unreleased — 2026-12-28]
 
 ### Changed
+- **Breaking client handle-API rename**: `client.CreateVariableHandle` →
+  `client.CreateHandle` and `client.DeleteVariableHandle` →
+  `client.DeleteHandle` — shorter, and consistent with the
+  handle-based I/O names (`ReadByHandle`/`WriteByHandle`). Pure rename:
+  no behavior or wire change; internal callers, all test suites, and the
+  client README/roadmap updated; the C++ harness keeps the AdsLib names.
 - **Struct-based RPC API replaces `InvokeRpcMethod`**: the client exposes
   `InvokeRpc(symbolPath, methodName string, in, out any) error`
   (`client/rpc_struct.go`). `in`/`out` are struct pointers whose fields map

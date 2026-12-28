@@ -114,7 +114,7 @@ func serveFake(ln net.Listener, routNetId ads.NetId, handle func(ads.Header, []b
 func answer(hdr ads.Header, payload []byte, handle func(ads.Header, []byte) *fakeResp) *fakeResp {
 	resp := handle(hdr, payload)
 	if resp == nil && hdr.CmdId == ads.CmdReadWrite {
-		// CreateVariableHandle resolves via ReadWrite
+		// CreateHandle resolves via ReadWrite
 		// 0xF003; retry handlers scripting the CmdRead shape.
 		if h2, p2, ok := handleLookupReq(hdr, payload); ok {
 			resp = handle(h2, p2)

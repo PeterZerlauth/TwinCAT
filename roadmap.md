@@ -861,13 +861,12 @@ Everything needed before tagging a first (1.0.0) release:
       tests updated.
 - [x] **client/test/ folder** for unit tests (white-box files stay
       in-package; see Client roadmap usability section).
-- [ ] **Handle API rename** (decided 2026-12-27):
+- [x] **Handle API rename** (decided 2026-12-27, done 2026-12-28):
       `client.CreateVariableHandle` → `client.CreateHandle`,
-      `client.DeleteVariableHandle` → `client.DeleteHandle`. Touches
-      `client/symbol.go` + internal callers (`SymbolInfo`, `symInfoFor`,
-      `write.go`), the test suites, `client/README.md` and
-      `client/roadmap.md`; the C++ harness keeps the AdsLib names.
-      Breaking rename — do it before the v1.0.0 tag.
+      `client.DeleteVariableHandle` → `client.DeleteHandle`. Client
+      package, internal callers, all test suites, client README +
+      roadmap updated; the C++ harness keeps the AdsLib names.
+      Breaking rename — done before the v1.0.0 tag.
 - [x] **macOS support items** (see macOS section): nproc fallback,
       `macos-latest` CI matrix, darwin release targets.
 - [x] **README parity:** `server/README.md` and `router/README.md`
@@ -897,7 +896,7 @@ Everything needed before tagging a first (1.0.0) release:
       Background (from the client transport rework): the synchronous
       `request` replaced the async transport after a Windows failure; the
       working theory is the OpenPort handshake was at fault, not the async
-      transport — confirm here with Connect + CreateVariableHandle +
+      transport — confirm here with Connect + CreateHandle +
       Read/Write + a notification subscription against the real router. If
       the channel-based `request` regresses on Windows, the fallback is the
       inline push-demux variant (keep `request` synchronous but skip/serve

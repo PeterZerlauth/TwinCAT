@@ -161,8 +161,8 @@ func TestOperationsRequireConnect(t *testing.T) {
 	if _, err := c.ReadDeviceInfo(); !errors.Is(err, ads.ErrNotConnected) {
 		t.Errorf("ReadDeviceInfo unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
-	if _, err := c.CreateVariableHandle("MAIN.a"); !errors.Is(err, ads.ErrNotConnected) {
-		t.Errorf("CreateVariableHandle unconnected: err = %v, want ads.ErrNotConnected", err)
+	if _, err := c.CreateHandle("MAIN.a"); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("CreateHandle unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
 	if _, _, err := c.Notifications("MAIN.a", ads.TransServerOnCha, 0); !errors.Is(err, ads.ErrNotConnected) {
 		t.Errorf("Notifications unconnected: err = %v, want ads.ErrNotConnected", err)

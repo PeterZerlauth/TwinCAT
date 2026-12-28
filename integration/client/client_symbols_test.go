@@ -24,9 +24,9 @@ func TestClientReadWrite(t *testing.T) {
 
 	c := newTestClient(t, r)
 
-	handle, err := c.CreateVariableHandle("MAIN.nCounter")
+	handle, err := c.CreateHandle("MAIN.nCounter")
 	if err != nil {
-		t.Fatalf("CreateVariableHandle: %v", err)
+		t.Fatalf("CreateHandle: %v", err)
 	}
 
 	// Atomic write-then-read returns the new value.

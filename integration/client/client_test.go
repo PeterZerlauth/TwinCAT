@@ -128,9 +128,9 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	// Handle resolution + raw read by handle.
-	handle, err := c.CreateVariableHandle("MAIN.nCounter")
+	handle, err := c.CreateHandle("MAIN.nCounter")
 	if err != nil {
-		t.Fatalf("CreateVariableHandle: %v", err)
+		t.Fatalf("CreateHandle: %v", err)
 	}
 	if handle != 1 {
 		t.Errorf("handle = %d, want 1 (insertion order)", handle)
@@ -202,8 +202,8 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	// Release the handle; server and cache forget it.
-	if err := c.DeleteVariableHandle(handle); err != nil {
-		t.Fatalf("DeleteVariableHandle: %v", err)
+	if err := c.DeleteHandle(handle); err != nil {
+		t.Fatalf("DeleteHandle: %v", err)
 	}
 }
 
@@ -218,8 +218,8 @@ func TestClientErrorPropagation(t *testing.T) {
 	c := newTestClient(t, r)
 
 	// Unknown symbol: server error in the payload.
-	if _, err := c.CreateVariableHandle("MAIN.nope"); !errors.Is(err, ads.ErrSymbolNotFound) {
-		t.Errorf("CreateVariableHandle unknown: err = %v, want ErrSymbolNotFound", err)
+	if _, err := c.CreateHandle("MAIN.nope"); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("CreateHandle unknown: err = %v, want ErrSymbolNotFound", err)
 	}
 	if _, err := c.ReadByName("MAIN.nope", 4); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("ReadByName unknown: err = %v, want ErrSymbolNotFound", err)

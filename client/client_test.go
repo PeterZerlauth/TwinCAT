@@ -350,11 +350,11 @@ func TestConnectClearsOldTargetState(t *testing.T) {
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
-	if h, err := c.CreateVariableHandle("MAIN.a"); err != nil || h != 7 {
-		t.Fatalf("CreateVariableHandle: h = %d, err = %v", h, err)
+	if h, err := c.CreateHandle("MAIN.a"); err != nil || h != 7 {
+		t.Fatalf("CreateHandle: h = %d, err = %v", h, err)
 	}
-	if h, err := c.CreateVariableHandle("MAIN.a"); err != nil || h != 7 {
-		t.Fatalf("cached CreateVariableHandle: h = %d, err = %v", h, err)
+	if h, err := c.CreateHandle("MAIN.a"); err != nil || h != 7 {
+		t.Fatalf("cached CreateHandle: h = %d, err = %v", h, err)
 	}
 	if handleReqs != 1 {
 		t.Fatalf("handle lookups sent = %d, want 1 (second must hit the cache)", handleReqs)
@@ -384,8 +384,8 @@ func TestConnectClearsOldTargetState(t *testing.T) {
 		t.Errorf("registry holds %d entries after re-Connect, want 0", n)
 	}
 	// The handle cache is cleared too.
-	if h, err := c.CreateVariableHandle("MAIN.a"); err != nil || h != 7 {
-		t.Fatalf("CreateVariableHandle after re-Connect: h = %d, err = %v", h, err)
+	if h, err := c.CreateHandle("MAIN.a"); err != nil || h != 7 {
+		t.Fatalf("CreateHandle after re-Connect: h = %d, err = %v", h, err)
 	}
 	if handleReqs != 2 {
 		t.Errorf("handle lookups sent = %d, want 2 (cache cleared by re-Connect)", handleReqs)

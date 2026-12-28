@@ -84,8 +84,8 @@ traffic. Structs are not supported there — use `ReadStruct`/`WriteStruct`.
 
 | Method | Description |
 |---|---|
-| `CreateVariableHandle(name string) (uint32, error)` | Resolve a symbol name to a handle. |
-| `DeleteVariableHandle(handle uint32) error` | Release a handle. |
+| `CreateHandle(name string) (uint32, error)` | Resolve a symbol name to a handle. |
+| `DeleteHandle(handle uint32) error` | Release a handle. |
 | `ListSymbols() ([]ads.SymbolEntry, error)` | Upload the server's full symbol table. |
 | `SymbolInfo(name string) (ads.SymbolEntry, error)` | One symbol's type/size/flags. |
 | `SymbolInfoRaw(name string) ([]byte, error)` | One symbol's raw declaration blob. |

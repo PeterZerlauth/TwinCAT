@@ -176,35 +176,35 @@ func TestHandleAPI(t *testing.T) {
 		}
 	})
 
-	h, err := c.CreateVariableHandle("MAIN.good")
+	h, err := c.CreateHandle("MAIN.good")
 	if err != nil || h != 7 {
-		t.Fatalf("CreateVariableHandle = %d, %v; want 7", h, err)
+		t.Fatalf("CreateHandle = %d, %v; want 7", h, err)
 	}
 	if atomic.LoadInt32(&hits) != 1 {
 		t.Fatalf("handle lookups on the wire = %d, want 1", hits)
 	}
 	// Cached: no second wire hit.
-	if h, err = c.CreateVariableHandle("MAIN.good"); err != nil || h != 7 {
-		t.Fatalf("cached CreateVariableHandle = %d, %v", h, err)
+	if h, err = c.CreateHandle("MAIN.good"); err != nil || h != 7 {
+		t.Fatalf("cached CreateHandle = %d, %v", h, err)
 	}
 	if atomic.LoadInt32(&hits) != 1 {
-		t.Errorf("cached CreateVariableHandle hit the wire (%d hits)", hits)
+		t.Errorf("cached CreateHandle hit the wire (%d hits)", hits)
 	}
 
 	// Empty name fails without a wire hit.
-	if _, err := c.CreateVariableHandle(""); err == nil {
-		t.Fatal("CreateVariableHandle(\"\") should fail")
+	if _, err := c.CreateHandle(""); err == nil {
+		t.Fatal("CreateHandle(\"\") should fail")
 	}
 	if atomic.LoadInt32(&hits) != 1 {
-		t.Errorf("CreateVariableHandle(\"\") hit the wire (%d hits)", hits)
+		t.Errorf("CreateHandle(\"\") hit the wire (%d hits)", hits)
 	}
 
 	// An unknown name invalidates only that name.
-	if _, err := c.CreateVariableHandle("MAIN.bad"); !errors.Is(err, ads.ErrSymbolNotFound) {
-		t.Errorf("CreateVariableHandle unknown = %v, want ErrSymbolNotFound", err)
+	if _, err := c.CreateHandle("MAIN.bad"); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("CreateHandle unknown = %v, want ErrSymbolNotFound", err)
 	}
 
-	// DeleteVariableHandle clears the cache entry.
+	// DeleteHandle clears the cache entry.
 	rel := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
 		case ads.CmdRead:
@@ -219,18 +219,18 @@ func TestHandleAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if err := rel.DeleteVariableHandle(7); err != nil {
-		t.Fatalf("DeleteVariableHandle: %v", err)
+	if err := rel.DeleteHandle(7); err != nil {
+		t.Fatalf("DeleteHandle: %v", err)
 	}
 
-	// DeleteVariableHandle error result propagates.
+	// DeleteHandle error result propagates.
 	relErr := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdWrite {
 			return &fakeResp{payload: writeErrPayload(ads.ErrSymbolNotFound.Code)}
 		}
 		return nil
 	})
-	if err := relErr.DeleteVariableHandle(9); !errors.Is(err, ads.ErrSymbolNotFound) {
-		t.Errorf("DeleteVariableHandle error = %v, want ErrSymbolNotFound", err)
+	if err := relErr.DeleteHandle(9); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("DeleteHandle error = %v, want ErrSymbolNotFound", err)
 	}
 }

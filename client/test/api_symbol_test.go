@@ -53,8 +53,8 @@ func TestListSymbolsAPI(t *testing.T) {
 	}
 
 	// The listing populated the caches.
-	if h, err := c.CreateVariableHandle("MAIN.a"); err != nil || h != 1 {
-		t.Fatalf("cached CreateVariableHandle = %d, %v", h, err)
+	if h, err := c.CreateHandle("MAIN.a"); err != nil || h != 1 {
+		t.Fatalf("cached CreateHandle = %d, %v", h, err)
 	}
 	if atomic.LoadInt32(&handleHits) != 0 {
 		t.Errorf("ListSymbols did not populate the handle cache (%d wire hits)", handleHits)
@@ -467,14 +467,14 @@ func TestDownloadSymbolsAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := c.CreateVariableHandle("MAIN.a"); err != nil {
-		t.Fatalf("CreateVariableHandle: %v", err)
+	if _, err := c.CreateHandle("MAIN.a"); err != nil {
+		t.Fatalf("CreateHandle: %v", err)
 	}
 	if err := c.DownloadSymbols(entries); err != nil {
 		t.Fatalf("DownloadSymbols: %v", err)
 	}
-	if _, err := c.CreateVariableHandle("MAIN.a"); err != nil {
-		t.Fatalf("CreateVariableHandle after download: %v", err)
+	if _, err := c.CreateHandle("MAIN.a"); err != nil {
+		t.Fatalf("CreateHandle after download: %v", err)
 	}
 	if atomic.LoadInt32(&hits) != 2 {
 		t.Errorf("handle lookups on the wire = %d, want 2 (download cleared the cache)", hits)

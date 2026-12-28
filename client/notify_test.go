@@ -38,7 +38,7 @@ func newPushFake(t *testing.T, timeout time.Duration, handle func(ads.Header, []
 			}
 			resp := handle(hdr, payload)
 			if resp == nil && hdr.CmdId == ads.CmdReadWrite {
-				// CreateVariableHandle resolves via ReadWrite 0xF003; retry
+				// CreateHandle resolves via ReadWrite 0xF003; retry
 				// handlers that script the CmdRead lookup shape.
 				if h2, p2, ok := handleLookupReq(hdr, payload); ok {
 					resp = handle(h2, p2)
@@ -175,7 +175,7 @@ func notifyHandler(t *testing.T, name string, want ads.AddDevNoteRequest, addRes
 			case ads.IGrpSymHndByName:
 				// 0xF003 lookups carry the name NUL-terminated.
 				if string(tail) != name+"\x00" {
-					t.Errorf("CreateVariableHandle name = %q, want %q", tail, name+"\x00")
+					t.Errorf("CreateHandle name = %q, want %q", tail, name+"\x00")
 				}
 				return &fakeResp{payload: readDataPayload([]byte{1, 0, 0, 0})}
 			case ads.IGrpSymInfoByNameEx:

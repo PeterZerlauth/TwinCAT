@@ -172,14 +172,14 @@ func TestReadWriteInvalidatesHandle(t *testing.T) {
 		}
 		return nil
 	})
-	if h, err := c.CreateVariableHandle("MAIN.x"); err != nil || h != 5 {
-		t.Fatalf("CreateVariableHandle = %d, %v", h, err)
+	if h, err := c.CreateHandle("MAIN.x"); err != nil || h != 5 {
+		t.Fatalf("CreateHandle = %d, %v", h, err)
 	}
 	if _, err := c.ReadWriteByHandle(5, 4, []byte{1}); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Fatalf("ReadWriteByHandle unknown = %v, want ErrSymbolNotFound", err)
 	}
-	if h, err := c.CreateVariableHandle("MAIN.x"); err != nil || h != 5 {
-		t.Fatalf("CreateVariableHandle after invalidation = %d, %v", h, err)
+	if h, err := c.CreateHandle("MAIN.x"); err != nil || h != 5 {
+		t.Fatalf("CreateHandle after invalidation = %d, %v", h, err)
 	}
 	if atomic.LoadInt32(&handleHits) != 2 {
 		t.Errorf("handle lookups = %d, want 2 (cache must have been invalidated)", handleHits)
