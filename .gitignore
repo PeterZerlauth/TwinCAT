@@ -3,8 +3,9 @@
 cover.out
 coverage.out
 
-# Local-only agent instructions (not part of the repo)
+# Local-only agent instructions / skills (not part of the repo)
 /AGENTS.md
+/SKILL.md
 
 # C++ integration-test build tree (cmake cache, object files, test binaries).
 # Rebuild with integration/router/cxx/build.sh and
