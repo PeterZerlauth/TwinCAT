@@ -27,9 +27,9 @@ opening AMS ports on it. This repository mirrors that shape:
   NetIds, headers, frames, symbol entries, data types, RPC codecs.
 
 Runnable services: `cmd/adsrouter`, `cmd/adsserver`, `cmd/adsclient`;
-`cmd/plcclient` is a manual read/write tool for a live PLC — the test
-symbols it expects live in `integration/realtc/plc/` (a copy ships in
-`cmd/plcclient/`).
+`cmd/plcclient` is a manual read/write tool for a live PLC — build and run
+it with `cmd/plcclient/run.sh`. The test symbols it expects live in
+`integration/realtc/plc/` (a copy ships in `cmd/plcclient/`).
 
 ## Quick start
 

@@ -1,0 +1,3 @@
+# plcclient build artifact. Rebuild with cmd/plcclient/run.sh (which runs
+# go build) or manually with: go build -o plcclient ./cmd/plcclient/
+plcclient
