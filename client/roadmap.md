@@ -403,6 +403,42 @@ Executed. Final shape:
 - Verification: `gofmt`, `go vet`, `go test -race -count=1 ./client/...`,
   staticcheck, golangci-lint, full suite + cxx harness — all green.
 
+## C#-parity rename plan (2026-12-28)
+
+User review after the C# `AdsConnection` vs. Go `client.Client` API
+comparison: align Go's naming with the Beckhoff C# stack where the semantics
+match. The project is pre-1.0 (`0.5.0-pre`), so these are clean renames — no
+deprecation shims — following the precedent of the 2026-12-22
+`ReadGroup`/`WriteGroup` → `ReadRaw`/`WriteRaw` rename. **Ordered by
+dependency** (Go has no method overloading, so the `Read`/`Write` names must
+be free before the raw pair can take them):
+
+1. **`Read(name)` → `ReadAny(name)` and `Write(name, v)` → `WriteAny(name, v)`.**
+   C# parity: `ReadAny(path, type, args?)` is the dynamic-type read. The
+   `Write` rename is the forced companion — Go cannot carry two `Write`
+   methods, and `WriteAny` keeps symmetry with `ReadAny` (C#'s object-typed
+   write is `WriteValue(path, object)`, a name Go's scalar-only generic
+   `WriteValue[T]` already occupies).
+2. **`SymbolInfo(name)` → `ReadSymbol(name)`.** C# parity: `ReadSymbol(name)`
+   returns `IAdsSymbol`; Go keeps its `ads.SymbolEntry` return (name aligned,
+   type Go-native). Internal consumers (typed read/write resolution,
+   `symInfoFor` in array/struct I/O, the benchmark sweep) follow.
+3. **Add `ReadDataType(typeName string)`** — new, independent of the renames.
+   C# parity: `ReadDataType(typeName)` returns `IDataType` for one data type.
+   Go has no per-type wire read today — `DataTypes()` only derives the
+   distinct type codes from the upload blob. The wire mechanism (index group,
+   payload) gets pinned down at implementation time against the vendored C++
+   AdsLib reference and real TwinCAT.
+4. **`ReadRaw` → `Read` and `WriteRaw` → `Write`** — after step 1 frees the
+   names. The payoff of the sequence: wire work reads `c.Read(ig, io, …)`
+   (C# parity: `Read(ig, io, buffer)`), typed work reads `c.ReadAny(name)`.
+   Open companion: whether `ReadRawInto` follows as `ReadInto`; decide with
+   the rename. The `ByHandle`/`ByName` variants keep their explicit names —
+   the Go idiom is separate names where C# uses overloads.
+
+All call sites (`benchmark/`, `integration/`, `cmd/adsclient`, the client
+README API reference) update in the same commits as each rename.
+
 ## Explicitly NOT in `client/` (for now)
 - TLS (router/server-side only for now), async/multi-request pipelining.
 
