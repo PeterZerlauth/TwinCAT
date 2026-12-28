@@ -32,10 +32,11 @@ errors (one transient C# cell carries 16 errors — see below):
 | Large payloads (64 KiB–1 MiB) | **0.96× — the gap** (worst cell 0.76×: read_name 1 MiB, conc 4) |
 | Notification push rate | parity (0.97×) |
 
-Throughput ratio per workload (Go ÷ C++, geomean per group — all 14 commands
-with cells on both sides; green = Go faster, red = C++ faster):
+Throughput ratio per Beckhoff basic command (Go ÷ C++, geomean per row — the
+sweep's 14 commands aggregate into 8 basic commands; the sub-line under each
+bar lists the per-command ratios; green = Go faster, red = C++ faster):
 
-![Go versus C++ AdsLib throughput ratio per workload - green bars are workloads where the Go client is faster, red bars where C++ is faster](results/parity.svg)
+![Go versus C++ AdsLib throughput ratio per Beckhoff basic command - green bars are commands where the Go client is faster, red bars where C++ is faster](results/parity.svg)
 
 Eleven-run trend (2026-12-23 → 2026-12-28g; throughput panels + parity
 geomean):
@@ -62,11 +63,12 @@ The in-process A/B confirms the expected one-copy saving (−74 KB at 64 KiB,
 0.96× within the run swing — the remaining absolute ceiling (~4–5 payload
 copies across client, router, and server) is shared by both clients, so it is
 documented, not chased. The worst large cells are now read_name 1 MiB
-(0.76–0.80×). The charts were reworked with 28g: `parity.svg` derives its
-groups from the data — all 14 commands with cells on both sides, restoring
-`syminfo`/`list`/`dtypes`/`download`, which the previous hardcoded ten-group
-list had dropped — and `development.svg`'s throughput panels are linear from
-0 with 5000-step gridlines; every value axis starts at 0.0.
+(0.76–0.80×). The charts were reworked with 28g: `parity.svg` aggregates the
+sweep's 14 commands into Beckhoff's 8 basic ADS commands — `syminfo`/`list`/
+`dtypes`/`download` ride inside the Read/Write rows, `Write Control` is
+C++-only and shows as a placeholder — and `development.svg`'s throughput
+panels are linear from 0 with 5000-step gridlines; every value axis starts
+at 0.0.
 
 ### Go vs C# full stack
 

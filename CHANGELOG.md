@@ -51,12 +51,15 @@
   sweep cannot resolve within its ±15% swing). The C# baseline is a separate
   `-cs-only` re-run; one `write_hnd` 1 MiB cell carries 16 transient errors
   from the known registration drop and is excluded from the ratio table.
-  Charts reworked: `parity.svg` derives its groups from the data — all 14
-  commands with cells on both sides, restoring `syminfo`/`list`/`dtypes`/
-  `download`, which a hardcoded ten-group list had silently dropped — and
-  `development.svg` uses linear axes starting at 0 with 5000-step gridlines;
-  every value axis starts at 0.0. Dated copy `results/2026-12-28g.csv`,
-  eleven-run trend.
+  Charts reworked: `parity.svg` aggregates the sweep's 14 commands into
+  Beckhoff's 8 basic ADS commands (Read Device Info, Read, Write, Read
+  State, Write Control, Add/Delete Notification, Device Notification, Read
+  Write); each bar is the geomean of the row's go/cxx cells, the per-command
+  ratios are listed underneath, and `Write Control` (cxx-only) shows as a
+  placeholder — `syminfo`/`list`/`dtypes`/`download` ride inside the Read/
+  Write rows. `development.svg` uses linear axes starting at 0 with
+  5000-step gridlines; every value axis starts at 0.0. Dated copy
+  `results/2026-12-28g.csv`, eleven-run trend.
 - **Benchmark read-path parity + baseline 2026-12-28f promoted**: the sweep's
   `read_name`/`read_hnd` ops now use the zero-alloc `ReadByNameInto`/
   `ReadByHandleInto` variants with per-worker reused buffers — mirroring
