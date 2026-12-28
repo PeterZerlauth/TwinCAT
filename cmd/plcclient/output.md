@@ -1,14 +1,14 @@
 PLC ADS Client Test
 ===================
 
-[portConnect] router=192.168.56.1.1.1 port=32900
+[portConnect] router=192.168.56.1.1.1 port=32905
 [Connect] target=127.0.0.1.1.1 port=851
 [PASS] Connect to PLC
 [roundTrip] -> cmd=0x0004 len=0 invokeId=1
 [roundTrip] <- invokeId=1 flags=0x5 err=0x0 len=8
-[roundTrip]    resp[0:8]=00 00 00 00 06 00 00 00
+[roundTrip]    resp[0:8]=00 00 00 00 05 00 00 00
 [PASS] Read ADS/device state
-- ADS State: 6
+- ADS State: 5
 - Device State: 0
 [roundTrip] -> cmd=0x0002 grp=0xF00C off=0 len=12 invokeId=2
 [roundTrip] <- invokeId=2 flags=0x5 err=0x0 len=16
@@ -75,7 +75,7 @@ PLC ADS Client Test
 [PASS] Read symbol MAIN.bBool
 [roundTrip] -> cmd=0x0002 grp=0x4040 off=387183 len=12 invokeId=18
 [roundTrip] <- invokeId=18 flags=0x5 err=0x0 len=9
-[roundTrip]    resp[0:9]=00 00 00 00 01 00 00 00 00
+[roundTrip]    resp[0:9]=00 00 00 00 01 00 00 00 2C
 [PASS] Read symbol MAIN.byByte
 [roundTrip] -> cmd=0x0002 grp=0x4040 off=392180 len=12 invokeId=19
 [roundTrip] <- invokeId=19 flags=0x5 err=0x0 len=10
@@ -137,67 +137,107 @@ Total symbols: 27
 - Name: MAIN.byByte
 - Type: BYTE
 - Size: 1
-[roundTrip] -> cmd=0x0002 grp=0xF005 off=387183 len=12 invokeId=32
-[roundTrip] <- invokeId=32 flags=0x5 err=0x0 len=8
-[roundTrip]    resp[0:8]=11 07 00 00 00 00 00 00
-[FAIL] ReadAny MAIN.byByte: ads: client.Read: symbol version invalid (0x0711)
-[roundTrip] -> cmd=0x0003 grp=0xF005 off=387183 len=13 invokeId=33
-[roundTrip] <- invokeId=33 flags=0x5 err=0x0 len=4
-[roundTrip]    resp[0:4]=11 07 00 00
-[FAIL] WriteAny 42 to MAIN.byByte: ads: client.Write: symbol version invalid (0x0711)
-[roundTrip] -> cmd=0x0002 grp=0xF00C off=0 len=12 invokeId=34
-[roundTrip] <- invokeId=34 flags=0x5 err=0x0 len=16
+[roundTrip] -> cmd=0x0009 grp=0xF003 off=0 len=28 invokeId=32
+[roundTrip] <- invokeId=32 flags=0x5 err=0x0 len=12
+[roundTrip]    resp[0:12]=00 00 00 00 04 00 00 00 0E 00 00 3C
+[roundTrip] -> cmd=0x0002 grp=0xF005 off=1006632974 len=12 invokeId=33
+[roundTrip] <- invokeId=33 flags=0x5 err=0x0 len=9
+[roundTrip]    resp[0:9]=00 00 00 00 01 00 00 00 2C
+[PASS] ReadAny MAIN.byByte
+- Initial value: 44
+[roundTrip] -> cmd=0x0003 grp=0xF005 off=1006632974 len=13 invokeId=34
+[roundTrip] <- invokeId=34 flags=0x5 err=0x0 len=4
+[roundTrip]    resp[0:4]=00 00 00 00
+[PASS] WriteAny 42 to MAIN.byByte
+[roundTrip] -> cmd=0x0002 grp=0xF005 off=1006632974 len=12 invokeId=35
+[roundTrip] <- invokeId=35 flags=0x5 err=0x0 len=9
+[roundTrip]    resp[0:9]=00 00 00 00 01 00 00 00 2A
+[PASS] ReadAny after WriteAny
+- Read-back value: 42
+[PASS] Verify typed write value is 42
+[roundTrip] -> cmd=0x0002 grp=0xF00C off=0 len=12 invokeId=36
+[roundTrip] <- invokeId=36 flags=0x5 err=0x0 len=16
 [roundTrip]    resp[0:12]=00 00 00 00 08 00 00 00 1B 00 00 00
-[roundTrip] -> cmd=0x0002 grp=0xF00B off=0 len=12 invokeId=35
-[roundTrip] <- invokeId=35 flags=0x5 err=0x0 len=2936
+[roundTrip] -> cmd=0x0002 grp=0xF00B off=0 len=12 invokeId=37
+[roundTrip] <- invokeId=37 flags=0x5 err=0x0 len=2936
 [roundTrip]    resp[0:12]=00 00 00 00 70 0B 00 00 68 00 00 00
 [PASS] Read supported data types
 - Supported data types: [3 4 5 17 18 19 30 33 65]
 - Number of data types: 9
-[FAIL] WriteArray MAIN.arrDint: client.WriteArray: MAIN.arrDint is a 16-byte array, got 12 bytes of elements
+[roundTrip] -> cmd=0x0003 grp=0xF005 off=392504 len=28 invokeId=38
+[roundTrip] <- invokeId=38 flags=0x5 err=0x0 len=4
+[roundTrip]    resp[0:4]=11 07 00 00
+[FAIL] WriteArray MAIN.arrDint: ads: client.Write: symbol version invalid (0x0711)
 [PASS] CreateHandle MAIN.byByte
-- Handle: 387183
-[roundTrip] -> cmd=0x0002 grp=0xF005 off=387183 len=12 invokeId=36
-[roundTrip] <- invokeId=36 flags=0x5 err=0x0 len=8
-[roundTrip]    resp[0:8]=11 07 00 00 00 00 00 00
-[FAIL] ReadByHandle MAIN.byByte: ads: client.Read: symbol version invalid (0x0711)
-[roundTrip] -> cmd=0x0003 grp=0xF005 off=387183 len=13 invokeId=37
-[roundTrip] <- invokeId=37 flags=0x5 err=0x0 len=4
-[roundTrip]    resp[0:4]=11 07 00 00
-[FAIL] WriteByHandle 43: ads: client.Write: symbol version invalid (0x0711)
-[roundTrip] -> cmd=0x0009 grp=0xF005 off=387183 len=17 invokeId=38
-[roundTrip] <- invokeId=38 flags=0x5 err=0x0 len=8
-[roundTrip]    resp[0:8]=11 07 00 00 00 00 00 00
-[FAIL] ReadWriteByHandle MAIN.byByte: ads: client.ReadWrite: symbol version invalid (0x0711)
-[roundTrip] -> cmd=0x0002 grp=0xF004 off=0 len=23 invokeId=39
-[roundTrip] <- invokeId=39 flags=0x5 err=0x0 len=8
-[roundTrip]    resp[0:8]=01 07 00 00 00 00 00 00
-[FAIL] ReadByName MAIN.byByte: ads: client.ReadByName: service not supported (0x0701)
-[roundTrip] -> cmd=0x0003 grp=0xF005 off=387183 len=13 invokeId=40
+- Handle: 1006632974
+[roundTrip] -> cmd=0x0002 grp=0xF005 off=1006632974 len=12 invokeId=39
+[roundTrip] <- invokeId=39 flags=0x5 err=0x0 len=9
+[roundTrip]    resp[0:9]=00 00 00 00 01 00 00 00 2A
+[PASS] ReadByHandle MAIN.byByte
+- Raw value: [42]
+[roundTrip] -> cmd=0x0003 grp=0xF005 off=1006632974 len=13 invokeId=40
 [roundTrip] <- invokeId=40 flags=0x5 err=0x0 len=4
-[roundTrip]    resp[0:4]=11 07 00 00
-[FAIL] WriteByName 44: ads: client.Write: symbol version invalid (0x0711)
-[roundTrip] -> cmd=0x0009 grp=0x4040 off=387183 len=17 invokeId=41
-[roundTrip] <- invokeId=41 flags=0x5 err=0x0 len=8
-[roundTrip]    resp[0:8]=01 07 00 00 00 00 00 00
-[FAIL] ReadWrite MAIN.byByte: ads: client.ReadWrite: service not supported (0x0701)
-[roundTrip] -> cmd=0x0003 grp=0xF006 off=0 len=16 invokeId=42
-[roundTrip] <- invokeId=42 flags=0x5 err=0x0 len=4
-[roundTrip]    resp[0:4]=11 07 00 00
-[FAIL] DeleteHandle MAIN.byByte: ads: client.DeleteHandle: symbol version invalid (0x0711)
-[roundTrip] -> cmd=0x0009 grp=0xF003 off=0 len=28 invokeId=43
-[roundTrip] <- invokeId=43 flags=0x5 err=0x0 len=12
+[roundTrip]    resp[0:4]=00 00 00 00
+[PASS] WriteByHandle 43
+[roundTrip] -> cmd=0x0002 grp=0xF005 off=1006632974 len=12 invokeId=41
+[roundTrip] <- invokeId=41 flags=0x5 err=0x0 len=9
+[roundTrip]    resp[0:9]=00 00 00 00 01 00 00 00 2B
+[PASS] ReadByHandle after WriteByHandle
+- Read-back bytes: [43]
+[PASS] Verify handle write value is 43
+[roundTrip] -> cmd=0x0009 grp=0xF005 off=1006632974 len=17 invokeId=42
+[roundTrip] <- invokeId=42 flags=0x5 err=0x0 len=8
+[roundTrip]    resp[0:8]=10 07 00 00 00 00 00 00
+[FAIL] ReadWriteByHandle MAIN.byByte: ads: client.ReadWrite: symbol not found (0x0710)
+[roundTrip] -> cmd=0x0009 grp=0xF004 off=0 len=28 invokeId=43
+[roundTrip] <- invokeId=43 flags=0x5 err=0x0 len=9
+[roundTrip]    resp[0:9]=00 00 00 00 01 00 00 00 2B
+[PASS] ReadByName MAIN.byByte
+- Raw value: [43]
+[roundTrip] -> cmd=0x0009 grp=0xF003 off=0 len=28 invokeId=44
+[roundTrip] <- invokeId=44 flags=0x5 err=0x0 len=12
 [roundTrip]    resp[0:12]=00 00 00 00 04 00 00 00 0E 00 00 3C
-[roundTrip] -> cmd=0x0002 grp=0xF009 off=0 len=23 invokeId=44
-[roundTrip] <- invokeId=44 flags=0x5 err=0x0 len=8
-[roundTrip]    resp[0:8]=01 07 00 00 00 00 00 00
-[FAIL] AddNotification MAIN.byByte: ads: client.ReadSymbol: service not supported (0x0701)
-[roundTrip] -> cmd=0x0005 len=8 invokeId=45
+[roundTrip] -> cmd=0x0003 grp=0xF005 off=1006632974 len=13 invokeId=45
 [roundTrip] <- invokeId=45 flags=0x5 err=0x0 len=4
+[roundTrip]    resp[0:4]=00 00 00 00
+[PASS] WriteByName 44
+[roundTrip] -> cmd=0x0009 grp=0xF004 off=0 len=28 invokeId=46
+[roundTrip] <- invokeId=46 flags=0x5 err=0x0 len=9
+[roundTrip]    resp[0:9]=00 00 00 00 01 00 00 00 2C
+[PASS] ReadByName after WriteByName
+- Read-back bytes: [44]
+[PASS] Verify name write value is 44
+[roundTrip] -> cmd=0x0009 grp=0xF005 off=1006632974 len=17 invokeId=47
+[roundTrip] <- invokeId=47 flags=0x5 err=0x0 len=8
+[roundTrip]    resp[0:8]=10 07 00 00 00 00 00 00
+[FAIL] ReadWrite MAIN.byByte: ads: client.ReadWrite: symbol not found (0x0710)
+[roundTrip] -> cmd=0x0003 grp=0xF006 off=0 len=16 invokeId=48
+[roundTrip] <- invokeId=48 flags=0x5 err=0x0 len=4
+[roundTrip]    resp[0:4]=00 00 00 00
+[PASS] DeleteHandle MAIN.byByte
+[roundTrip] -> cmd=0x0009 grp=0xF003 off=0 len=28 invokeId=49
+[roundTrip] <- invokeId=49 flags=0x5 err=0x0 len=12
+[roundTrip]    resp[0:12]=00 00 00 00 04 00 00 00 0E 00 00 3C
+[roundTrip] -> cmd=0x0006 len=40 invokeId=50
+[roundTrip] <- invokeId=50 flags=0x5 err=0x0 len=8
+[roundTrip]    resp[0:8]=00 00 00 00 02 00 00 00
+[PASS] AddNotification MAIN.byByte
+- Notification handle: 2
+[PASS] Receive ADS notification sample
+- Timestamp: 2026-12-28 21:14:56.86 +0100 CET
+- Handle: 2
+- Value: [44]
+[roundTrip] -> cmd=0x0007 len=4 invokeId=51
+[roundTrip] <- invokeId=51 flags=0x5 err=0x0 len=4
+[roundTrip]    resp[0:4]=00 00 00 00
+[PASS] DeleteNotification
+[roundTrip] -> cmd=0x0005 len=8 invokeId=52
+[roundTrip] <- invokeId=52 flags=0x5 err=0x0 len=4
 [roundTrip]    resp[0:4]=12 07 00 00
 [PASS] WriteControl using current state
 Overall status: FAIL
 
-Test completed at: 2026-12-28 20:59:39
+Test completed at: 2026-12-28 21:14:46
 
 Result report written to result.md
+[Close.func1] closing

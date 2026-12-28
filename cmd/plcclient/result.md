@@ -1,6 +1,6 @@
 # PLC ADS Client Test Results
 
-- **Date:** 2026-12-28 20:59:38
+- **Date:** 2026-12-28 21:14:46
 - **AMS Net ID:** `127.0.0.1.1.1`
 - **ADS Port:** `851`
 - **Library:** `github.com/PeterZerlauth/TwinCAT`
@@ -15,7 +15,7 @@
 ### ADS and Device State
 
 [PASS] Read ADS/device state
-- ADS State: 6
+- ADS State: 5
 - Device State: 0
 
 ### PLC Symbols
@@ -52,7 +52,7 @@
 [PASS] Read symbol MAIN.bBool
 | `MAIN.bBool` | `[0]` |
 [PASS] Read symbol MAIN.byByte
-| `MAIN.byByte` | `[0]` |
+| `MAIN.byByte` | `[44]` |
 [PASS] Read symbol MAIN.byWord
 | `MAIN.byWord` | `[0 0]` |
 [PASS] Read symbol MAIN.fbRpc
@@ -72,7 +72,7 @@
 [PASS] Read symbol TwinCAT_SystemInfoVarList._AppInfo
 | `TwinCAT_SystemInfoVarList._AppInfo` | `[0 32 80 8 1 0 0 0 0 0 0 0 0 0 0 0 83 3 1 0 118 190 50 107 0 0 0 0 1 1 0 0 160 75 29 241 134 198 255 255 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 80 111 114 116 95 56 53 49 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 85 110 116 105 116 108 101 100 49 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
 [PASS] Read symbol TwinCAT_SystemInfoVarList._TaskInfo
-| `TwinCAT_SystemInfoVarList._TaskInfo` | `[1 32 80 8 160 134 1 0 20 0 94 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 85 110 116 105 116 108 101 100 49 95 80 108 99 84 97 115 107 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
+| `TwinCAT_SystemInfoVarList._TaskInfo` | `[1 32 80 8 160 134 1 0 20 0 94 1 192 240 167 0 128 30 149 32 80 55 210 11 11 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 85 110 116 105 116 108 101 100 49 95 80 108 99 84 97 115 107 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
 [PASS] Read symbol TwinCAT_SystemInfoVarList._TaskOid_PlcTask
 | `TwinCAT_SystemInfoVarList._TaskOid_PlcTask` | `[48 0 1 2]` |
 [PASS] Read symbol TwinCAT_SystemInfoVarList._TaskPouOid_PlcTask
@@ -95,8 +95,12 @@ Total symbols: 27
 
 ### Typed Symbol Read/Write
 
-[FAIL] ReadAny MAIN.byByte: ads: client.Read: symbol version invalid (0x0711)
-[FAIL] WriteAny 42 to MAIN.byByte: ads: client.Write: symbol version invalid (0x0711)
+[PASS] ReadAny MAIN.byByte
+- Initial value: 44
+[PASS] WriteAny 42 to MAIN.byByte
+[PASS] ReadAny after WriteAny
+- Read-back value: 42
+[PASS] Verify typed write value is 42
 
 ### ADS Data Types
 
@@ -106,29 +110,43 @@ Total symbols: 27
 
 ### Array Read/Write
 
-[FAIL] WriteArray MAIN.arrDint: client.WriteArray: MAIN.arrDint is a 16-byte array, got 12 bytes of elements
+[FAIL] WriteArray MAIN.arrDint: ads: client.Write: symbol version invalid (0x0711)
 
 ### Handle-Based Read/Write
 
 [PASS] CreateHandle MAIN.byByte
-- Handle: 387183
-[FAIL] ReadByHandle MAIN.byByte: ads: client.Read: symbol version invalid (0x0711)
-[FAIL] WriteByHandle 43: ads: client.Write: symbol version invalid (0x0711)
-[FAIL] ReadWriteByHandle MAIN.byByte: ads: client.ReadWrite: symbol version invalid (0x0711)
+- Handle: 1006632974
+[PASS] ReadByHandle MAIN.byByte
+- Raw value: [42]
+[PASS] WriteByHandle 43
+[PASS] ReadByHandle after WriteByHandle
+- Read-back bytes: [43]
+[PASS] Verify handle write value is 43
+[FAIL] ReadWriteByHandle MAIN.byByte: ads: client.ReadWrite: symbol not found (0x0710)
 
 ### Name-Based Raw Read/Write
 
-[FAIL] ReadByName MAIN.byByte: ads: client.ReadByName: service not supported (0x0701)
-[FAIL] WriteByName 44: ads: client.Write: symbol version invalid (0x0711)
+[PASS] ReadByName MAIN.byByte
+- Raw value: [43]
+[PASS] WriteByName 44
+[PASS] ReadByName after WriteByName
+- Read-back bytes: [44]
+[PASS] Verify name write value is 44
 
 ### Raw ReadWrite
 
-[FAIL] ReadWrite MAIN.byByte: ads: client.ReadWrite: service not supported (0x0701)
-[FAIL] DeleteHandle MAIN.byByte: ads: client.DeleteHandle: symbol version invalid (0x0711)
+[FAIL] ReadWrite MAIN.byByte: ads: client.ReadWrite: symbol not found (0x0710)
+[PASS] DeleteHandle MAIN.byByte
 
 ### ADS Notifications
 
-[FAIL] AddNotification MAIN.byByte: ads: client.ReadSymbol: service not supported (0x0701)
+[PASS] AddNotification MAIN.byByte
+- Notification handle: 2
+[PASS] Receive ADS notification sample
+- Timestamp: 2026-12-28 21:14:56.86 +0100 CET
+- Handle: 2
+- Value: [44]
+[PASS] DeleteNotification
 
 ### ADS Control
 
@@ -138,4 +156,4 @@ Total symbols: 27
 
 Overall status: FAIL
 
-Test completed at: 2026-12-28 20:59:39
+Test completed at: 2026-12-28 21:14:46
