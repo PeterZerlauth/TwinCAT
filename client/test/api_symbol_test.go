@@ -17,6 +17,7 @@ func TestListSymbolsAPI(t *testing.T) {
 		symEntryBlob("MAIN.b", "BOOL", 2, 1, ads.DTBool)...)
 
 	var handleHits int32
+	var infoHits int32
 	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
 			return nil
@@ -33,6 +34,9 @@ func TestListSymbolsAPI(t *testing.T) {
 		case ads.IGrpSymHndByName:
 			atomic.AddInt32(&handleHits, 1)
 			return &fakeResp{payload: readDataPayload(u32LE(1))}
+		case ads.IGrpSymInfoByNameEx:
+			atomic.AddInt32(&infoHits, 1)
+			return &fakeResp{payload: readDataPayload(symEntryBlob("MAIN.a", "DINT", 1, 4, ads.DTDInt))}
 		}
 		return nil
 	})
@@ -52,12 +56,29 @@ func TestListSymbolsAPI(t *testing.T) {
 		t.Errorf("entry 1 = %+v", entries[1])
 	}
 
-	// The listing populated the caches.
+	// The listing populates the name cache: ReadSymbol
+	// is served from it without a 0xF009 on the wire.
+	if sym, err := c.ReadSymbol("MAIN.a"); err != nil || sym.Name != "MAIN.a" {
+		t.Fatalf("cached ReadSymbol = %+v, %v", sym, err)
+	}
+	if atomic.LoadInt32(&infoHits) != 0 {
+		t.Errorf("ListSymbols did not populate the name cache (%d info wire hits)", infoHits)
+	}
+
+	// Handles always resolve via 0xF003: the upload's
+	// IOffset is a process-image address on TC3, not a
+	// handle, so the listing must not cache it as one.
+	if h, err := c.CreateHandle("MAIN.a"); err != nil || h != 1 {
+		t.Fatalf("CreateHandle after listing = %d, %v", h, err)
+	}
+	if atomic.LoadInt32(&handleHits) != 1 {
+		t.Errorf("CreateHandle after listing hit the wire %d times, want 1", handleHits)
+	}
 	if h, err := c.CreateHandle("MAIN.a"); err != nil || h != 1 {
 		t.Fatalf("cached CreateHandle = %d, %v", h, err)
 	}
-	if atomic.LoadInt32(&handleHits) != 0 {
-		t.Errorf("ListSymbols did not populate the handle cache (%d wire hits)", handleHits)
+	if atomic.LoadInt32(&handleHits) != 1 {
+		t.Errorf("cached CreateHandle hit the wire (%d hits)", handleHits)
 	}
 
 	// Empty table: blobSize 0 short-circuits to nil, nil.
@@ -290,7 +311,7 @@ func TestStringTypedIO(t *testing.T) {
 				return &fakeResp{payload: readDataPayload(u32LE(1))}
 			case ads.IGrpSymInfoByNameEx:
 				// The server answers with the one entry for the name.
-				if string(tail) == "MAIN.name" {
+				if string(tail) == "MAIN.name\x00" {
 					return &fakeResp{payload: readDataPayload(nameEntry)}
 				}
 				return &fakeResp{payload: readDataPayload(greetingEntry)}
@@ -518,8 +539,8 @@ func TestReadByNameAPI(t *testing.T) {
 		if group != ads.IGrpSymValByName {
 			return nil
 		}
-		if string(tail) != "MAIN.n" {
-			t.Errorf("read-by-name payload carries %q, want MAIN.n", tail)
+		if string(tail) != "MAIN.n\x00" {
+			t.Errorf("read-by-name payload carries %q, want MAIN.n+NUL", tail)
 		}
 		return &fakeResp{payload: readDataPayload([]byte{42, 0, 0, 0})}
 	})

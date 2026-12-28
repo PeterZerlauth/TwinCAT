@@ -46,8 +46,8 @@ func TestReadByNameInto(t *testing.T) {
 	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
 			group, _, size, tail := parseReadReq(t, payload)
-			if group != ads.IGrpSymValByName || size != 4 || string(tail) != "MAIN.x" {
-				t.Errorf("read req = group %#x size %d name %q, want group %#x size 4 name MAIN.x",
+			if group != ads.IGrpSymValByName || size != 4 || string(tail) != "MAIN.x\x00" {
+				t.Errorf("read req = group %#x size %d name %q, want group %#x size 4 name MAIN.x+NUL",
 					group, size, tail, ads.IGrpSymValByName)
 			}
 			return &fakeResp{payload: readDataPayload(value)}

@@ -329,6 +329,18 @@ func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
 			return nil, err
 		}
 		return clampRead(value, req.ReadSize), nil
+	case ads.IGrpSymInfoByNameEx:
+		// 0xF009 read: NUL-terminated name as write
+		// data, the symbol entry blob as read data.
+		name, err := symbolName(req.WriteData)
+		if err != nil {
+			return nil, err
+		}
+		entry, err := s.table.InfoByName(name)
+		if err != nil {
+			return nil, err
+		}
+		return clampRead(entry, req.ReadSize), nil
 	case ads.IGrpSymValByHnd:
 		// Resolve and write share one lock hold; the
 		// write publishes before the read returns.

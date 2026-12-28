@@ -370,6 +370,21 @@ func TestHandleFrameReadWrite(t *testing.T) {
 			wantData:   []byte{42, 0, 0, 0},
 		},
 		{
+			name: "symbol info by name (AdsSyncReadWriteReqEx2 flow)",
+			// Data checked below via ParseSymbolEntries.
+			payload: rwPayload(ads.IGrpSymInfoByNameEx, 0, 64, append(name, 0)...),
+		},
+		{
+			name:       "symbol info by name, unknown symbol",
+			payload:    rwPayload(ads.IGrpSymInfoByNameEx, 0, 64, append([]byte("MAIN.missing"), 0)...),
+			wantResult: ads.ErrSymbolNotFound.Code,
+		},
+		{
+			name:       "symbol info by name, empty name",
+			payload:    rwPayload(ads.IGrpSymInfoByNameEx, 0, 64),
+			wantResult: ads.ErrDeviceInvalidParam.Code,
+		},
+		{
 			name:       "atomic write+read by handle",
 			payload:    rwPayload(ads.IGrpSymValByHnd, 1, 4, 9, 0, 0, 0),
 			wantResult: 0,
@@ -435,8 +450,19 @@ func TestHandleFrameReadWrite(t *testing.T) {
 			if readLen := u32At(payload, 4); int(readLen) != len(payload)-8 {
 				t.Fatalf("ReadLength = %d, want %d", readLen, len(payload)-8)
 			}
-			if !bytes.Equal(payload[8:], tt.wantData) {
+			if tt.wantData != nil && !bytes.Equal(payload[8:], tt.wantData) {
 				t.Errorf("data = %x, want %x", payload[8:], tt.wantData)
+			}
+			// Cross-check for the blob-shaped groups.
+			if u32At(tt.payload, 0) == ads.IGrpSymInfoByNameEx {
+				entries, err := ads.ParseSymbolEntries(payload[8:])
+				if err != nil {
+					t.Fatalf("ParseSymbolEntries: %v", err)
+				}
+				if len(entries) != 1 || entries[0].Name != "MAIN.nCounter" ||
+					entries[0].DataType != ads.DTDInt || entries[0].Size != 4 {
+					t.Errorf("entries = %+v", entries)
+				}
 			}
 			if tt.checkTable {
 				sym, err := s.Table().Get("MAIN.nCounter")

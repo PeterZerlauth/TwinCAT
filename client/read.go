@@ -17,7 +17,13 @@ func (c *Client) ReadAny(name string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := c.ReadByHandle(entry.IOffset, entry.Size)
+	// The upload's IOffset is not always a handle (TC3
+	// reports addresses); resolve the real one via 0xF003.
+	handle, err := c.CreateHandle(name)
+	if err != nil {
+		return nil, err
+	}
+	data, err := c.ReadByHandle(handle, entry.Size)
 	if err != nil {
 		return nil, err
 	}
@@ -68,16 +74,38 @@ func (c *Client) ReadByHandle(handle uint32, size uint32) ([]byte, error) {
 }
 
 // ReadByName reads size bytes behind name (0xF004);
-// the name rides after the 12-byte request header.
+// the NUL-terminated name rides in the write data.
 func (c *Client) ReadByName(name string, size uint32) ([]byte, error) {
 	if name == "" {
 		return nil, errors.New("client: empty symbol name")
 	}
-	req := ads.ReadRequest{IGroup: ads.IGrpSymValByName, Size: size}
-	payload := append(req.Encode(), []byte(name)...)
-	return c.sendRead(payload, size, "client.ReadByName", func() {
-		c.invalidateName(name)
-	})
+	rwReq := ads.ReadWriteRequest{
+		IGroup:    ads.IGrpSymValByName,
+		ReadSize:  size,
+		WriteSize: uint32(len(name) + 1),
+	}
+	writeData := append([]byte(name), 0)
+	_, respPayload, err := c.requestSplit(ads.CmdReadWrite, rwReq.EncodeHeader(), writeData)
+	if err != nil {
+		if errors.Is(err, ads.ErrSymbolNotFound) {
+			c.invalidateName(name)
+		}
+		return nil, err
+	}
+	rwr, err := ads.ParseReadWriteResponse(respPayload)
+	if err != nil {
+		return nil, err
+	}
+	if rwr.Result != 0 {
+		if rwr.Result == ads.ErrSymbolNotFound.Code {
+			c.invalidateName(name)
+		}
+		return nil, ads.Check(rwr.Result, "client.ReadByName")
+	}
+	if uint32(len(rwr.Data)) > size {
+		return nil, ads.Check(ads.ErrInvalidSize.Code, "client.ReadByName")
+	}
+	return rwr.Data, nil
 }
 
 // readInto sends one CmdRead request and decodes the
@@ -136,9 +164,13 @@ func (c *Client) ReadByNameInto(name string, buf []byte) (int, error) {
 	if name == "" {
 		return 0, errors.New("client: empty symbol name")
 	}
-	req := ads.ReadRequest{IGroup: ads.IGrpSymValByName, Size: uint32(len(buf))}
-	payload := append(req.Encode(), []byte(name)...)
-	n, result, err := c.readInto(payload, buf)
+	rwReq := ads.ReadWriteRequest{
+		IGroup:    ads.IGrpSymValByName,
+		ReadSize:  uint32(len(buf)),
+		WriteSize: uint32(len(name) + 1),
+	}
+	writeData := append([]byte(name), 0)
+	n, result, err := c.readWriteInto(rwReq.EncodeHeader(), writeData, buf)
 	if err != nil {
 		if errors.Is(err, ads.ErrSymbolNotFound) {
 			c.invalidateName(name)

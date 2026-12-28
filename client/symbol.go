@@ -121,13 +121,12 @@ func (c *Client) ListSymbols() ([]ads.SymbolEntry, error) {
 		return nil, err
 	}
 
+	// Cache by name only: the upload's IOffset is a raw
+	// address on TC3; only 0xF003 yields a real handle.
 	c.stateMu.Lock()
 	for i := range entries {
 		e := entries[i]
-		c.handles[e.Name] = e.IOffset
-		c.handleName[e.IOffset] = e.Name
 		entry := e
-		c.symInfo[e.IOffset] = &entry
 		c.symInfoByName[e.Name] = &entry
 	}
 	c.stateMu.Unlock()
@@ -178,22 +177,28 @@ func (c *Client) ReadSymbol(name string) (ads.SymbolEntry, error) {
 	}
 	c.stateMu.Unlock()
 
-	req := ads.ReadRequest{IGroup: ads.IGrpSymInfoByNameEx, Size: symbolInfoReadSize}
-	payload := append(req.Encode(), []byte(name)...)
-	_, respPayload, err := c.request(ads.CmdRead, payload)
+	// 0xF009 rides a CmdReadWrite: the NUL-terminated
+	// name goes in the write data (AdsDef.h:456).
+	rwReq := ads.ReadWriteRequest{
+		IGroup:    ads.IGrpSymInfoByNameEx,
+		ReadSize:  symbolInfoReadSize,
+		WriteSize: uint32(len(name) + 1),
+	}
+	writeData := append([]byte(name), 0)
+	_, respPayload, err := c.requestSplit(ads.CmdReadWrite, rwReq.EncodeHeader(), writeData)
 	if err != nil {
 		c.invalidateName(name)
 		return ads.SymbolEntry{}, err
 	}
-	rr, err := ads.ParseReadResponse(respPayload)
+	rwr, err := ads.ParseReadWriteResponse(respPayload)
 	if err != nil {
 		return ads.SymbolEntry{}, err
 	}
-	if rr.Result != 0 {
+	if rwr.Result != 0 {
 		c.invalidateName(name)
-		return ads.SymbolEntry{}, ads.Check(rr.Result, "client.ReadSymbol")
+		return ads.SymbolEntry{}, ads.Check(rwr.Result, "client.ReadSymbol")
 	}
-	entries, err := ads.ParseSymbolEntries(rr.Data)
+	entries, err := ads.ParseSymbolEntries(rwr.Data)
 	if err != nil {
 		return ads.SymbolEntry{}, err
 	}
@@ -278,14 +283,13 @@ func (c *Client) invalidateName(name string) {
 	c.stateMu.Unlock()
 }
 
-// invalidateHandle drops every cache entry for a
-// handle, using the reverse map for its name.
+// invalidateHandle drops a handle's cache entries.
+// Symbol info by name survives: type/size are stable.
 func (c *Client) invalidateHandle(handle uint32) {
 	c.stateMu.Lock()
 	if name, ok := c.handleName[handle]; ok {
 		delete(c.handles, name)
 		delete(c.handleName, handle)
-		delete(c.symInfoByName, name)
 	}
 	delete(c.symInfo, handle)
 	c.stateMu.Unlock()

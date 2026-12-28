@@ -155,14 +155,23 @@ func parseReadWriteReq(t *testing.T, payload []byte) (group, offset, readSize, w
 	return group, offset, readSize, writeSize, payload[16:]
 }
 
-// handleLookupReq reshapes a 0xF003 lookup as CmdRead.
+// handleLookupReq reshapes a name-based symbol group
+// (0xF003/0xF004/0xF009) sent as CmdReadWrite into the
+// CmdRead shape handlers script: a 12-byte header plus
+// the NUL-terminated name as tail. The terminator is
+// kept — it is part of the wire contract.
 func handleLookupReq(hdr ads.Header, payload []byte) (ads.Header, []byte, bool) {
-	if hdr.CmdId != ads.CmdReadWrite || len(payload) < 16 ||
-		binary.LittleEndian.Uint32(payload[0:4]) != ads.IGrpSymHndByName {
+	if hdr.CmdId != ads.CmdReadWrite || len(payload) < 16 {
+		return hdr, nil, false
+	}
+	group := binary.LittleEndian.Uint32(payload[0:4])
+	switch group {
+	case ads.IGrpSymHndByName, ads.IGrpSymValByName, ads.IGrpSymInfoByNameEx:
+	default:
 		return hdr, nil, false
 	}
 	out := make([]byte, 12, 12+len(payload)-16)
-	binary.LittleEndian.PutUint32(out[0:4], ads.IGrpSymHndByName)
+	binary.LittleEndian.PutUint32(out[0:4], group)
 	binary.LittleEndian.PutUint32(out[4:8], binary.LittleEndian.Uint32(payload[4:8]))
 	binary.LittleEndian.PutUint32(out[8:12], binary.LittleEndian.Uint32(payload[8:12]))
 	out = append(out, payload[16:]...)

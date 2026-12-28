@@ -30,9 +30,16 @@ func (c *Client) AddNotification(
 		return 0, nil, err
 	}
 
+	// Event-driven reading registers on 0xF005 with a
+	// real handle; the upload's IOffset is an address.
+	handle, err := c.CreateHandle(name)
+	if err != nil {
+		return 0, nil, err
+	}
+
 	req := ads.AddDevNoteRequest{
-		IGroup:    ads.IGrpSymValByHnd, // the only group the server serves
-		IOffset:   info.IOffset,
+		IGroup:    ads.IGrpSymValByHnd,
+		IOffset:   handle,
 		CbSample:  info.Size,
 		TransMode: uint32(mode),
 	}

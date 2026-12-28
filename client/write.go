@@ -46,7 +46,13 @@ func (c *Client) WriteAny(name string, v any) error {
 	if err != nil {
 		return err
 	}
-	return c.WriteByHandle(entry.IOffset, data)
+	// The upload's IOffset is not always a handle (TC3
+	// reports addresses); resolve the real one via 0xF003.
+	handle, err := c.CreateHandle(name)
+	if err != nil {
+		return err
+	}
+	return c.WriteByHandle(handle, data)
 }
 
 // Write writes data to an arbitrary index group

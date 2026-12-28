@@ -178,7 +178,8 @@ func main() {
 	// 8. Read and write an array.
 	fmt.Fprintf(report, "\n### Array Read/Write\n\n")
 
-	arrayValues := []any{int32(100), int32(200), int32(300)}
+	// MAIN.arrDint is ARRAY[0..3] OF DINT: 16 bytes.
+	arrayValues := []any{int32(100), int32(200), int32(300), int32(400)}
 	err = c.WriteArray("MAIN.arrDint", ads.DTDInt, arrayValues)
 	if !testResult(report, "WriteArray MAIN.arrDint", err) {
 		failed = true
@@ -284,14 +285,18 @@ func main() {
 		}
 	}
 
-	// 12. Atomic raw read/write using the symbol's index group and offset.
+	// 12. Atomic raw read/write through the generic API.
+	// TC3 only serves RW on handles (0x4040 -> 0x0701).
 	fmt.Fprintf(report, "\n### Raw ReadWrite\n\n")
 
 	if sym.Size == 0 {
 		failed = true
 		reportf(report, "[FAIL] Raw ReadWrite skipped: symbol size unknown\n")
+	} else if !handleCreated {
+		failed = true
+		reportf(report, "[FAIL] Raw ReadWrite skipped: symbol handle unavailable\n")
 	} else {
-		rwData, rwErr := c.ReadWrite(sym.IGroup, sym.IOffset, sym.Size, []byte{45})
+		rwData, rwErr := c.ReadWrite(ads.IGrpSymValByHnd, handle, sym.Size, []byte{45})
 		if !testResult(report, "ReadWrite MAIN.byByte", rwErr) {
 			failed = true
 		} else {

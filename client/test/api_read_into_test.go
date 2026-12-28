@@ -21,8 +21,8 @@ func TestReadIntoAPI(t *testing.T) {
 				}
 				return &fakeResp{payload: readDataPayload(value)}
 			case ads.IGrpSymValByName:
-				if size != 4 || string(tail) != "MAIN.x" {
-					t.Errorf("by-name size %d tail %q, want 4 MAIN.x", size, tail)
+				if size != 4 || string(tail) != "MAIN.x\x00" {
+					t.Errorf("by-name size %d tail %q, want 4 MAIN.x+NUL", size, tail)
 				}
 				return &fakeResp{payload: readDataPayload(value)}
 			}
