@@ -59,7 +59,7 @@
   placeholder — `syminfo`/`list`/`dtypes`/`download` ride inside the Read/
   Write rows. `development.svg` uses linear axes starting at 0 with
   5000-step gridlines; every value axis starts at 0.0. Dated copy
-  `results/2026-12-28g.csv`, eleven-run trend.
+  `results/2026-12-28g.csv`, nine-run trend.
 - **Benchmark read-path parity + baseline 2026-12-28f promoted**: the sweep's
   `read_name`/`read_hnd` ops now use the zero-alloc `ReadByNameInto`/
   `ReadByHandleInto` variants with per-worker reused buffers — mirroring
@@ -197,6 +197,12 @@
 - **Client unit tests split**: black-box tests moved to `client/test/`
   (`package client_test`, TCP fake-router scaffolding in `helpers_test.go`);
   white-box tests stay in-package. No API/wire change.
+
+### Removed
+- **Intermediate benchmark snapshots**: `results/2026-12-28b.csv` and
+  `results/2026-12-28f.csv` dropped — mid-cycle baselines superseded by
+  28e/28g; their findings live in the entries above and in `roadmap.md`.
+  `development.svg` regenerates as a nine-run trend.
 
 ### Added
 - **Read-into-buffer API**: `ReadRawInto`, `ReadByHandleInto`, and

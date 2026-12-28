@@ -38,25 +38,26 @@ bar lists the per-command ratios; green = Go faster, red = C++ faster):
 
 ![Go versus C++ AdsLib throughput ratio per Beckhoff basic command - green bars are commands where the Go client is faster, red bars where C++ is faster](results/parity.svg)
 
-Eleven-run trend (2026-12-23 → 2026-12-28g; throughput panels + parity
+Nine-run trend (2026-12-23 → 2026-12-28g; throughput panels + parity
 geomean):
 
-![Go vs C++ AdsLib throughput and parity geomean trend across eleven benchmark runs](results/development.svg)
+![Go vs C++ AdsLib throughput and parity geomean trend across nine benchmark runs](results/development.svg)
 
 The four pre-2026-12-28 runs bracketed **0.88–0.92×** — Go was the slower
 stack overall. Two server optimizations flipped it: copy-on-write values with
 no-copy read views (`acb8d39`) and copying large values outside the table lock
-(`e2cad61`). The seven 2026-12-28 runs bracket **1.27 / 1.40 / 1.35 / 1.40 /
-1.41 / 1.42 / 1.41**. The 12-28d run adds client/router frame-buffer reuse on the write path
+(`e2cad61`). The five 2026-12-28 runs bracket **1.27 / 1.35 / 1.40 / 1.41 /
+1.41**. The 12-28d run adds client/router frame-buffer reuse on the write path
 (`b22a5ca`): pure-write large-payload parity (write_hnd/write_name, ≥ 64 KiB)
 rose from 0.83× to 0.97× with no small-payload regression. That reuse is
 router-side, so it lifted the C++ large-payload cells ~1.5× too — the
-signature of shared frame allocation, not machine drift. The 12-28f run
-restores caller-buffer parity on the read path: the sweep now uses the
-zero-alloc `ReadByNameInto`/`ReadByHandleInto` variants with per-worker reused
-buffers (AdsLib decodes into a reused caller buffer), and the server skips its
-second name extraction when no hook is set. The large-payload group rises from
-0.92× to 0.97× (worst cell 0.66× → 0.78×). The 12-28g run completes the
+signature of shared frame allocation, not machine drift. The read-path
+rework restores caller-buffer parity: the sweep uses the zero-alloc
+`ReadByNameInto`/`ReadByHandleInto` variants with per-worker reused buffers
+(AdsLib decodes into a reused caller buffer), and the server skips its second
+name extraction when no hook is set — at the time of measurement the
+large-payload group rose from 0.92× to 0.97× (worst cell 0.66× → 0.78×).
+The 12-28g run completes the
 Into family: `rw_hnd` now sweeps through `ReadWriteByHandleInto` (`70ddd43`).
 The in-process A/B confirms the expected one-copy saving (−74 KB at 64 KiB,
 −1.06 MB at 1 MiB per op), but the sweep-level large-payload group stays at
@@ -114,8 +115,8 @@ on name-based operations. Some cells are N/A or truncated for C#:
 ### Measurement notes
 
 - Run-to-run swing is ±0.15 on the large cells and occasionally larger on the
-  C++ side (the 12-28f write_hnd 64 B conc 1 cell is a +36% C++ spike, not a
-  Go regression); re-measure before declaring a regression.
+  C++ side (one run showed a +36% write_hnd 64 B conc 1 C++ spike, not a Go
+  regression); re-measure before declaring a regression.
 - These runs sit under a 4-core thermal cap (`GOMAXPROCS=4`) that flattens the
   Go side's conc=64 cells while the cap-immune C++ client stays flat — a
   fairness caveat, not a regression. Both clients share the one Go router, so
@@ -276,7 +277,7 @@ client,command,size,concurrency,ops_per_sec,p50_us,p99_us,errors
 - `client`: `go` / `cxx` / `cs`; `size` 0 = fixed command, else payload bytes;
   `errors` counts failed ops inside the window.
 - Dated runs (`results/2026-12-28g.csv`, …) are manual copies of `latest.csv`
-  kept as the historical record — eleven runs are checked in, from 2026-12-23.
+  kept as the historical record — nine runs are checked in, from 2026-12-23.
 - The three SVGs (`parity.svg`, `go_vs_cs.svg`, `development.svg`) are
   checked-in artifacts; the repo carries no chart generator.
 
