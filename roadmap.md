@@ -63,17 +63,11 @@ package, an AMS **router** service, a synchronous **client**, and an ADS
 
 ## Next steps (2026-12-22)
 
-1. **MQTT bridge (optional, user decision — investigated 2026-12-22).**
-   MQTT is *not* part of ADS or AdsLib (zero matches in the vendored
-   reference). In the TwinCAT world it is a PLC-side IoT bridge (TF6701 TC3
-   IoT Communication, `Tc3_IotBase` / `FB_IotMqttClient`, MQTT 3.1.1 + MQTT5,
-   QoS 0/1/2, TLS via PSK or CA). A Go equivalent would be a **new
-   app-layer service** (e.g. `cmd/` daemon mapping ADS symbols/notifications
-   ↔ MQTT topics), not an AdsLib port — and it conflicts with the
-   stdlib-only rule unless a minimal MQTT client is hand-rolled or a
-   dependency exception is made. Not scheduled; user decides whether (and
-   where) it belongs. See SECURE_ADS_SPEC.md §9.4 for the investigation
-   notes.
+1. **MQTT bridge — decided out of scope (2026-12-28).** Not part of ADS or
+   AdsLib (zero matches in the vendored reference); Beckhoff's MQTT is the
+   separate PLC-side product TF6701 / `Tc3_IotBase`, in IEC 61131-3
+   Structured Text, not C++. A Go bridge would be greenfield with no AdsLib
+   reference to port or verify against — **not planned**.
 
 ## Comment rework — HIGH priority (2026-12-26)
 
@@ -606,7 +600,7 @@ question: take JSON in/out to be generic? Is there a better solution?
    much as option 1 with less coverage.
 4. **App-level JSON convention (no library change).** Document the
    STRING-carries-JSON pattern for methods that want it (PLC-side ST parses
-   it); pairs naturally with a future IoT/MQTT bridge (see Next steps).
+   it).
 
 Recommendation: option 1 as the ergonomic fix (option 2 as a cheap add-on);
 keep JSON as an app-level convention (option 4), not a wire-level feature.
