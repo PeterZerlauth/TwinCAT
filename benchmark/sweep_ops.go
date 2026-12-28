@@ -340,8 +340,12 @@ func goOpFactory(command string, size int, setup *sweepSetup) opFactory { //noli
 
 	case "read_hnd":
 		return func(c *client.Client) (func() error, error) {
+			// AdsLib reads into a caller buffer; the Into
+			// variant is the parity counterpart. The buffer
+			// is per-worker and reused across the window.
+			buf := make([]byte, size)
 			return func() error {
-				_, err := c.ReadByHandle(handle, uint32(size))
+				_, err := c.ReadByHandleInto(handle, buf)
 				return err
 			}, nil
 		}
@@ -363,8 +367,11 @@ func goOpFactory(command string, size int, setup *sweepSetup) opFactory { //noli
 
 	case "read_name":
 		return func(c *client.Client) (func() error, error) {
+			// Same parity rationale as read_hnd: reused
+			// per-worker decode target, no per-op payload.
+			buf := make([]byte, size)
 			return func() error {
-				_, err := c.ReadByName(name, uint32(size))
+				_, err := c.ReadByNameInto(name, buf)
 				return err
 			}, nil
 		}

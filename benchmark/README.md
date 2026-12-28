@@ -141,10 +141,10 @@ the identical frames by hand (see Wire parity).
 | `download` | WRITE `0xF00A` | `Write` | ✓ | ✓ | n/a¹ |
 | `notify` | ADD+DEL device notification (SERVERCYCLE, 10 ms) | `AddNotification` / `DeleteNotification` | ✓ | ✓ | ✓ |
 | `notify_push` | server pushes at the 1 ms floor; workers drain | `AddNotification` + channel drain | ✓ | ✓ | ✓ |
-| `read_hnd` | READ `0xF005` | `ReadByHandle` | ✓ | ✓ | ✓ |
+| `read_hnd` | READ `0xF005` | `ReadByHandleInto` | ✓ | ✓ | ✓ |
 | `write_hnd` | WRITE `0xF005` | `WriteByHandle` | ✓ | ✓ | ✓² |
 | `rw_hnd` | READ_WRITE `0xF005` | `ReadWriteByHandle` | ✓ | ✓ | ✓² |
-| `read_name` | READ `0xF004` (name tail) | `ReadByName` | ✓ | ✓ | ✓ |
+| `read_name` | READ `0xF004` (name tail) | `ReadByNameInto` | ✓ | ✓ | ✓ |
 | `write_name` | WRITE `0xF004` (NUL name + payload) | `Write` | ✓ | ✓ | ✓² |
 
 ¹ C# client/server gaps — see Results.  ² truncated by the C#
@@ -161,6 +161,13 @@ the C++ client hand-builds `AmsRequest` frames byte-for-byte
 (`cxx/bench_client.cpp`); the Go client matches via its public API +
 `ReadSymbol`. Both walk the identical command sequence. One router per worker
 mirrors AdsLib's one-in-flight-request-per-port model.
+
+AdsLib decodes responses into a caller-supplied buffer that each worker
+reuses across its window, so the Go sweep uses the zero-alloc
+`ReadByNameInto`/`ReadByHandleInto` variants with a per-worker buffer —
+otherwise the Go side would pay a fresh 1 MiB allocation + zeroing per op
+that the C++ side never pays, and the comparison would measure allocator
+behavior instead of the wire path.
 
 ### Measurement methodology
 
