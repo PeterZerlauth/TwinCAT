@@ -57,6 +57,18 @@ The libraries are just as usable on their own: `server.NewServer` +
 `Table().Add(...)` + `Serve`, and `client.NewClient` + `Connect` + typed
 `ReadAny`/`WriteAny`.
 
+## Installation
+
+Fetch the latest version from any module of your own:
+
+```bash
+go get github.com/PeterZerlauth/TwinCAT
+```
+
+That resolves to the newest commit on `main` (the project is in
+pre-release, so consumers get a pseudo-version until a tagged release
+exists). Then import what you need, e.g. `client` or `server`.
+
 ## Coverage
 
 Full ADS command set (READ / WRITE / READ_WRITE / READ_STATE / WRITE_CONTROL
