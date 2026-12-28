@@ -150,7 +150,7 @@ the identical frames by hand (see Wire parity).
 | `notify_push` | server pushes at the 1 ms floor; workers drain | `AddNotification` + channel drain | ✓ | ✓ | ✓ |
 | `read_hnd` | READ `0xF005` | `ReadByHandleInto` | ✓ | ✓ | ✓ |
 | `write_hnd` | WRITE `0xF005` | `WriteByHandle` | ✓ | ✓ | ✓² |
-| `rw_hnd` | READ_WRITE `0xF005` | `ReadWriteByHandle` | ✓ | ✓ | ✓² |
+| `rw_hnd` | READ_WRITE `0xF005` | `ReadWriteByHandleInto` | ✓ | ✓ | ✓² |
 | `read_name` | READ `0xF004` (name tail) | `ReadByNameInto` | ✓ | ✓ | ✓ |
 | `write_name` | WRITE `0xF004` (NUL name + payload) | `Write` | ✓ | ✓ | ✓² |
 
@@ -171,10 +171,10 @@ mirrors AdsLib's one-in-flight-request-per-port model.
 
 AdsLib decodes responses into a caller-supplied buffer that each worker
 reuses across its window, so the Go sweep uses the zero-alloc
-`ReadByNameInto`/`ReadByHandleInto` variants with a per-worker buffer —
-otherwise the Go side would pay a fresh 1 MiB allocation + zeroing per op
-that the C++ side never pays, and the comparison would measure allocator
-behavior instead of the wire path.
+`ReadByNameInto`/`ReadByHandleInto`/`ReadWriteByHandleInto` variants with a
+per-worker buffer — otherwise the Go side would pay a fresh 1 MiB
+allocation + zeroing per op that the C++ side never pays, and the
+comparison would measure allocator behavior instead of the wire path.
 
 ### Measurement methodology
 

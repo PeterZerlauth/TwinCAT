@@ -359,8 +359,12 @@ func goOpFactory(command string, size int, setup *sweepSetup) opFactory { //noli
 
 	case "rw_hnd":
 		return func(c *client.Client) (func() error, error) {
+			// AdsLib reads the write-back into a caller
+			// buffer; the Into variant is the parity
+			// counterpart. Per-worker and reused.
+			buf := make([]byte, size)
 			return func() error {
-				_, err := c.ReadWriteByHandle(handle, uint32(size), payload)
+				_, err := c.ReadWriteByHandleInto(handle, payload, buf)
 				return err
 			}, nil
 		}
