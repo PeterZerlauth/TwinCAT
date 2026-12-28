@@ -187,11 +187,11 @@
   unexported implementation details; `RegisterRpc` is the only public registration
   API. The examples (`cmd/adsserver`) and tests were migrated to it. The wire format
   and the client's `InvokeRpcMethod` are unchanged.
-- **README.md reworked for humans**: plain-prose overview, working quick start,
-  feature list, verification/performance summaries, and a documentation map linking
-  the per-package roadmaps (including [router/roadmap.md](router/roadmap.md));
-  status corrected — Secure ADS S1–S4 plus the e2e tests are done (no longer
-  "HELD").
+- **README.md restructured on the DomPizzie template**: description → getting
+  started (dependencies / installation / running the demo) → usage (Go libraries
+  + plcclient) → testing → help → documentation map → authors → version history
+  → license → acknowledgments; plain-prose tone, status folded into the feature
+  and version-history sections (Secure ADS S1–S4 + e2e done, no longer "HELD").
 - **Code comments clarified** across `ads/` (error catalog), `server/` (handler,
   lifecycle, startprocess, struct), and `cmd/` (the three mains).
 - **Client unit tests split**: black-box tests moved to `client/test/`

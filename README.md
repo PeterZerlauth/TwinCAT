@@ -1,38 +1,91 @@
-# TwinCAT ADS — Go implementation
+# TwinCAT / ADS in Go
+
+[![Go Reference](https://pkg.go.dev/badge/github.com/PeterZerlauth/TwinCAT.svg)](https://pkg.go.dev/github.com/PeterZerlauth/TwinCAT)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 A dependency-free Go implementation of Beckhoff's **ADS** (Automation Device
-Specification) protocol — the wire protocol that TwinCAT PLCs and Beckhoff's
-tools speak. The goal is full parity with Beckhoff's C++ **AdsLib** on the
-server side: existing ADS clients (AdsLib-based tools, Beckhoff's AdsTool
-CLI, your own C++ code) can talk to a Go server unchanged, byte for byte.
+Specification) protocol — the wire protocol TwinCAT PLCs and Beckhoff's tools
+speak. Three packages mirror a real TwinCAT system: a **router** (one per
+PC), a **server** (your Go program, visible to every ADS client), and a
+**client** (talk to any TwinCAT PLC or ADS device).
 
-Everything here is standard-library Go — no external dependencies, no CGO.
+Wire compatibility is a test suite, not a claim: the Go stack is driven
+end-to-end by Beckhoff's own C++ AdsLib and AdsTool CLI, and in head-to-head
+benchmarks the Go client leads overall (parity geomean 1.41×).
 
-## The stack
+## Table of contents
 
-A real TwinCAT system is wired as one router per PC, with clients and servers
-opening AMS ports on it. This repository mirrors that shape:
+- [Features](#features)
+- [Getting started](#getting-started)
+  - [Dependencies](#dependencies)
+  - [Installation](#installation)
+  - [Running the demo](#running-the-demo)
+- [Usage](#usage)
+  - [Go libraries](#go-libraries)
+  - [plcclient (live PLC CLI)](#plcclient-live-plc-cli)
+- [Testing](#testing)
+- [Help](#help)
+- [Documentation](#documentation)
+- [Authors](#authors)
+- [Version history](#version-history)
+- [License](#license)
+- [Acknowledgments](#acknowledgments)
 
-- **[Router](router/README.md)** (`router/`) — one per PC (TCP :48898): AMS
-  port namespace, frame routing, router↔router TLS (Secure ADS), JSON config.
-  API: [router/README.md](router/README.md)
-- **[Server](server/README.md)** (`server/`) — an ADS server with an
-  in-memory symbol table: add symbols in Go, any ADS client reads and writes
-  them. Full command set, notifications, RPC, file access, handler hooks.
-  API: [server/README.md](server/README.md)
-- **[Client](client/README.md)** (`client/`) — a synchronous client (one
-  outstanding request per port), mirroring AdsLib's `AdsSyncApi` style.
-  API: [client/README.md](client/README.md)
-- **[Protocol](ads/)** — the wire format itself: AMS
-  NetIds, headers, frames, symbol entries, data types, RPC codecs.
+## Features
 
-Runnable services: `cmd/adsrouter`, `cmd/adsserver`, `cmd/adsclient`;
-[`cmd/plcclient`](cmd/plcclient/README.md) is a manual read/write CLI for a
-live PLC — build and run it with `cmd/plcclient/run.sh`. The test symbols it
-expects live in `integration/realtc/plc/` (a copy ships in `cmd/plcclient/`);
-importable TwinCAT `.TcPOU`/`.TcDUT` versions are in `cmd/plcclient/plc/`.
+**The stack** — one router per PC, clients and servers opening AMS ports on
+it, exactly like a real TwinCAT installation:
 
-## Quick start
+- **[Router](router/README.md)** (`router/`) — AMS port namespace, frame
+  routing, remote routes, router↔router TLS (Secure ADS S1–S4), JSON config.
+- **[Server](server/README.md)** (`server/`) — an in-memory symbol table:
+  add symbols in Go, and any ADS client can read and write them. Device
+  notifications, RPC, jailed file service, handler hooks.
+- **[Client](client/README.md)** (`client/`) — a synchronous API mirroring
+  AdsLib's `AdsSyncApi`: one outstanding request per port, typed
+  reads/writes, notifications.
+- **[Protocol](ads/)** (`ads/`) — the wire format itself: AMS NetIds,
+  headers, frames, symbol entries, data types, RPC codecs.
+
+**Coverage** — full ADS command set (READ / WRITE / READ_WRITE / READ_STATE /
+WRITE_CONTROL / READ_DEVICE_INFO), symbol index groups 0xF003–0xF00C + 0xF100,
+device notifications (SERVERCYCLE / ONCHA), rich types (STRING/WSTRING,
+BIGTYPE, arrays, packed structs, Go-type reflection), RPC (0xF00D/0xF00E),
+jailed file service, SysServ state + reconfig, opt-in process spawning, and
+opt-in protocol logging. Secure ADS S1–S4 is implemented end-to-end
+(pre-shared keys S5 are a documented gap — see
+[SECURE_ADS_SPEC.md](SECURE_ADS_SPEC.md)).
+
+Everything is standard-library Go — no external dependencies, no CGO — so it
+builds and runs anywhere Go does.
+
+## Getting started
+
+### Dependencies
+
+- **Go 1.27+** — the only hard requirement.
+- Optional: `g++` + `cmake` for the C++ integration harness, and a live
+  TwinCAT system for the `realtc` tests and the `plcclient` CLI.
+
+### Installation
+
+Fetch the latest version from any module of your own:
+
+```bash
+go get github.com/PeterZerlauth/TwinCAT
+```
+
+That resolves to the newest commit on `main` (the project is in pre-release,
+so consumers get a pseudo-version until a tagged release exists). Or clone
+and build from source:
+
+```bash
+git clone https://github.com/PeterZerlauth/TwinCAT.git
+cd TwinCAT
+go build ./...
+```
+
+### Running the demo
 
 On one machine, three terminals are all it takes:
 
@@ -57,42 +110,42 @@ go run ./cmd/adsserver -port 26000
 go run ./cmd/adsclient
 ```
 
-The libraries are just as usable on their own: `server.NewServer` +
-`Table().Add(...)` + `Serve`, and `client.NewClient` + `Connect` + typed
-`ReadAny`/`WriteAny`.
+## Usage
 
-## Installation
+### Go libraries
 
-Fetch the latest version from any module of your own:
+The client is one `Connect` and typed reads/writes:
 
-```bash
-go get github.com/PeterZerlauth/TwinCAT
+```go
+c := client.NewClient()
+defer c.Close()
+if err := c.Connect("127.0.0.1.1.1", 26000); err != nil {
+    log.Fatal(err)
+}
+
+v, err := c.ReadAny("MAIN.byByte")     // typed read
+err = c.WriteAny("MAIN.byByte", uint8(42))
 ```
 
-That resolves to the newest commit on `main` (the project is in
-pre-release, so consumers get a pseudo-version until a tagged release
-exists). Then import what you need, e.g. `client` or `server`.
+The server side is just as small — `server.NewServer`, `Table().Add(...)`,
+`Serve` — and the full API surface is documented in the
+[per-package READMEs](#documentation).
 
-## Coverage
+### plcclient (live PLC CLI)
 
-Full ADS command set (READ / WRITE / READ_WRITE / READ_STATE / WRITE_CONTROL
-/ READ_DEVICE_INFO), symbol index groups 0xF003–0xF00C + 0xF100, device
-notifications (SERVERCYCLE / ONCHA), rich types (STRING/WSTRING, BIGTYPE,
-arrays, packed structs), RPC (0xF00D/0xF00E), jailed file service, SysServ
-state + reconfig, opt-in process spawning, Secure ADS (router↔router TLS,
-S1–S4; pre-shared keys S5 are a documented gap — see
-[SECURE_ADS_SPEC.md](SECURE_ADS_SPEC.md)), and opt-in protocol logging
-(`Logging(true)`, off by default).
+[`cmd/plcclient`](cmd/plcclient/README.md) is a ready-made command-line
+client for poking at a **real** TwinCAT system by hand:
 
-## Verified & benchmarked
+```bash
+./cmd/plcclient/run.sh state                     # is the PLC up?
+./cmd/plcclient/run.sh -symbol MAIN.x read       # typed read
+./cmd/plcclient/run.sh -symbol MAIN.x write 42   # typed write
+./cmd/plcclient/run.sh watch                     # live value monitor
+```
 
-The integration harness drives the Go stack with the vendored C++ AdsLib and
-Beckhoff's AdsTool CLI — byte-level wire parity
-([integration/README.md](integration/README.md); one-time C++ build via
-`integration/*/cxx/build.sh`). The benchmark sweep compares the Go stack
-against C++ AdsLib and a C# full-stack baseline across 1 B–1 MiB payloads and
-concurrency 1–64, with Go leading overall: parity geomean 1.41 on the
-2026-12-28g run. Method and results: [benchmark/README.md](benchmark/README.md).
+The test symbols it expects ship as Structured Text
+(`integration/realtc/plc/realtc_test_symbols.st`) and as importable TwinCAT
+XML (`.TcPOU`/`.TcDUT`, in `cmd/plcclient/plc/`).
 
 ## Testing
 
@@ -104,7 +157,25 @@ staticcheck ./...                      # static analysis (CI runs it on Linux)
 golangci-lint run                      # lint gate (CI runs it on Linux)
 ```
 
-## Documentation map
+CI fails the run if a C++ harness test skips — a green suite means the
+Beckhoff clients really ran. Details:
+[integration/README.md](integration/README.md).
+
+## Help
+
+- **Wire-level questions** ("does my frame match TwinCAT?") — the
+  [integration harness](integration/README.md) drives the Go stack with
+  Beckhoff's real clients; run it and compare.
+- **Debugging a live PLC** — start with
+  [`cmd/plcclient`](cmd/plcclient/README.md) (`state`, `info`, `list`), then
+  the [benchmark README](benchmark/README.md) for timing questions.
+- **Protocol details** — [SECURE_ADS_SPEC.md](SECURE_ADS_SPEC.md) for the
+  TLS layer, [GO-PORT-ANALYSIS.md](GO-PORT-ANALYSIS.md) for a file-by-file
+  map of the C++ reference.
+- Something looks wrong? Open an issue on
+  [GitHub](https://github.com/PeterZerlauth/TwinCAT).
+
+## Documentation
 
 | Document | What's in it |
 |---|---|
@@ -113,11 +184,35 @@ golangci-lint run                      # lint gate (CI runs it on Linux)
 | [server/README.md](server/README.md) | Server public API reference |
 | [integration/README.md](integration/README.md) | C++ AdsLib/AdsTool harnesses + live-PLC test suite |
 | [cmd/plcclient/README.md](cmd/plcclient/README.md) | Manual CLI for reading/writing a live PLC |
+| [benchmark/README.md](benchmark/README.md) | Benchmark harness, wire parity, results |
 | [SECURE_ADS_SPEC.md](SECURE_ADS_SPEC.md) | Secure ADS (TLS) specification |
 | [GO-PORT-ANALYSIS.md](GO-PORT-ANALYSIS.md) | File-by-file analysis of the C++ reference |
 | [deep_dive_cpp_vs_go.md](deep_dive_cpp_vs_go.md) | C++ vs Go design deep dive, benchmark topologies |
-| [benchmark/README.md](benchmark/README.md) | Benchmark harness, wire parity, results |
 | [CHANGELOG.md](CHANGELOG.md) | Version history |
+
+## Authors
+
+- **Peter Zerlauth** — project owner and maintainer.
+
+The implementation itself was written by an AI coding agent (OpenCode)
+working under Peter's direction — the commit history shows the split.
+
+## Version history
+
+### Unreleased (2026-12-28)
+
+- Zero-allocation `Into` read/write family (`ReadByNameInto`,
+  `ReadByHandleInto`, `ReadWriteInto`).
+- Go type-system reflection codec: register symbols straight from a Go type
+  (`AddReflectSymbol`), with live pointer binding.
+- RPC registration consolidated onto `RegisterRpc`; docs refresh.
+
+### v0.5.0-pre-release-2026-12-23
+
+- First public pre-release: the Go-vs-AdsLib-vs-C# benchmark harness with
+  full results, plus the complete documentation set.
+
+Full history: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
@@ -125,3 +220,11 @@ GPL-3.0 — see [LICENSE](LICENSE). The vendored C++ reference under
 `third_party/ADS/` remains under its own MIT license (Beckhoff Automation
 GmbH & Co. KG); MIT code may be included in a GPL-3.0 work, and that tree
 keeps its original notice.
+
+## Acknowledgments
+
+- **Beckhoff Automation GmbH & Co. KG** for the ADS protocol and the C++
+  AdsLib reference implementation (vendored under `third_party/ADS/` as a
+  git submodule) — used for wire-parity verification and benchmarks.
+- README structure follows
+  [DomPizzie's README template](https://gist.github.com/DomPizzie/7a5ff55ffa9081f2de27c315f5018afc).
