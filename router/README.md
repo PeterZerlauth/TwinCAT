@@ -84,7 +84,8 @@ explicit values are kept.
 }
 ```
 
-See `config.json.example` for a runnable full example.
+See [`../config.json.example`](../config.json.example) for a runnable full
+example (two remote routes).
 
 ## Ports
 

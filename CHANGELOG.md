@@ -197,6 +197,12 @@
 - **Client unit tests split**: black-box tests moved to `client/test/`
   (`package client_test`, TCP fake-router scaffolding in `helpers_test.go`);
   white-box tests stay in-package. No API/wire change.
+- **Docs refresh**: new `integration/README.md` (C++ harness layout, one-time
+  builds, `cxx`/`realtc` run instructions, live-PLC env-var reference) and
+  `cmd/plcclient/README.md` (flags, commands, troubleshooting for the manual
+  live-PLC CLI); root README documentation map extended and the benchmark
+  cell-count wording corrected; `router/README.md` now links the root
+  `config.json.example` with a working relative path.
 
 ### Removed
 - **Intermediate benchmark snapshots**: `results/2026-12-28b.csv` and

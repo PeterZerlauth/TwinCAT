@@ -27,10 +27,10 @@ opening AMS ports on it. This repository mirrors that shape:
   NetIds, headers, frames, symbol entries, data types, RPC codecs.
 
 Runnable services: `cmd/adsrouter`, `cmd/adsserver`, `cmd/adsclient`;
-`cmd/plcclient` is a manual read/write tool for a live PLC — build and run
-it with `cmd/plcclient/run.sh`. The test symbols it expects live in
-`integration/realtc/plc/` (a copy ships in `cmd/plcclient/`); importable
-TwinCAT `.TcPOU`/`.TcDUT` versions are in `cmd/plcclient/plc/`.
+[`cmd/plcclient`](cmd/plcclient/README.md) is a manual read/write CLI for a
+live PLC — build and run it with `cmd/plcclient/run.sh`. The test symbols it
+expects live in `integration/realtc/plc/` (a copy ships in `cmd/plcclient/`);
+importable TwinCAT `.TcPOU`/`.TcDUT` versions are in `cmd/plcclient/plc/`.
 
 ## Quick start
 
@@ -87,11 +87,12 @@ S1–S4; pre-shared keys S5 are a documented gap — see
 ## Verified & benchmarked
 
 The integration harness drives the Go stack with the vendored C++ AdsLib and
-Beckhoff's AdsTool CLI — byte-level wire parity (`integration/...`; one-time
-C++ build via `integration/*/cxx/build.sh`). The benchmark sweep (136 cells
-per client, 1 B–1 MiB, concurrency 1–64, plus a C# full-stack baseline
-column) has Go leading overall: parity geomean 1.41 on the 2026-12-28g run.
-Method and results: [benchmark/README.md](benchmark/README.md).
+Beckhoff's AdsTool CLI — byte-level wire parity
+([integration/README.md](integration/README.md); one-time C++ build via
+`integration/*/cxx/build.sh`). The benchmark sweep compares the Go stack
+against C++ AdsLib and a C# full-stack baseline across 1 B–1 MiB payloads and
+concurrency 1–64, with Go leading overall: parity geomean 1.41 on the
+2026-12-28g run. Method and results: [benchmark/README.md](benchmark/README.md).
 
 ## Testing
 
@@ -110,6 +111,8 @@ golangci-lint run                      # lint gate (CI runs it on Linux)
 | [router/README.md](router/README.md) | Router public API + config format |
 | [client/README.md](client/README.md) | Client public API reference |
 | [server/README.md](server/README.md) | Server public API reference |
+| [integration/README.md](integration/README.md) | C++ AdsLib/AdsTool harnesses + live-PLC test suite |
+| [cmd/plcclient/README.md](cmd/plcclient/README.md) | Manual CLI for reading/writing a live PLC |
 | [SECURE_ADS_SPEC.md](SECURE_ADS_SPEC.md) | Secure ADS (TLS) specification |
 | [GO-PORT-ANALYSIS.md](GO-PORT-ANALYSIS.md) | File-by-file analysis of the C++ reference |
 | [deep_dive_cpp_vs_go.md](deep_dive_cpp_vs_go.md) | C++ vs Go design deep dive, benchmark topologies |
