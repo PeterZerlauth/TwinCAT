@@ -738,6 +738,53 @@ Resolution options (hardening, not a release blocker):
 Status: open; no known exposure (pin enforced + tested). Tracked as a
 hardening item.
 
+## Protocol logging — planned (2026-12-28)
+
+User request: an advanced protocol log across all three packages, **off by
+default**, activated per package with `client.Logging(true)`,
+`server.Logging(true)`, `router.Logging(true)`. Simple `fmt.Printf`-style
+output, no extras; every line starts with `[functionName] ...`.
+
+Design sketch (exploration 2026-12-28; not implemented):
+
+- **API:** package-level `Logging(enabled bool)` in each package, backed by
+  an `atomic.Bool` — togglable at any time, no coupling between packages.
+- **Output:** `fmt.Fprintf(os.Stderr, "[fn] ...\n", ...)` (keeps stdout
+  clean for service use); `fn` = short function name via `runtime.Caller(1)`
+  (strip module path and `(*Type).` receiver).
+- **Zero cost when off — the refactor risk:** an unguarded variadic `logf`
+  still boxes its args (heap allocs) when disabled, so every call site must
+  be guarded `if logging() { logf(...) }`. The hot paths — client
+  `request`/`requestSplit` (`client/client.go`), server `HandleFrame`
+  dispatch, router frame forwarding — must stay allocation-free while off.
+- **Coverage (the "advanced" part), log at event boundaries, not per byte:**
+  - client: dial/connect/close, router dial + port allocation, every
+    request/response (cmd, iGrp, iOff, len, result), notification
+    register/cancel/samples/drops, RPC, file ops, timeout + stale-response
+    discards.
+  - server: registration + state transitions (CONFIG→RUN, RECONFIG), every
+    inbound frame in `HandleFrame`, symbol table changes, notification
+    register/push, RPC invocation, file-service ops incl. jail rejections,
+    process spawning.
+  - router: listen/config at startup, connection open/close, port
+    alloc/release (incl. client ports 30000–30127), frame forwarding with
+    src/dst NetId+port and cmd, route add/del, TLS handshake, fingerprint
+    check, TlsConnectInfo exchange.
+- **Structure:** one `logging.go` per package (no shared `internal/` package
+  — matches the repo's duplicate-over-abstract convention); no intermediate
+  wrapper functions (they would shadow the real function name in the
+  prefix); ~60–100 call sites across the three packages.
+- **Tests:** per-package toggle test — swap `os.Stderr`, assert the
+  `[fn]` prefix format, assert silence when off; black-box in
+  `client/test/` + `server/test/`, in-package for `router/` (router tests
+  stay white-box).
+- **Gates:** full suite + cxx harness (logging off = zero behavior change);
+  quick benchmark A/B to confirm no off-path regression on the hot paths.
+- **Open questions:** `-log` flag on the three `cmd/` binaries (without one
+  the shipped binaries cannot be toggled without a code edit)? stdout vs
+  stderr? log every notification push (noisy at the 1 ms cycle floor) or
+  only register/cancel + drops?
+
 ## First release checklist
 
 Everything needed before tagging a first (1.0.0) release:
