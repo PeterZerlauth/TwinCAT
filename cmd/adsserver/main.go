@@ -46,27 +46,17 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Symbolic hooks serve value access by name straight
-	// from the symbol table.
-	s.OnReadBySymbol = func(name string, length int) ([]byte, error) {
-		sym, err := s.Table().Get(name)
-		if err != nil {
-			return nil, err
+	// Name-based value access defaults to the symbol
+	// table; OnRead/OnWrite/OnReadWrite hooks are opt-in
+	// overrides that must serve all index groups.
+
+	if *fileDir != "" {
+		if err := s.SetFileRoot(*fileDir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
 		}
-		return sym.Value, nil
 	}
-	s.OnWriteBySymbol = func(name string, data []byte) error {
-		return s.Table().Set(name, data)
-	}
-	s.OnReadWriteBySymbol = func(name string, readSize int, writeData []byte) ([]byte, error) {
-		return s.Table().ReadWrite(name, writeData)
-	}
-
-	// Raw hooks (OnRead/OnWrite/OnReadWrite) are opt-in
-	// and must serve all index groups themselves.
-
-	_ = fileDir
-	_ = enableProc
+	s.SetProcessSpawning(*enableProc)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)

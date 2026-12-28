@@ -237,6 +237,11 @@
   state` on a real device). The alias never applies to frames arriving from
   remote routers, and pushes from local servers to the alias are delivered.
 
+- **Dead flags in `cmd/adsserver`**: `-filedir` and `-enableproc` were parsed
+  but discarded; they now wire to `SetFileRoot` / `SetProcessSpawning`. The
+  example's by-symbol hooks — redundant with the built-in table defaults —
+  are removed with them.
+
 ### Removed
 - **`client.SymbolInfoRaw`**: the raw-blob single-symbol info read is gone;
   `SymbolInfo` covers it — same 0xF009 name-tail request on every call, plus
