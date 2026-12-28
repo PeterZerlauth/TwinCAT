@@ -235,6 +235,10 @@ every flag through to it. Driver flags: `-out <path>` (merged CSV, default
 prerequisites degrade with a notice: no `libAdsLib.a` → runs `-go-only`; no
 `dotnet` on PATH → runs `-no-cs`.
 
+To rebuild and re-run just the C++ side, use `./benchmark/cxx/run.sh` (same
+flags; results default to `results/cxx-only.csv`, gitignored, so the checked-in
+`latest.csv` stays untouched).
+
 ### Microbenchmarks
 
 In-process `testing.B` benchmarks (build tag `benchmark`), 17 in
@@ -298,6 +302,7 @@ comparison beyond its documented topology (stack-vs-stack by design).
 | `concurrent_test.go` | write-scaling probe (tag `benchmark`) |
 | `cxx/bench_client.cpp` | AdsLib C++ client, hand-built frames |
 | `cxx/build.sh` | compiles the C++ client against `libAdsLib.a` |
+| `cxx/run.sh` | rebuilds the client and re-runs the C++-only sweep |
 | `cs/Program.cs` | C# driver: stack start, cell loop |
 | `cs/Sweep.cs` | measurement workers (ops + push) |
 | `cs/BenchServer.cs` | C# symbol-server fixture |
