@@ -14,8 +14,8 @@ documents the public API.
 s := server.NewServer("MyServer", 26000) // AMS port to register
 defer s.Stop()
 
-s.AddSymbol("MAIN.byByte", ads.DT_BYTE, []byte{0})
-s.AddSymbol("MAIN.iInt", ads.DT_DINT, []byte{0, 0, 0, 0})
+s.AddSymbol("MAIN.byByte", ads.DTByte, []byte{0})
+s.AddSymbol("MAIN.iInt", ads.DTDInt, []byte{0, 0, 0, 0})
 
 if err := s.Start(); err != nil { // registers on 127.0.0.1:48898
     log.Fatal(err)
