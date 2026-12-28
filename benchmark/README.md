@@ -124,6 +124,8 @@ cells — the sweep stops at the 1 MiB write drop, so `rw_hnd` and
 | write_name | 4.82k | 53.5k | 11.1× |
 | rw_hnd | 13.9k | 45.7k | 3.3× |
 
+![Go versus C# full-stack throughput ratio per command - green bars are commands where the Go stack is faster](results/go_vs_cs.svg)
+
 The Go column runs the same shared fixture the C++ column uses (one Go
 router + server), so this is stack-vs-stack, not client-vs-client: the C#
 side brings its own router and server in one process. The vendor stack
