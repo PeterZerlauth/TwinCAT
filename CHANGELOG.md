@@ -35,6 +35,14 @@
   regenerated (`parity.svg`, nine-run `development.svg`).
 
 ### Changed
+- **Benchmark read-path parity + baseline 2026-12-28f promoted**: the sweep's
+  `read_name`/`read_hnd` ops now use the zero-alloc `ReadByNameInto`/
+  `ReadByHandleInto` variants with per-worker reused buffers — mirroring
+  AdsLib's reused caller-buffer decode — and the server extracts the 0xF004
+  name tail only when a read hook is set. Large-payload parity rises 0.92× →
+  0.97× (worst cell 0.66× → 0.78×); overall geomean 1.41 → 1.42 over the 136
+  go/cxx cells, small-payload and fixed-command groups unchanged. Dated copy +
+  charts regenerated (ten-run `development.svg`).
 - **Breaking server RPC rename**: `server.RegisterRpc2` → `server.RegisterRpc`
   (and `server/rpc2.go`/`rpc2_test.go` → `rpc_reflect.go`/`rpc_reflect_test.go`,
   error prefix `rpc2:` → `rpc:`) — the "2" suffix was a historical artifact;

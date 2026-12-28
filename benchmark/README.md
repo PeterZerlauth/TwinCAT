@@ -15,41 +15,47 @@ the default `go test ./...` gate.
 
 ## Results
 
-Run **2026-12-28e** — 387 cells (136 go + 140 cxx + 111 cs), zero go/cxx
+Run **2026-12-28f** — 387 cells (136 go + 140 cxx + 111 cs), zero go/cxx
 errors:
 
 | Comparison | What it measures | Result |
 |---|---|---|
-| **Go vs C++ AdsLib** | client-vs-client — both driven through one shared Go router + server | **Go 1.41× faster** (geomean, 136 cells) |
-| **Go vs C# full stack** | stack-vs-stack — each stack brings its own router + server | **Go 3.2–20.2× faster** per command |
+| **Go vs C++ AdsLib** | client-vs-client — both driven through one shared Go router + server | **Go 1.42× faster** (geomean, 136 cells) |
+| **Go vs C# full stack** | stack-vs-stack — each stack brings its own router + server | **Go 3.1–23.6× faster** per command |
 
 ### Go vs C++ AdsLib
 
 | Workload | Go vs C++ |
 |---|---|
-| Small payloads (1 B–1 KiB) | **1.72× geomean, up to 2.7×** |
-| Fixed commands (state, deviceinfo, syminfo, list, …) | **1.65–1.91×** (per-command geomeans) |
-| Large payloads (64 KiB–1 MiB) | **0.92× — the gap** (worst cell 0.66×: read_name 1 MiB, conc 64) |
-| Notification push rate | parity (0.96×) |
+| Small payloads (1 B–1 KiB) | **1.71× geomean, up to 2.65×** |
+| Fixed commands (state, deviceinfo, syminfo, list, …) | **1.62–1.78×** (per-command geomeans) |
+| Large payloads (64 KiB–1 MiB) | **0.97× — the gap** (worst cell 0.78×: rw_hnd 1 MiB, conc 4) |
+| Notification push rate | parity (0.98×) |
 
 Throughput ratio per workload (Go ÷ C++, geomean per group; green = Go faster,
 red = C++ faster, dashed line = even):
 
 ![Go versus C++ AdsLib throughput ratio per workload - green bars are workloads where the Go client is faster, red bars where C++ is faster](results/parity.svg)
 
-Nine-run trend (2026-12-23 → 2026-12-28e; throughput panels + parity geomean):
+Ten-run trend (2026-12-23 → 2026-12-28f; throughput panels + parity geomean):
 
-![Go vs C++ AdsLib throughput and parity geomean trend across nine benchmark runs](results/development.svg)
+![Go vs C++ AdsLib throughput and parity geomean trend across ten benchmark runs](results/development.svg)
 
 The four pre-2026-12-28 runs bracketed **0.88–0.92×** — Go was the slower
 stack overall. Two server optimizations flipped it: copy-on-write values with
 no-copy read views (`acb8d39`) and copying large values outside the table lock
-(`e2cad61`). The five 2026-12-28 runs bracket **1.27 / 1.40 / 1.35 / 1.40 /
-1.41**. The 12-28d run adds client/router frame-buffer reuse on the write path
+(`e2cad61`). The six 2026-12-28 runs bracket **1.27 / 1.40 / 1.35 / 1.40 /
+1.41 / 1.42**. The 12-28d run adds client/router frame-buffer reuse on the write path
 (`b22a5ca`): pure-write large-payload parity (write_hnd/write_name, ≥ 64 KiB)
 rose from 0.83× to 0.97× with no small-payload regression. That reuse is
 router-side, so it lifted the C++ large-payload cells ~1.5× too — the
-signature of shared frame allocation, not machine drift.
+signature of shared frame allocation, not machine drift. The 12-28f run
+restores caller-buffer parity on the read path: the sweep now uses the
+zero-alloc `ReadByNameInto`/`ReadByHandleInto` variants with per-worker reused
+buffers (AdsLib decodes into a reused caller buffer), and the server skips its
+second name extraction when no hook is set. The large-payload group rises from
+0.92× to 0.97× (worst cell 0.66× → 0.78×); rw_hnd is the remaining holdout —
+it has no Into variant yet, so it still allocates the read-back buffer per op.
 
 ### Go vs C# full stack
 
@@ -64,20 +70,20 @@ Measured per command (geomean over each command's measured cells):
 
 | Command | C# full stack | Go stack | Go ÷ C# |
 |---|---|---|---|
-| deviceinfo | 15.7k ops/s | 82.8k ops/s | 5.3× |
-| state | 19.5k | 85.8k | 4.4× |
-| hnd_by_name | 18.7k | 85.4k | 4.6× |
-| notify | 4.58k | 28.5k | 6.2× |
-| notify_push | 800 pushes/s | 7.46k | 9.3× |
-| read_hnd | 7.75k | 26.1k | 3.4× |
-| read_name | 1.26k | 25.5k | 20.2× |
-| write_hnd | 11.9k | 37.5k | 3.2× |
-| write_name | 4.82k | 53.5k | 11.1× |
-| rw_hnd | 13.9k | 45.7k | 3.3× |
+| deviceinfo | 14.7k ops/s | 86.0k ops/s | 5.8× |
+| state | 21.1k | 82.7k | 3.9× |
+| hnd_by_name | 19.7k | 82.5k | 4.2× |
+| notify | 5.19k | 26.8k | 5.2× |
+| notify_push | 800 pushes/s | 7.58k | 9.5× |
+| read_hnd | 8.00k | 27.3k | 3.4× |
+| read_name | 1.22k | 28.6k | 23.6× |
+| write_hnd | 12.0k | 36.6k | 3.1× |
+| write_name | 5.05k | 57.6k | 11.4× |
+| rw_hnd | 13.8k | 48.1k | 3.5× |
 
 ![Go versus C# full-stack throughput ratio per command - green bars are commands where the Go stack is faster](results/go_vs_cs.svg)
 
-The vendor stack runs 3–6× behind on ordinary commands and 11–20× behind on
+The vendor stack runs 3–6× behind on ordinary commands and 11–24× behind on
 name-based operations. Some cells are N/A or truncated for C#:
 
 - `list` / `dtypes` / `download`: the C# server returns 0 bytes for the 0xF00C
@@ -92,8 +98,9 @@ name-based operations. Some cells are N/A or truncated for C#:
 
 ### Measurement notes
 
-- Run-to-run swing is ±0.15 on the large cells; re-measure before declaring a
-  regression.
+- Run-to-run swing is ±0.15 on the large cells and occasionally larger on the
+  C++ side (the 12-28f write_hnd 64 B conc 1 cell is a +36% C++ spike, not a
+  Go regression); re-measure before declaring a regression.
 - These runs sit under a 4-core thermal cap (`GOMAXPROCS=4`) that flattens the
   Go side's conc=64 cells while the cap-immune C++ client stays flat — a
   fairness caveat, not a regression. Both clients share the one Go router, so
@@ -239,8 +246,8 @@ client,command,size,concurrency,ops_per_sec,p50_us,p99_us,errors
 
 - `client`: `go` / `cxx` / `cs`; `size` 0 = fixed command, else payload bytes;
   `errors` counts failed ops inside the window.
-- Dated runs (`results/2026-12-28e.csv`, …) are manual copies of `latest.csv`
-  kept as the historical record — nine runs are checked in, from 2026-12-23.
+- Dated runs (`results/2026-12-28f.csv`, …) are manual copies of `latest.csv`
+  kept as the historical record — ten runs are checked in, from 2026-12-23.
 - The three SVGs (`parity.svg`, `go_vs_cs.svg`, `development.svg`) are
   checked-in artifacts; the repo carries no chart generator.
 
