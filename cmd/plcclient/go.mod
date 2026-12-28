@@ -2,4 +2,4 @@ module test
 
 go 1.27.5
 
-require github.com/PeterZerlauth/TwinCAT v0.0.0-20261228210023-180572e0c54c
+require github.com/PeterZerlauth/TwinCAT v0.0.0-20261228220550-ac0e1ed63d18

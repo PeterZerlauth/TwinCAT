@@ -6,3 +6,5 @@ github.com/PeterZerlauth/TwinCAT v0.0.0-20261228204041-dc096da610aa h1:fHRjfRzjE
 github.com/PeterZerlauth/TwinCAT v0.0.0-20261228204041-dc096da610aa/go.mod h1:cRTCUhCd5q1hs6VGMpCNlq0HeE284uLwhzPwq1dpQYU=
 github.com/PeterZerlauth/TwinCAT v0.0.0-20261228210023-180572e0c54c h1:FH5K7RBDW9PDzsXYAcOilfjDA6dq4Ho8C5mhuw8yoPI=
 github.com/PeterZerlauth/TwinCAT v0.0.0-20261228210023-180572e0c54c/go.mod h1:cRTCUhCd5q1hs6VGMpCNlq0HeE284uLwhzPwq1dpQYU=
+github.com/PeterZerlauth/TwinCAT v0.0.0-20261228220550-ac0e1ed63d18 h1:FAzxfv5AHEF87K88aiHGSjPsjHo8VKOnLW0/bd7kiP8=
+github.com/PeterZerlauth/TwinCAT v0.0.0-20261228220550-ac0e1ed63d18/go.mod h1:cRTCUhCd5q1hs6VGMpCNlq0HeE284uLwhzPwq1dpQYU=
