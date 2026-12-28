@@ -158,6 +158,12 @@ func TestOperationsRequireConnect(t *testing.T) {
 	if _, err := c.ReadWriteByHandle(1, 4, nil); !errors.Is(err, ads.ErrNotConnected) {
 		t.Errorf("ReadWriteByHandle unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
+	if _, err := c.ReadWriteInto(ads.IGrpSymValByHnd, 1, nil, make([]byte, 4)); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("ReadWriteInto unconnected: err = %v, want ads.ErrNotConnected", err)
+	}
+	if _, err := c.ReadWriteByHandleInto(1, nil, make([]byte, 4)); !errors.Is(err, ads.ErrNotConnected) {
+		t.Errorf("ReadWriteByHandleInto unconnected: err = %v, want ads.ErrNotConnected", err)
+	}
 	if _, err := c.ReadState(); !errors.Is(err, ads.ErrNotConnected) {
 		t.Errorf("ReadState unconnected: err = %v, want ads.ErrNotConnected", err)
 	}

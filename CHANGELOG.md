@@ -3,6 +3,13 @@
 ## [Unreleased — 2026-12-28]
 
 ### Added
+- **`client.ReadWriteInto` / `client.ReadWriteByHandleInto`**: the
+  CmdReadWrite read-back decodes straight into a caller buffer (read size
+  = `len(buf)`), completing the zero-alloc Into family (`ReadByNameInto`,
+  `ReadByHandleInto`, `ReadWriteInto`). Short read-backs return the byte
+  count; overlong responses are `ErrInvalidSize`; not-found invalidates the
+  cached handle like the allocating pair. The benchmark `rw_hnd` sweep op
+  switches to it for AdsLib caller-buffer parity.
 - **Go type-system symbols (server + client)**: the wire layout can now
   come from a Go type. `ads` gains a reflection codec — `ReflectType`,
   `ReflectBase`, `ReflectEncode`, `ReflectDecode`, `ScalarDT` — packing
