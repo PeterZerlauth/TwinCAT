@@ -1006,6 +1006,52 @@ push-interleaved race under `-race`) + API-surface cases in
 `client/test/` (including the unconnected gate). All gates green:
 gofmt, vet, race suite, staticcheck, cxx 55/0/0.
 
+## ReadWriteInto and the 28g close-out (2026-12-28)
+
+### The Into family completes
+
+`client.ReadWriteInto` / `client.ReadWriteByHandleInto` (`be3bcab`) decode
+the CmdReadWrite read-back straight into the caller buffer (read size =
+`len(buf)`), completing the zero-alloc family. The benchmark `rw_hnd` op
+switches to it (`70ddd43`), mirroring AdsLib's reused caller buffer on the
+read-back leg. In-process A/B (`BenchmarkRouterDispatchReadWriteInto`, new;
+3 s × 2 windows under the 4-core cap): 64 KiB 171.9 → 171.1 µs/op and
+508 → 434 KB/op; 1 MiB 1640.6 → 1574.7 µs/op and 7.39 → 6.33 MB/op — the
+saving is exactly one payload copy per op, as designed. The `ReadInto`
+control re-run under the same conditions: −14%/−15% time with the same byte
+delta.
+
+At the sweep level the win does not show: 28g's rw_hnd group is −4% geomean
+vs 28f, inside the ±15% run swing, and the C++ side dropped in step — the
+large-payload absolute ceiling (~4–5 payload copies across client, router,
+and server) is shared by both clients. Documented, not chased. 28g's worst
+large cells: read_name 1 MiB at 0.76–0.80×.
+
+### notify_push: documented, not a defect
+
+The residual 0.97× push-rate gap was investigated to closure: ring-drop
+policy and `stateMu` contention were ruled out by measurement; the residual
+is delivery-path handoff under the 4-core cap (Go: readLoop → drop-oldest
+channel → worker drain; C++ counts in the dispatcher-thread callback) plus
+the server ticker's synchronous-write tick drops. Both clients are
+server-limited at the ~1 ms/notification floor. Closed as environment-bound.
+
+### 28g re-measurement and chart rework
+
+28g: overall geomean 1.41× (136 cells), small 1.70×, large 0.96×, fixed
+1.51–1.77×, push 0.97×; go÷cs 3.0–21×. The C# baseline is a separate
+`-cs-only` re-run (the in-sweep pass failed transiently; one surviving
+`write_hnd` 1 MiB cell carries 16 errors from the known registration drop
+and is excluded from the ratio table).
+
+The charts were reworked with this run: `parity.svg` derives its groups from
+the data — all 14 commands with cells on both sides, restoring
+`syminfo`/`list`/`dtypes`/`download`, which the generator's hardcoded
+ten-group list had silently dropped (`control` stays out: cxx-only, no go
+counterpart). `development.svg`'s throughput panels are now linear from 0
+with 5000-step gridlines, and every value axis in all three charts starts at
+0.0.
+
 ## First release checklist
 
 Everything needed before tagging a first (1.0.0) release:
@@ -1032,9 +1078,10 @@ Everything needed before tagging a first (1.0.0) release:
       package, internal callers, all test suites, client README +
       roadmap updated; the C++ harness keeps the AdsLib names.
       Breaking rename — done before the v1.0.0 tag.
-- [x] **Read-into-buffer API** (done 2026-12-28): additive
-      `ReadRawInto`/`ReadByHandleInto`/`ReadByNameInto` decode the read
-      response straight into a caller buffer (see the roadmap section
+- [x] **Read-into-buffer API** (done 2026-12-28): additive `ReadInto`/
+      `ReadByHandleInto`/`ReadByNameInto` decode the read response straight
+      into a caller buffer, and `ReadWriteInto`/`ReadWriteByHandleInto` do
+      the same for the CmdReadWrite read-back (see the roadmap sections
       above). New public API landed before the v1.0.0 tag; existing read
       methods and the wire format unchanged.
 - [x] **macOS support items** (see macOS section): nproc fallback,
