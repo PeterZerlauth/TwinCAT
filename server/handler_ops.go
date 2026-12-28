@@ -14,7 +14,12 @@ func (s *Server) handleRead(payload []byte) []byte {
 	if err != nil {
 		return s.readErrorPayload(err)
 	}
-	name := hookReadName(req.IGroup, tail)
+	// hookReadName allocates; only pay for it when a hook
+	// is set. read() extracts its own copy for the lookup.
+	var name string
+	if s.OnReadBySymbol != nil || s.OnRead != nil {
+		name = hookReadName(req.IGroup, tail)
+	}
 	if name != "" && s.OnReadBySymbol != nil {
 		data, err := s.OnReadBySymbol(name, int(req.Size))
 		if err != nil && errorCode(err) != 0 {
@@ -270,7 +275,12 @@ func (s *Server) handleReadWrite(payload []byte) []byte {
 	if err != nil {
 		return s.readErrorPayload(err)
 	}
-	name := hookReadWriteName(req.IGroup, req.WriteData)
+	// Same as handleRead: only extract the name when a hook
+	// is set. readWrite() extracts its own copy for lookups.
+	var name string
+	if s.OnReadWriteBySymbol != nil || s.OnReadWrite != nil {
+		name = hookReadWriteName(req.IGroup, req.WriteData)
+	}
 	if name != "" && s.OnReadWriteBySymbol != nil {
 		data, err := s.OnReadWriteBySymbol(name, int(req.ReadSize), req.WriteData)
 		if err != nil && errorCode(err) != 0 {
