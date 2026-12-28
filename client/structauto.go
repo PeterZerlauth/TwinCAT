@@ -57,8 +57,12 @@ func (c *Client) ReadStructAuto(name string) ([]StructMember, error) {
 
 // WriteStructAuto encodes members and writes the struct
 // image by handle. Members match registry entries by
-// name; members left out keep their zero image. Nested
-// structs are []StructMember, arrays []any.
+// name; every other byte is written as zero — unmentioned
+// members, padding, and a function block's implicit
+// prologue (real PLC: FB_RealtcRpc's member sits at
+// offset 8 of 16). Writing an FB member can therefore
+// clobber the instance; read-modify-write if needed.
+// Nested structs are []StructMember, arrays []any.
 func (c *Client) WriteStructAuto(name string, members []StructMember) error {
 	entry, err := c.symInfoFor(name)
 	if err != nil {

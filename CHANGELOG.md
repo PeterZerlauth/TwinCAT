@@ -36,7 +36,11 @@
   carries the decode; nested structs are `[]StructMember`, arrays
   `[]any`, enums the raw integer, strings `string`. `WriteStructAuto`
   matches members to registry entries by name and writes the whole
-  image, leaving unmentioned members zeroed. Server side gains
+  image, leaving unmentioned members zeroed — real-PLC evidence
+  (`FB_RealtcRpc`: 16 bytes, member at offset 8) shows this also
+  zeroes a function block's implicit prologue, so writing FB
+  members can clobber the instance; the semantics stay and the
+  hazard is documented. Server side gains
   `AddStructSymbolWithTypeName` / `SymbolTable.AddStructSymbolWithTypeName`
   so a struct symbol's upload carries the registry key. Depth-bounded
   recursion; image-bounds and registry-miss errors are loud.
