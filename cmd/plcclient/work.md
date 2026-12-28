@@ -3,6 +3,7 @@
 using System;
 using TwinCAT;
 using TwinCAT.Ads;
+using TwinCAT.Ads.Internal;
 using TwinCAT.Ads.TypeSystem;
 using TwinCAT.TypeSystem;
 
@@ -40,7 +41,15 @@ Console.WriteLine("\nPLC Symbols:");
 
 foreach (ISymbol symbol in symbols)
 {
-    Console.WriteLine($"  {symbol.InstancePath} ({symbol.DataType.Name})");
+    Console.WriteLine($"{symbol.InstancePath} ({symbol.DataType.Name})");
+
+
+// {attribute 'OPC.UA.DA' := '1'}
+    foreach (AdsAttributeEntry attribute in symbol.Attributes)
+    {
+
+        Console.WriteLine($"attribte  {attribute.Name}: {attribute.Value}");
+    }
 }
 
 // List PLC data types
@@ -51,25 +60,110 @@ foreach (IDataType dataType in dataTypes)
     Console.WriteLine($"  {dataType.Name}");
 }
 
-Connected!
-AdsExplorer.Console.dll (27668): Loaded 'C:\Program Files\dotnet\shared\Microsoft.NETCore.App\10.0.16\System.Linq.dll'. Skipped loading symbols. Module is optimized and the debugger option 'Just My Code' is enabled.
-AdsExplorer.Console.dll (27668): Loaded 'C:\Program Files\dotnet\shared\Microsoft.NETCore.App\10.0.16\System.ComponentModel.dll'. Skipped loading symbols. Module is optimized and the debugger option 'Just My Code' is enabled.
-AdsExplorer.Console.dll (27668): Loaded 'C:\Program Files\dotnet\shared\Microsoft.NETCore.App\10.0.16\System.Threading.ThreadPool.dll'. Skipped loading symbols. Module is optimized and the debugger option 'Just My Code' is enabled.
-ADS State: Run
-Device State: 0
-
-Symbol loader initialized.
-AdsExplorer.Console.dll (27668): Loaded 'C:\Program Files\dotnet\shared\Microsoft.NETCore.App\10.0.16\System.Collections.Specialized.dll'. Skipped loading symbols. Module is optimized and the debugger option 'Just My Code' is enabled.
-AdsExplorer.Console.dll (27668): Loaded 'C:\Program Files\dotnet\shared\Microsoft.NETCore.App\10.0.16\System.Diagnostics.StackTrace.dll'. Skipped loading symbols. Module is optimized and the debugger option 'Just My Code' is enabled.
-Symbols: 29
-Data types: 65
-
 PLC Symbols:
-  Global_Version.stLibVersion_Tc2_Standard (ST_LibVersion)
-  Global_Version.stLibVersion_Tc2_System (ST_LibVersion)
-  Global_Version.stLibVersion_Tc3_Module (ST_LibVersion)
-  LREAL_CONST.DEFAULT (LREAL)
-  LREAL_CONST.DEFAULT_NEGATIVE (LREAL)
-  LREAL_CONST.IGNORE (LREAL)
-  LREAL_CONST.INFINITY (LREAL)
-  LREAL_CONST.I
+Global_Version.stLibVersion_Tc2_Standard (ST_LibVersion)
+Global_Version.stLibVersion_Tc2_System (ST_LibVersion)
+Global_Version.stLibVersion_Tc3_Module (ST_LibVersion)
+LREAL_CONST.DEFAULT (LREAL)
+attribte  const_runtime_replaced: 
+LREAL_CONST.DEFAULT_NEGATIVE (LREAL)
+attribte  const_runtime_replaced: 
+LREAL_CONST.IGNORE (LREAL)
+attribte  const_runtime_replaced: 
+LREAL_CONST.INFINITY (LREAL)
+attribte  const_runtime_replaced: 
+LREAL_CONST.INFINITY_NEGATIVE (LREAL)
+attribte  const_runtime_replaced: 
+LREAL_CONST.INVALID (LREAL)
+attribte  const_runtime_replaced: 
+LREAL_CONST.MAXIMUM (LREAL)
+attribte  const_runtime_replaced: 
+LREAL_CONST.MAXIMUM_NEGATIVE (LREAL)
+attribte  const_runtime_replaced: 
+LREAL_CONST.NAN (LREAL)
+attribte  const_runtime_replaced: 
+MAIN.arrDint (ARRAY [0..3] OF DINT)
+MAIN.bBool (BOOL)
+MAIN.byByte (BYTE)
+MAIN.byWord (WORD)
+MAIN.fbRpc (FB_RealtcRpc)
+MAIN.rReal (REAL)
+MAIN.sText (STRING(31))
+MAIN.stTest (ST_RealtcTest)
+MAIN.sWText (WSTRING(15))
+TwinCAT_PreventOnlineChangeGvl.PlcProfilerActive (BOOL)
+TwinCAT_PreventOnlineChangeGvl.PlcProfilerConfigChecksum (STRING(64))
+TwinCAT_PreventOnlineChangeGvl.WriteLineIDs (BOOL)
+TwinCAT_SystemInfoVarList.__PlcTask (_Implicit_Task_Info)
+attribte  TcContextName: PlcTask
+TwinCAT_SystemInfoVarList._AppInfo (PlcAppSystemInfo)
+TwinCAT_SystemInfoVarList._TaskInfo (ARRAY [1..1] OF PlcTaskSystemInfo)
+TwinCAT_SystemInfoVarList._TaskOid_PlcTask (OTCID)
+TwinCAT_SystemInfoVarList._TaskPouOid_PlcTask (OTCID)
+
+PLC Data Types:
+  _Implicit_Jitter_Distribution
+  _Implicit_KindOfTask
+  _Implicit_Task_Info
+  AMSADDR
+  AMSNETID
+  ARRAY [0..3] OF DINT
+  ARRAY [0..5] OF BYTE
+  ARRAY [0..7] OF BYTE
+  ARRAY [1..1] OF PlcTaskSystemInfo
+  BOOL
+  BYTE
+  CLSID
+  DINT
+  DT
+  DWORD
+  EPlcPersistentStatus
+  FB_RealtcRpc
+  GUID
+  HRESULT
+  IID
+  INT
+  ITcBaseClassFactory
+  ITComObjCon
+  ITComObjectServer
+  ITComObjInd
+  ITComObjRes
+  ITcUnknown
+  LINT
+  LREAL
+  LREAL_CONST
+  MAIN
+  OTCID
+  PlcAppSystemInfo
+  PlcTaskSystemInfo
+  POINTER TO _Implicit_Jitter_Distribution
+  POINTER TO BYTE
+  POINTER TO PVOID
+  POINTER TO SINT
+  POINTER TO STRING(80)
+  PVOID
+  REAL
+  REFERENCE TO AMSADDR
+  REFERENCE TO CLSID
+  REFERENCE TO DINT
+  REFERENCE TO IID
+  REFERENCE TO ITComObjCon
+  REFERENCE TO ITComObjInd
+  REFERENCE TO PVOID
+  REFERENCE TO UDINT
+  REFERENCE TO WORD
+  SINT
+  ST_LibVersion
+  ST_RealtcTest
+  STRING(23)
+  STRING(31)
+  STRING(63)
+  STRING(64)
+  STRING(80)
+  TwinCAT_PreventOnlineChangeGvl
+  UDINT
+  UINT
+  USINT
+  UXINT
+  WORD
+  WSTRING(15)
