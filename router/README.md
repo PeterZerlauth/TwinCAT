@@ -123,3 +123,7 @@ separate from the router's always-on operational lines (errors and
 warnings only). Debugging aid only (console, no file logging); call sites
 are guarded by `Enabled()`, so the hot path stays allocation-free while
 off.
+
+---
+
+*Part of [TwinCAT / ADS in Go](../README.md) · © Peter Zerlauth · GPL-3.0 — see [LICENSE](../LICENSE) · [CHANGELOG](../CHANGELOG.md)*

@@ -94,3 +94,7 @@ CI runs the `cxx` job with a skip guard: if a C++ harness test *skips*
 because its binary is missing, the job fails and annotates every skip. A
 green suite here means the C++ clients really ran — not that they quietly
 went nowhere.
+
+---
+
+*Part of [TwinCAT / ADS in Go](../README.md) · © Peter Zerlauth · GPL-3.0 — see [LICENSE](../LICENSE) · [CHANGELOG](../CHANGELOG.md)*

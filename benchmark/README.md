@@ -328,3 +328,7 @@ comparison beyond its documented topology (stack-vs-stack by design).
 - `deep_dive_cpp_vs_go.md` — the full C++ AdsLib vs Go comparison; §5 covers
   the benchmark topology rationale (shared router + server, C# baseline).
 - `roadmap.md` — Phase 4 (benchmark) status and history.
+
+---
+
+*Part of [TwinCAT / ADS in Go](../README.md) · © Peter Zerlauth · GPL-3.0 — see [LICENSE](../LICENSE) · [CHANGELOG](../CHANGELOG.md)*

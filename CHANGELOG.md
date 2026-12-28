@@ -202,7 +202,10 @@
   `cmd/plcclient/README.md` (flags, commands, troubleshooting for the manual
   live-PLC CLI); root README documentation map extended and the benchmark
   cell-count wording corrected; `router/README.md` now links the root
-  `config.json.example` with a working relative path.
+  `config.json.example` with a working relative path. Every first-party
+  README now carries a uniform project footer (root README · author ·
+  GPL-3.0 · CHANGELOG) tying it to the template-style root README, so the
+  doc family reads as one set.
 
 ### Removed
 - **Intermediate benchmark snapshots**: `results/2026-12-28b.csv` and

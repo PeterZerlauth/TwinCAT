@@ -190,3 +190,7 @@ Debugging aid only — console (stderr) output, no file logging. Call sites
 are guarded by `Enabled()`, so the hot path stays allocation-free while
 off. Each client holds its own logger; the client, server, and router
 toggles are independent.
+
+---
+
+*Part of [TwinCAT / ADS in Go](../README.md) · © Peter Zerlauth · GPL-3.0 — see [LICENSE](../LICENSE) · [CHANGELOG](../CHANGELOG.md)*

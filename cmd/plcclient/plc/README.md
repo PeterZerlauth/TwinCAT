@@ -33,3 +33,7 @@ Then **build** and **activate** the PLC project.
   `InvokeRpc(MAIN.fbRpc, "NoOp", nil, nil)`.
 - The `Id` GUIDs and `LineIds` are editor metadata; TwinCAT regenerates them on
   first save, so re-importing over an existing object is safe.
+
+---
+
+*Part of [TwinCAT / ADS in Go](../../../README.md) · © Peter Zerlauth · GPL-3.0 — see [LICENSE](../../../LICENSE) · [CHANGELOG](../../../CHANGELOG.md)*

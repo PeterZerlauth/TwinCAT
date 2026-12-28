@@ -88,3 +88,7 @@ and the manual checks expect a small set of writable symbols on the PLC:
   (`MAIN.byByte`, not `byByte`); `list` shows what the PLC actually exposes.
 - Writes go straight to the running PLC — keep it out of any safety-relevant
   mode while experimenting.
+
+---
+
+*Part of [TwinCAT / ADS in Go](../../README.md) · © Peter Zerlauth · GPL-3.0 — see [LICENSE](../../LICENSE) · [CHANGELOG](../../CHANGELOG.md)*

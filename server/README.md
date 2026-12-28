@@ -139,3 +139,7 @@ READ / WRITE / READ_WRITE / READ_STATE / WRITE_CONTROL / READ_DEVICE_INFO;
 symbol groups 0xF003–0xF00C (handle, name/value, info, version, download,
 upload); RPC 0xF00D/0xF00E; device data 0xF100; system service state 240;
 file service 120–133; process groups 500/1200.
+
+---
+
+*Part of [TwinCAT / ADS in Go](../README.md) · © Peter Zerlauth · GPL-3.0 — see [LICENSE](../LICENSE) · [CHANGELOG](../CHANGELOG.md)*
