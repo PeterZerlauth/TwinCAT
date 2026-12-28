@@ -3,6 +3,19 @@
 ## [Unreleased — 2026-12-28]
 
 ### Changed
+- **Frame-buffer reuse on the write/forward hot path**: new
+  `ads.EncodeFrameSplitInto` writes one frame into a caller-owned buffer
+  — byte-identical to `EncodeFrameSplit`, but it reuses the capacity when
+  that is large enough and grows geometrically when it is not. The client
+  `roundTrip` keeps a per-client `writeBuf` (race-free: `reqMu` allows one
+  outstanding request and `conn.Write` is synchronous) and the router's
+  `writeFrame` a per-`amsConn` buffer under `writeMu`, so neither allocates
+  a frame per request/forward. 64 KiB write round trip: 145.9 → 98.3 µs/op
+  (−33%) and 360,776 → 213,275 B/op (−41%), 19 → 16 allocs; 64 KiB read:
+  129.7 → 95.3 µs/op as the response forward stops allocating. Wire bytes
+  unchanged (golden tests + the 55/0/0 C++ AdsLib harness). The read path's
+  *returned* payload still allocates unless the caller uses the `…Into` API
+  below — that is the API contract, not overhead.
 - **`CmdReadWrite` split-send**: `ReadWrite`/`ReadWriteByHandle` now send
   the 16-byte request header and the write data as two parts in one frame
   copy (`requestSplit` + new `ads.ReadWriteRequest.EncodeHeader`), instead
