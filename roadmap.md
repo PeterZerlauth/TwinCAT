@@ -338,6 +338,31 @@ The router reads its identity and route table from a JSON config file
 Routes are loaded at startup and used by the dispatcher for remote NetIds
 (router R3/R5); no `--route` CLI flags.
 
+## Router default settings — zero-config (planned 2026-12-28)
+
+User request: when no config is selected for the router, fall back to
+defaults instead of refusing to start — a zero-config router. **Planned,
+not yet implemented:** today `NewRouter` → `LoadConfig` fails hard when the
+file is missing and `validate()` requires `AmsRouter.NetId`.
+
+Defaults to apply when the config (or a field) is absent:
+
+- **Name** — the local hostname (`os.Hostname()`) when `AmsRouter.Name` is
+  empty (today an empty Name only omits the log prefix).
+- **NetId** — the host's first non-loopback IPv4 address + `.1.1` (TwinCAT
+  convention). The derivation already exists — `deriveNetId` /
+  `netIdFromIPv4` in `router/netid.go`, already used by `bind()` for
+  programmatic routers — so the plan is to use it as the default when
+  `AmsRouter.NetId` is empty and drop the "NetId is required" error.
+- **TcpPort** — the default AMS/TCP router port 48898 (`DefaultTcpPort`);
+  already applied when `TcpPort` is 0. (TlsPort already defaults to 8016;
+  Secure ADS stays off unless configured.)
+
+Effect: `cmd/adsrouter` starts with no (or a sparse) config file. Edge
+case: with no non-loopback IPv4 the NetId cannot be derived, so startup
+must still fail with a clear error (or take an explicit identity via
+`NewRouterWithNetId`).
+
 ## File layout (target)
 ```
 github.com/PeterZerlauth/TwinCAT
