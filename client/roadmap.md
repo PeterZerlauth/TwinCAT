@@ -434,10 +434,11 @@ be free before the raw pair can take them):
 4. **`ReadRaw` → `Read` and `WriteRaw` → `Write`** — after step 1 frees the
    names. **Done 2026-12-28.** The payoff of the sequence: wire work reads
    `c.Read(ig, io, …)` (C# parity: `Read(ig, io, buffer)`), typed work reads
-   `c.ReadAny(name)`. The companion `ReadRawInto` follows as `ReadInto` for
-   consistency (`Read` + `ReadRawInto` would be incoherent). The `ByHandle`/
-   `ByName` variants keep their explicit names — the Go idiom is separate
-   names where C# uses overloads.
+   `c.ReadAny(name)`. The companion `ReadRawInto` → `ReadInto` landed with
+   this step but was removed the same day — the raw group/offset Into variant
+   proved unnecessary; the `ByHandle`/`ByName` Into variants remain. The
+   `ByHandle`/`ByName` read/write variants keep their explicit names — the
+   Go idiom is separate names where C# uses overloads.
 
 All call sites (`benchmark/`, `integration/`, `cmd/adsclient`, the client
 README API reference) update in the same commits as each rename.

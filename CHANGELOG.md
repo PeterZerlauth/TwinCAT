@@ -243,6 +243,12 @@
   a cached handle lookup and a parsed/cached entry. The benchmark sweep's
   `syminfo` cell now calls `SymbolInfo`; per-op wire traffic is unchanged
   (one 0xF009 read), so parity numbers carry over.
+- **`client.ReadInto`**: the raw group/offset read-into variant is removed
+  from the public API — it landed this cycle as `ReadRawInto`, was renamed
+  `ReadInto` in the step-4 rename, and is now dropped as unnecessary.
+  Into-reads use `ReadByHandleInto` / `ReadByNameInto`; the raw index-group
+  path stays covered by `Read`. `ReadByHandleInto` absorbs the decode-target
+  logic it previously delegated; no wire or behavior change.
 
 ## [0.5.0-pre-release-2026-12-23] — Pre-Release
 

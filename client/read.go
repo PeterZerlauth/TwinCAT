@@ -104,33 +104,27 @@ func (c *Client) readInto(payload, buf []byte) (n int, result uint32, err error)
 	return len(f.payload), 0, nil
 }
 
-// ReadInto reads an index group straight into buf,
-// adding no per-response allocation; buf must be non-nil.
-func (c *Client) ReadInto(indexGroup, indexOffset uint32, buf []byte) (int, error) {
+// ReadByHandleInto reads behind handle (0xF005) into buf,
+// returning the bytes decoded.
+func (c *Client) ReadByHandleInto(handle uint32, buf []byte) (int, error) {
 	if buf == nil {
 		return 0, errNilBuffer
 	}
-	req := ads.ReadRequest{IGroup: indexGroup, IOffset: indexOffset, Size: uint32(len(buf))}
+	req := ads.ReadRequest{IGroup: ads.IGrpSymValByHnd, IOffset: handle, Size: uint32(len(buf))}
 	n, result, err := c.readInto(req.Encode(), buf)
 	if err != nil {
-		if indexGroup == ads.IGrpSymValByHnd && errors.Is(err, ads.ErrSymbolNotFound) {
-			c.invalidateHandle(indexOffset)
+		if errors.Is(err, ads.ErrSymbolNotFound) {
+			c.invalidateHandle(handle)
 		}
 		return 0, err
 	}
 	if result != 0 {
-		if indexGroup == ads.IGrpSymValByHnd && result == ads.ErrSymbolNotFound.Code {
-			c.invalidateHandle(indexOffset)
+		if result == ads.ErrSymbolNotFound.Code {
+			c.invalidateHandle(handle)
 		}
-		return 0, ads.Check(result, "client.ReadInto")
+		return 0, ads.Check(result, "client.ReadByHandleInto")
 	}
 	return n, nil
-}
-
-// ReadByHandleInto reads behind handle (0xF005) into buf,
-// returning the bytes decoded.
-func (c *Client) ReadByHandleInto(handle uint32, buf []byte) (int, error) {
-	return c.ReadInto(ads.IGrpSymValByHnd, handle, buf)
 }
 
 // ReadByNameInto reads behind name (0xF004) into buf,

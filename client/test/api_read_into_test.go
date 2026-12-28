@@ -25,8 +25,6 @@ func TestReadIntoAPI(t *testing.T) {
 					t.Errorf("by-name size %d tail %q, want 4 MAIN.x", size, tail)
 				}
 				return &fakeResp{payload: readDataPayload(value)}
-			case 0x4020:
-				return &fakeResp{payload: readDataPayload(value)}
 			}
 		}
 		return nil
@@ -38,9 +36,6 @@ func TestReadIntoAPI(t *testing.T) {
 	}
 	if n, err := c.ReadByNameInto("MAIN.x", buf); err != nil || n != 4 || string(buf) != string(value) {
 		t.Errorf("ReadByNameInto = %d, %v, buf %v", n, err, buf)
-	}
-	if n, err := c.ReadInto(0x4020, 0, buf); err != nil || n != 4 || string(buf) != string(value) {
-		t.Errorf("ReadInto = %d, %v, buf %v", n, err, buf)
 	}
 }
 

@@ -70,7 +70,6 @@ allow type parameters on methods (same shape as `binary.Read`).
 | `WriteByName(name string, data []byte) error` | Write by name; resolves the handle first. |
 | `ReadWrite(group, offset, readSize uint32, writeData []byte) ([]byte, error)` | Atomic read+write in one round trip (CmdReadWrite 0x09); returns the read data. |
 | `ReadWriteByHandle(handle, readSize uint32, writeData []byte) ([]byte, error)` | Atomic read+write via symbol handle. |
-| `ReadInto(indexGroup, indexOffset uint32, buf []byte) (int, error)` | Raw read decoded straight into `buf`; returns bytes decoded. |
 | `ReadByHandleInto(handle uint32, buf []byte) (int, error)` | Read via handle into `buf`. |
 | `ReadByNameInto(name string, buf []byte) (int, error)` | Read by name into `buf`. |
 

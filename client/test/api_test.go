@@ -143,9 +143,6 @@ func TestOperationsRequireConnect(t *testing.T) {
 	if _, err := c.Read(ads.IGrpSymValByHnd, 1, 4); !errors.Is(err, ads.ErrNotConnected) {
 		t.Errorf("Read unconnected: err = %v, want ads.ErrNotConnected", err)
 	}
-	if _, err := c.ReadInto(ads.IGrpSymValByHnd, 1, make([]byte, 4)); !errors.Is(err, ads.ErrNotConnected) {
-		t.Errorf("ReadInto unconnected: err = %v, want ads.ErrNotConnected", err)
-	}
 	if _, err := c.ReadByHandleInto(1, make([]byte, 4)); !errors.Is(err, ads.ErrNotConnected) {
 		t.Errorf("ReadByHandleInto unconnected: err = %v, want ads.ErrNotConnected", err)
 	}

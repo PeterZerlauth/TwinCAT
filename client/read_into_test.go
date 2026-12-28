@@ -67,38 +67,10 @@ func TestReadByNameInto(t *testing.T) {
 	}
 }
 
-func TestReadInto(t *testing.T) {
-	value := []byte{1, 2, 3, 4, 5}
-	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
-		if hdr.CmdId == ads.CmdRead {
-			group, offset, size, _ := parseReadReq(t, payload)
-			if group != 0x4020 || offset != 0x11223344 || size != 5 {
-				t.Errorf("read req = group %#x offset %#x size %d", group, offset, size)
-			}
-			return &fakeResp{payload: readDataPayload(value)}
-		}
-		return nil
-	})
-	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
-		t.Fatalf("Connect: %v", err)
-	}
-	buf := make([]byte, 5)
-	n, err := c.ReadInto(0x4020, 0x11223344, buf)
-	if err != nil {
-		t.Fatalf("ReadInto: %v", err)
-	}
-	if n != 5 || string(buf) != string(value) {
-		t.Errorf("n = %d buf = %v, want 5 %v", n, buf, value)
-	}
-}
-
 func TestReadIntoNilBuffer(t *testing.T) {
 	c := newFakeClient(t, time.Second, silentHandler)
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
-	}
-	if _, err := c.ReadInto(1, 2, nil); !errors.Is(err, errNilBuffer) {
-		t.Errorf("ReadInto nil: err = %v, want errNilBuffer", err)
 	}
 	if _, err := c.ReadByHandleInto(1, nil); !errors.Is(err, errNilBuffer) {
 		t.Errorf("ReadByHandleInto nil: err = %v, want errNilBuffer", err)
