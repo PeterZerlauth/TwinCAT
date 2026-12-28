@@ -2,33 +2,36 @@
 <rect width="1080" height="1130" fill="white"/>
 <text x="540.0" y="24" text-anchor="middle" font-size="20" font-weight="bold">ADS benchmark development (ops/sec, log scale)</text>
 <text x="540.0" y="58" text-anchor="middle" font-size="16" font-weight="bold">GO client — ops/sec by cell</text>
-<line x1="70.0" y1="70" x2="70.0" y2="350" stroke="#ddd"/>
+<line x1="70.0" y1="70" x2="70.0" y2="350" stroke="#c8c8c8"/>
 <text x="70.0" y="368" text-anchor="middle" font-size="12">12-23</text>
-<line x1="235.0" y1="70" x2="235.0" y2="350" stroke="#ddd"/>
+<line x1="235.0" y1="70" x2="235.0" y2="350" stroke="#c8c8c8"/>
 <text x="235.0" y="368" text-anchor="middle" font-size="12">12-24</text>
-<line x1="400.0" y1="70" x2="400.0" y2="350" stroke="#ddd"/>
+<line x1="400.0" y1="70" x2="400.0" y2="350" stroke="#c8c8c8"/>
 <text x="400.0" y="368" text-anchor="middle" font-size="12">12-27a</text>
-<line x1="565.0" y1="70" x2="565.0" y2="350" stroke="#ddd"/>
+<line x1="565.0" y1="70" x2="565.0" y2="350" stroke="#c8c8c8"/>
 <text x="565.0" y="368" text-anchor="middle" font-size="12">12-27b</text>
-<line x1="730.0" y1="70" x2="730.0" y2="350" stroke="#ddd"/>
+<line x1="730.0" y1="70" x2="730.0" y2="350" stroke="#c8c8c8"/>
 <text x="730.0" y="368" text-anchor="middle" font-size="12">12-28</text>
-<line x1="895.0" y1="70" x2="895.0" y2="350" stroke="#ddd"/>
+<line x1="895.0" y1="70" x2="895.0" y2="350" stroke="#c8c8c8"/>
 <text x="895.0" y="368" text-anchor="middle" font-size="12">12-28b</text>
-<line x1="1060.0" y1="70" x2="1060.0" y2="350" stroke="#ddd"/>
+<line x1="1060.0" y1="70" x2="1060.0" y2="350" stroke="#c8c8c8"/>
 <text x="1060.0" y="368" text-anchor="middle" font-size="12">12-28c</text>
-<line x1="70" y1="347.71703021258674" x2="1060" y2="347.71703021258674" stroke="#ddd"/>
+<line x1="70" y1="347.71703021258674" x2="1060" y2="347.71703021258674" stroke="#b0b0b0"/>
 <text x="62" y="351.71703021258674" text-anchor="end" font-size="11">5k</text>
-<line x1="70" y1="322.9116306439273" x2="1060" y2="322.9116306439273" stroke="#f4f4f4"/>
-<line x1="70" y1="301.9389641412113" x2="1060" y2="301.9389641412113" stroke="#f4f4f4"/>
-<line x1="70" y1="283.77161406338087" x2="1060" y2="283.77161406338087" stroke="#f4f4f4"/>
-<line x1="70" y1="267.7468756109331" x2="1060" y2="267.7468756109331" stroke="#f4f4f4"/>
-<line x1="70" y1="253.41225859904594" x2="1060" y2="253.41225859904594" stroke="#ddd"/>
+<line x1="70" y1="322.9116306439273" x2="1060" y2="322.9116306439273" stroke="#e2e2e2"/>
+<line x1="70" y1="301.9389641412113" x2="1060" y2="301.9389641412113" stroke="#b0b0b0"/>
+<text x="62" y="305.9389641412113" text-anchor="end" font-size="11">7k</text>
+<line x1="70" y1="283.77161406338087" x2="1060" y2="283.77161406338087" stroke="#e2e2e2"/>
+<line x1="70" y1="267.7468756109331" x2="1060" y2="267.7468756109331" stroke="#e2e2e2"/>
+<line x1="70" y1="253.41225859904594" x2="1060" y2="253.41225859904594" stroke="#b0b0b0"/>
 <text x="62" y="257.4122585990459" text-anchor="end" font-size="11">10k</text>
-<line x1="70" y1="198.24750356605162" x2="1060" y2="198.24750356605162" stroke="#f4f4f4"/>
-<line x1="70" y1="159.10748698550518" x2="1060" y2="159.10748698550518" stroke="#ddd"/>
+<line x1="70" y1="198.24750356605162" x2="1060" y2="198.24750356605162" stroke="#b0b0b0"/>
+<text x="62" y="202.24750356605162" text-anchor="end" font-size="11">15k</text>
+<line x1="70" y1="159.10748698550518" x2="1060" y2="159.10748698550518" stroke="#b0b0b0"/>
 <text x="62" y="163.10748698550518" text-anchor="end" font-size="11">20k</text>
-<line x1="70" y1="128.74813152117028" x2="1060" y2="128.74813152117028" stroke="#f4f4f4"/>
-<line x1="70" y1="103.94273195251085" x2="1060" y2="103.94273195251085" stroke="#f4f4f4"/>
+<line x1="70" y1="128.74813152117028" x2="1060" y2="128.74813152117028" stroke="#e2e2e2"/>
+<line x1="70" y1="103.94273195251085" x2="1060" y2="103.94273195251085" stroke="#b0b0b0"/>
+<text x="62" y="107.94273195251085" text-anchor="end" font-size="11">30k</text>
 <path d="M70.0,165.0 L235.0,165.8 L400.0,167.8 L565.0,160.8 L730.0,126.1 L895.0,125.0 L1060.0,128.5" fill="none" stroke="#1f77b4" stroke-width="2"/>
 <circle cx="70.0" cy="165.0" r="3.5" fill="#1f77b4"/>
 <circle cx="235.0" cy="165.8" r="3.5" fill="#1f77b4"/>
@@ -62,31 +65,34 @@
 <circle cx="895.0" cy="125.1" r="3.5" fill="#9467bd"/>
 <circle cx="1060.0" cy="122.5" r="3.5" fill="#9467bd"/>
 <text x="540.0" y="398" text-anchor="middle" font-size="16" font-weight="bold">CXX client — ops/sec by cell</text>
-<line x1="70.0" y1="410" x2="70.0" y2="690" stroke="#ddd"/>
+<line x1="70.0" y1="410" x2="70.0" y2="690" stroke="#c8c8c8"/>
 <text x="70.0" y="708" text-anchor="middle" font-size="12">12-23</text>
-<line x1="235.0" y1="410" x2="235.0" y2="690" stroke="#ddd"/>
+<line x1="235.0" y1="410" x2="235.0" y2="690" stroke="#c8c8c8"/>
 <text x="235.0" y="708" text-anchor="middle" font-size="12">12-24</text>
-<line x1="400.0" y1="410" x2="400.0" y2="690" stroke="#ddd"/>
+<line x1="400.0" y1="410" x2="400.0" y2="690" stroke="#c8c8c8"/>
 <text x="400.0" y="708" text-anchor="middle" font-size="12">12-27a</text>
-<line x1="565.0" y1="410" x2="565.0" y2="690" stroke="#ddd"/>
+<line x1="565.0" y1="410" x2="565.0" y2="690" stroke="#c8c8c8"/>
 <text x="565.0" y="708" text-anchor="middle" font-size="12">12-27b</text>
-<line x1="730.0" y1="410" x2="730.0" y2="690" stroke="#ddd"/>
+<line x1="730.0" y1="410" x2="730.0" y2="690" stroke="#c8c8c8"/>
 <text x="730.0" y="708" text-anchor="middle" font-size="12">12-28</text>
-<line x1="895.0" y1="410" x2="895.0" y2="690" stroke="#ddd"/>
+<line x1="895.0" y1="410" x2="895.0" y2="690" stroke="#c8c8c8"/>
 <text x="895.0" y="708" text-anchor="middle" font-size="12">12-28b</text>
-<line x1="1060.0" y1="410" x2="1060.0" y2="690" stroke="#ddd"/>
+<line x1="1060.0" y1="410" x2="1060.0" y2="690" stroke="#c8c8c8"/>
 <text x="1060.0" y="708" text-anchor="middle" font-size="12">12-28c</text>
-<line x1="70" y1="680.0632637930418" x2="1060" y2="680.0632637930418" stroke="#f4f4f4"/>
-<line x1="70" y1="658.0892069706235" x2="1060" y2="658.0892069706235" stroke="#f4f4f4"/>
-<line x1="70" y1="639.0544131416505" x2="1060" y2="639.0544131416505" stroke="#f4f4f4"/>
-<line x1="70" y1="622.2645350747448" x2="1060" y2="622.2645350747448" stroke="#f4f4f4"/>
-<line x1="70" y1="607.2454773547349" x2="1060" y2="607.2454773547349" stroke="#ddd"/>
+<line x1="70" y1="680.0632637930418" x2="1060" y2="680.0632637930418" stroke="#e2e2e2"/>
+<line x1="70" y1="658.0892069706235" x2="1060" y2="658.0892069706235" stroke="#b0b0b0"/>
+<text x="62" y="662.0892069706235" text-anchor="end" font-size="11">7k</text>
+<line x1="70" y1="639.0544131416505" x2="1060" y2="639.0544131416505" stroke="#e2e2e2"/>
+<line x1="70" y1="622.2645350747448" x2="1060" y2="622.2645350747448" stroke="#e2e2e2"/>
+<line x1="70" y1="607.2454773547349" x2="1060" y2="607.2454773547349" stroke="#b0b0b0"/>
 <text x="62" y="611.2454773547349" text-anchor="end" font-size="11">10k</text>
-<line x1="70" y1="549.4467486364379" x2="1060" y2="549.4467486364379" stroke="#f4f4f4"/>
-<line x1="70" y1="508.43789798504656" x2="1060" y2="508.43789798504656" stroke="#ddd"/>
+<line x1="70" y1="549.4467486364379" x2="1060" y2="549.4467486364379" stroke="#b0b0b0"/>
+<text x="62" y="553.4467486364379" text-anchor="end" font-size="11">15k</text>
+<line x1="70" y1="508.43789798504656" x2="1060" y2="508.43789798504656" stroke="#b0b0b0"/>
 <text x="62" y="512.4378979850466" text-anchor="end" font-size="11">20k</text>
-<line x1="70" y1="476.62896219813103" x2="1060" y2="476.62896219813103" stroke="#f4f4f4"/>
-<line x1="70" y1="450.63916926674955" x2="1060" y2="450.63916926674955" stroke="#f4f4f4"/>
+<line x1="70" y1="476.62896219813103" x2="1060" y2="476.62896219813103" stroke="#e2e2e2"/>
+<line x1="70" y1="450.63916926674955" x2="1060" y2="450.63916926674955" stroke="#b0b0b0"/>
+<text x="62" y="454.63916926674955" text-anchor="end" font-size="11">30k</text>
 <path d="M70.0,476.3 L235.0,483.3 L400.0,471.5 L565.0,477.9 L730.0,479.9 L895.0,436.0 L1060.0,484.8" fill="none" stroke="#1f77b4" stroke-width="2"/>
 <circle cx="70.0" cy="476.3" r="3.5" fill="#1f77b4"/>
 <circle cx="235.0" cy="483.3" r="3.5" fill="#1f77b4"/>
@@ -128,31 +134,31 @@
 <rect x="820" y="726" width="14" height="14" fill="#9467bd"/>
 <text x="840" y="738" font-size="13">deviceinfo size=0 conc=1</text>
 <text x="540.0" y="784" text-anchor="middle" font-size="16" font-weight="bold">Go/C++ parity — geomean ops ratio over all common cells (1.0 = parity)</text>
-<line x1="70.0" y1="796" x2="70.0" y2="1076" stroke="#ddd"/>
+<line x1="70.0" y1="796" x2="70.0" y2="1076" stroke="#c8c8c8"/>
 <text x="70.0" y="1094" text-anchor="middle" font-size="12">12-23</text>
-<line x1="235.0" y1="796" x2="235.0" y2="1076" stroke="#ddd"/>
+<line x1="235.0" y1="796" x2="235.0" y2="1076" stroke="#c8c8c8"/>
 <text x="235.0" y="1094" text-anchor="middle" font-size="12">12-24</text>
-<line x1="400.0" y1="796" x2="400.0" y2="1076" stroke="#ddd"/>
+<line x1="400.0" y1="796" x2="400.0" y2="1076" stroke="#c8c8c8"/>
 <text x="400.0" y="1094" text-anchor="middle" font-size="12">12-27a</text>
-<line x1="565.0" y1="796" x2="565.0" y2="1076" stroke="#ddd"/>
+<line x1="565.0" y1="796" x2="565.0" y2="1076" stroke="#c8c8c8"/>
 <text x="565.0" y="1094" text-anchor="middle" font-size="12">12-27b</text>
-<line x1="730.0" y1="796" x2="730.0" y2="1076" stroke="#ddd"/>
+<line x1="730.0" y1="796" x2="730.0" y2="1076" stroke="#c8c8c8"/>
 <text x="730.0" y="1094" text-anchor="middle" font-size="12">12-28</text>
-<line x1="895.0" y1="796" x2="895.0" y2="1076" stroke="#ddd"/>
+<line x1="895.0" y1="796" x2="895.0" y2="1076" stroke="#c8c8c8"/>
 <text x="895.0" y="1094" text-anchor="middle" font-size="12">12-28b</text>
-<line x1="1060.0" y1="796" x2="1060.0" y2="1076" stroke="#ddd"/>
+<line x1="1060.0" y1="796" x2="1060.0" y2="1076" stroke="#c8c8c8"/>
 <text x="1060.0" y="1094" text-anchor="middle" font-size="12">12-28c</text>
-<line x1="70" y1="1065.5571551529895" x2="1060" y2="1065.5571551529895" stroke="#f0f0f0"/>
+<line x1="70" y1="1065.5571551529895" x2="1060" y2="1065.5571551529895" stroke="#d9d9d9"/>
 <text x="62" y="1069.5571551529895" text-anchor="end" font-size="11">0.8</text>
-<line x1="70" y1="1027.44540725701" x2="1060" y2="1027.44540725701" stroke="#f0f0f0"/>
+<line x1="70" y1="1027.44540725701" x2="1060" y2="1027.44540725701" stroke="#d9d9d9"/>
 <text x="62" y="1031.44540725701" text-anchor="end" font-size="11">0.9</text>
-<line x1="70" y1="951.221911465051" x2="1060" y2="951.221911465051" stroke="#f0f0f0"/>
+<line x1="70" y1="951.221911465051" x2="1060" y2="951.221911465051" stroke="#d9d9d9"/>
 <text x="62" y="955.221911465051" text-anchor="end" font-size="11">1.1</text>
-<line x1="70" y1="913.1101635690715" x2="1060" y2="913.1101635690715" stroke="#f0f0f0"/>
+<line x1="70" y1="913.1101635690715" x2="1060" y2="913.1101635690715" stroke="#d9d9d9"/>
 <text x="62" y="917.1101635690715" text-anchor="end" font-size="11">1.2</text>
-<line x1="70" y1="874.9984156730919" x2="1060" y2="874.9984156730919" stroke="#f0f0f0"/>
+<line x1="70" y1="874.9984156730919" x2="1060" y2="874.9984156730919" stroke="#d9d9d9"/>
 <text x="62" y="878.9984156730919" text-anchor="end" font-size="11">1.3</text>
-<line x1="70" y1="836.8866677771125" x2="1060" y2="836.8866677771125" stroke="#f0f0f0"/>
+<line x1="70" y1="836.8866677771125" x2="1060" y2="836.8866677771125" stroke="#d9d9d9"/>
 <text x="62" y="840.8866677771125" text-anchor="end" font-size="11">1.4</text>
 <path d="M70.0,1029.8 L235.0,1019.6 L400.0,1034.6 L565.0,1035.5 L730.0,885.1 L895.0,836.5 L1060.0,857.7" fill="none" stroke="#333" stroke-width="2.5"/>
 <circle cx="70.0" cy="1029.8" r="4" fill="#333"/>
