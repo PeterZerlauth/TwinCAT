@@ -693,3 +693,9 @@ The following items were identified during review:
   - `Set` is now test-only; refactor it to delegate to `SetWithOld` to unify rules.
   - Implemented: `Set` is a thin wrapper over `SetWithOld` (discards the old
     value), so the READONLY/size/not-found rules live in one place.
+
+- [ ] **Deferred: shared named layouts / type registry** (P3 of the
+  2026-12-28 type-system work). Reflect symbols currently derive their
+  layout per registration; a registry of named PLC layouts (shared by
+  struct/array/reflect symbols, uploadable via the symbol-info groups)
+  remains open. Also deferred: `ads:"size=N"` tag sugar.

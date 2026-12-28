@@ -60,9 +60,14 @@ example lives in `cmd/adsserver`.
 
 | Method | Description |
 |---|---|
-| `AddSymbol(name string, dataType uint32, value []byte) error` | Writable symbol. |
-| `AddReadOnlySymbol(name string, dataType uint32, value []byte) error` | Rejects WRITE/WRITE_CONTROL. |
-| `AddSymbolWithTypeName(name, dataType uint32, typeName string, value []byte) error` | Explicit PLC type name (e.g. enums). |
+| `AddSymbol(name string, dataType uint32, value any) error` | Writable symbol; `[]byte` is the raw image, else encoded by type. |
+| `AddReadOnlySymbol(name string, dataType uint32, value any) error` | Rejects WRITE/WRITE_CONTROL. |
+| `AddSymbolWithTypeName(name, dataType uint32, typeName string, value any) error` | Explicit PLC type name (e.g. enums). |
+| `AddReflectSymbol(name string, value any) error` | Wire layout from the value's Go type; a pointer source binds the value live (reads encode from, writes decode into it). |
+| `AddReadOnlyReflectSymbol(name string, value any) error` | Reflect symbol, write-protected. |
+| `AddStringSymbol(name string, size int, value string) error` | STRING buffer (+ read-only variant). |
+| `AddWStringSymbol(name string, size int, value string) error` | WSTRING buffer (UTF-16, size even ≥ 2; + read-only variant). |
+| `AddEnumSymbol(name, typeName string, baseDT uint32, value any) error` | Enum-typed symbol with an explicit PLC type name. |
 | `AddStructSymbol(name string, fields ...ads.StructField) error` | Struct BIGTYPE (+ read-only variant). |
 | `AddArraySymbol(name string, dataType uint32, values []any) error` | Fixed-size array BIGTYPE (+ read-only variant). |
 | `Table() *SymbolTable` | The backing table: `Add`, `Get`, `Set`, `ReadWrite`, `UploadInfo`, `UploadBlob`, `Download`, `InfoByName`. |
@@ -70,6 +75,9 @@ example lives in `cmd/adsserver`.
 
 Duplicates are rejected. `Set`/`Get` access values by name; `Set` on a
 symbol with live notifications pushes the new value to ONCHA subscribers.
+Pointer-bound reflect symbols stay live: reads re-encode from the Go
+value and writes decode into it (the owner synchronizes their own
+concurrent access); symbol download rejects redeclaring them.
 
 ## State
 

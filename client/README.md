@@ -50,11 +50,14 @@ timeout `ads.DefaultTimeout` (5 s).
 | `WriteArray(name string, elemDT uint32, values []any) error` | Write a fixed-size array. |
 | `ReadStruct(name string, fields ...ads.StructField) ([]any, error)` | Read a BIGTYPE struct as positional packed members. |
 | `WriteStruct(name string, fields ...ads.StructField) error` | Write a BIGTYPE struct. |
+| `ReadReflect(name string, ptr any) error` | Read into a Go value (non-nil pointer); the symbol's type and size must match the target's layout. |
+| `WriteReflect(name string, value any) error` | Write a Go value (pointer or plain); encoded by its type's layout. |
 
 `ReadValue`/`WriteValue` accept the 11 scalar Go types (bool, int/uint 8–64,
 float32/64) plus `string` (mapped to NUL-terminated STRING/WSTRING buffers);
 the symbol's ADS type and wire size are verified to match `T` before any
-traffic. Structs are not supported there — use `ReadStruct`/`WriteStruct`.
+traffic. Structs are not supported there — use `ReadStruct`/`WriteStruct`,
+or `ReadReflect`/`WriteReflect` to move whole Go types across the wire.
 They are package-level functions rather than methods because Go does not
 allow type parameters on methods (same shape as `binary.Read`).
 

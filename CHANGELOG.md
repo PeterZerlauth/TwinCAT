@@ -3,6 +3,24 @@
 ## [Unreleased — 2026-12-28]
 
 ### Added
+- **Go type-system symbols (server + client)**: the wire layout can now
+  come from a Go type. `ads` gains a reflection codec — `ReflectType`,
+  `ReflectBase`, `ReflectEncode`, `ReflectDecode`, `ScalarDT` — packing
+  scalars, nested structs, and fixed arrays into the packed LE BIGTYPE
+  image (`[N]byte`/`[N]uint16` ride as STRING/WSTRING buffers). Server
+  `AddReflectSymbol`/`AddReadOnlyReflectSymbol` register such symbols; a
+  **pointer source binds the value live** — reads re-encode from the Go
+  value and writes decode into it under the table lock (the owner
+  synchronizes their own concurrent access); plain values are an
+  encode-once snapshot. Symbol download rejects redeclaring live-bound
+  symbols. Client `ReadReflect(name, ptr)`/`WriteReflect(name, value)`
+  move whole Go types across the wire with strict type+size drift checks.
+- **Server value ergonomics**: `Add`/`AddSymbol`/`AddWithTypeName`/
+  `AddSymbolWithTypeName`/`AddReadOnlySymbol` accept `any` — `[]byte`
+  stays the raw image (fully backward compatible), anything else encodes
+  via the data type. New `AddStringSymbol`/`AddWStringSymbol` (PLC
+  STRING/WSTRING buffers) and `AddEnumSymbol` (explicit PLC type name),
+  each with read-only variants at table and server level.
 - **Router zero-config defaults**: `NewRouter` accepts a missing config
   file — the router starts with defaults instead of failing: `Name` =
   local hostname, `NetId` = first non-loopback IPv4 + `.1.1` (derived at
