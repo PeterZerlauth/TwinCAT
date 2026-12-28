@@ -715,9 +715,76 @@ snapshot `results/2026-12-27b.csv`; development graph in
   CSV carries 4 orphan `cxx,control` rows. Fix options: filter C++ rows
   to the Go command set, or re-add `control` to the Go sweep via
   `ReadState`+`WriteControl`.
-- Candidate follow-ups (not scheduled): trim the small-request path
+- Candidate follow-ups: trim the small-request path
   (deadline/timer/allocation budget), profile `SymbolUploadBlob`,
-  resolve the `control` drift, longer windows for regression detection.
+  resolve the `control` drift — all three implemented 2026-12-28 (next
+  section); longer windows for regression detection still open.
+
+## Performance work + full run 2026-12-28 — done (2026-12-28)
+
+The 12-27 evening follow-ups were implemented, plus a server write-path
+rework; the full sweep re-run the same day flipped parity from 0.88 to
+**1.27 geomean**. Numbers and method: `benchmark/README.md` § Results;
+snapshot `results/2026-12-28.csv`; trend `results/development.svg`.
+
+### Hot-path optimizations (committed 2026-12-27/28)
+
+- **client `813c080`** — reuse the response timer + buffer frame reads on
+  the request path (the 12-27 small-payload budget: two deadline calls +
+  one timer + ~2.3 KiB per round trip).
+- **server `57aa977`** — buffer frame reads in `Serve`.
+- **ads/server `2adb7ba`** — encode symbol entries without per-entry
+  allocation (the `BenchmarkSymbolUploadBlob` hotspot: 1014 allocs/op,
+  253 KiB/op).
+- **server `acb8d39`** — copy-on-write values + no-copy read views:
+  writes publish fresh value arrays; reads hand out live slice headers
+  under the lock and read the immutable array lock-free (public
+  `Get`/`GetByHandle` still deep-copy). 1 MiB read path ~309→121 µs,
+  3→1 allocs/op.
+- **server `0bdb5af`** — drop the redundant value clone in the
+  write/read handlers: by-name writes skip the `Get` deep clone (the
+  name is already in hand); handle writes resolve the name via
+  `nameByHandle` without copying the value. The old path cloned the
+  whole value under the global table lock twice per write.
+- **server `e2cad61`** — copy large values (≥512 B) outside the table
+  lock: validate under the lock → copy the request-local value outside →
+  revalidate + publish under a second hold (revalidation matters: symbol
+  download 0xF00C can resize/lock a symbol between the phases). Small
+  values keep the single hold. Motivated by the concurrent-write probe
+  (`benchmark/concurrent_test.go`, `83dcf35`): 2 writers reached only
+  0.45–0.60× single-writer throughput, 8 writers 0.09–0.15×.
+- **server `7bfa9c5`** — fuse handle writes (resolve+publish in one lock
+  hold below the COW threshold; large-value writes 3→2 holds) and skip
+  the ONCHA notification scan entirely when the atomic watcher count is
+  zero (no mutex, no map scan per write).
+
+### Harness alignment
+
+- **`071a7c1`** — drop `control` from the C++ command set (resolves the
+  12-27 "control drift" finding; both clients cover the same 14
+  commands; `latest.csv` filtered).
+- **`83dcf35`** — concurrent write scaling probe (N goroutines, one
+  symbol table, per-writer counters; evidence for the COW work above).
+
+### Full run 2026-12-28 (sweep F)
+
+272 rows (136 cells × 2 clients), zero errors. **Parity geomean 1.27**
+(was 0.88 on 12-27): small payloads 1 B–1 KiB ~1.5×, large writes /
+read-writes remain the gap (~0.86× geomean; worst cells 0.65–0.69×:
+`write_name` 1 MiB c4, `rw_hnd` 64 KiB c1); `notify_push` geomean 0.98.
+Cap-controlled A/B probes attribute +41–67% (64 B) and +5–21% (1 KiB)
+of the write-cell lift to the server work above. **Environment caveat:**
+first run under the 4-core thermal cap (`GOMAXPROCS=4`) — the in-process
+Go sweep's conc=64 cells run ~3× the pre-cap runs while the
+GOMAXPROCS-immune C++ client stays flat; re-measure on a cool machine
+before acting on the 1 MiB numbers. The re-measurement probe (same day,
+snapshot `results/2026-12-28b.csv`) lands at geomean **1.40** and
+confirms the large-payload gap is real but milder than the baseline:
+all but one of the 24 large write/read-write cells sit at 0.64–0.94×
+(the exception `write_name` 1 MiB c1 at 1.09×), while the baseline's
+worst 0.65–0.69× do not reproduce exactly — these cells swing ±0.15
+run-to-run. READMEs refreshed against this run (`5017b45`); the main
+README later slimmed to an overview (`470e047`).
 
 ## Code scanning — alert #1, disabled certificate check (2026-12-28)
 
@@ -871,7 +938,8 @@ Everything needed before tagging a first (1.0.0) release:
       `macos-latest` CI matrix, darwin release targets.
 - [x] **README parity:** `server/README.md` and `router/README.md`
       written (public API + config format, matching `client/README.md`);
-      root README links updated.
+      root README links updated; main README slimmed to a short overview
+      2026-12-28 (`470e047`).
 - [x] **Full validation gate:** gofmt, vet, `go test -race ./...`,
       C++ harness (`-tags cxx`), golangci-lint, staticcheck — all green
       (2026-12-27: harness 55 PASS / 0 SKIP / 0 FAIL).
