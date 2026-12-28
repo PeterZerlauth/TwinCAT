@@ -14,35 +14,6 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
-func reportf(report *os.File, format string, args ...any) {
-	fmt.Printf(format, args...)
-	fmt.Fprintf(report, format, args...)
-}
-
-func testResult(report *os.File, name string, err error) bool {
-	if err != nil {
-		reportf(report, "[FAIL] %s: %v\n", name, err)
-		return false
-	}
-
-	reportf(report, "[PASS] %s\n", name)
-	return true
-}
-
-func finish(report *os.File, failed bool) {
-	fmt.Fprintf(report, "\n## Overall Result\n\n")
-
-	if failed {
-		reportf(report, "Overall status: FAIL\n")
-	} else {
-		reportf(report, "Overall status: PASS\n")
-	}
-
-	reportf(report, "\nTest completed at: %s\n",
-		time.Now().Format("2006-01-02 15:04:05"))
-	fmt.Printf("\nResult report written to result.md\n")
-}
-
 func main() {
 	report, err := os.Create("result.md")
 	if err != nil {
@@ -397,7 +368,7 @@ func main() {
 
 	addIn := struct{ A, B int32 }{A: 20, B: 22}
 	addOut := struct{ Sum int32 }{}
-	if err := c.InvokeRpcMethod("MAIN.fbRpc", "Add", &addIn, &addOut); !testResult(report, "InvokeRpcMethod Add(20, 22)", err) {
+	if err := c.InvokeRpcMethod("MAIN.fbRpc", "M_Add", &addIn, &addOut); !testResult(report, "InvokeRpcMethod Add(20, 22)", err) {
 		failed = true
 	} else {
 		reportf(report, "- Add(20, 22) = %d\n", addOut.Sum)
@@ -495,4 +466,33 @@ func main() {
 	}
 
 	finish(report, failed)
+}
+
+func reportf(report *os.File, format string, args ...any) {
+	fmt.Printf(format, args...)
+	fmt.Fprintf(report, format, args...)
+}
+
+func testResult(report *os.File, name string, err error) bool {
+	if err != nil {
+		reportf(report, "[FAIL] %s: %v\n", name, err)
+		return false
+	}
+
+	reportf(report, "[PASS] %s\n", name)
+	return true
+}
+
+func finish(report *os.File, failed bool) {
+	fmt.Fprintf(report, "\n## Overall Result\n\n")
+
+	if failed {
+		reportf(report, "Overall status: FAIL\n")
+	} else {
+		reportf(report, "Overall status: PASS\n")
+	}
+
+	reportf(report, "\nTest completed at: %s\n",
+		time.Now().Format("2006-01-02 15:04:05"))
+	fmt.Printf("\nResult report written to result.md\n")
 }

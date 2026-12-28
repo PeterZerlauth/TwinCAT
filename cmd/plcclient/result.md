@@ -1,11 +1,13 @@
 # PLC ADS Client Test Results
 
-- **Date:** 2026-12-28 21:14:46
+- **Date:** 2026-12-28 21:59:27
 - **AMS Net ID:** `127.0.0.1.1.1`
 - **ADS Port:** `851`
 - **Library:** `github.com/PeterZerlauth/TwinCAT`
 
-> **Note:** This test suite writes to `MAIN.byByte` and `MAIN.arrDint`.
+> **Note:** This suite writes to `MAIN.byByte`, `MAIN.arrDint`, `MAIN.stTest`,
+> `MAIN.sText`, `MAIN.sWText`, `MAIN.byWord`, `MAIN.rReal`, `MAIN.bBool`
+> and calls methods on `MAIN.fbRpc`.
 > Run it only against a PLC where these writes are safe.
 
 ## Test Results
@@ -48,17 +50,17 @@
 [PASS] Read symbol LREAL_CONST.NAN
 | `LREAL_CONST.NAN` | `[0 0 0 0 0 0 248 255]` |
 [PASS] Read symbol MAIN.arrDint
-| `MAIN.arrDint` | `[0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
+| `MAIN.arrDint` | `[100 0 0 0 200 0 0 0 44 1 0 0 144 1 0 0]` |
 [PASS] Read symbol MAIN.bBool
-| `MAIN.bBool` | `[0]` |
+| `MAIN.bBool` | `[1]` |
 [PASS] Read symbol MAIN.byByte
 | `MAIN.byByte` | `[44]` |
 [PASS] Read symbol MAIN.byWord
-| `MAIN.byWord` | `[0 0]` |
+| `MAIN.byWord` | `[210 4]` |
 [PASS] Read symbol MAIN.fbRpc
 | `MAIN.fbRpc` | `[160 253 5 7 135 198 255 255 0 0 0 0 0 0 0 0]` |
 [PASS] Read symbol MAIN.rReal
-| `MAIN.rReal` | `[0 0 0 0]` |
+| `MAIN.rReal` | `[0 0 96 64]` |
 [PASS] Read symbol MAIN.stTest
 | `MAIN.stTest` | `[0 0 0 0 0 0 0 0 0 0 0 0]` |
 [PASS] Read symbol TwinCAT_PreventOnlineChangeGvl.PlcProfilerActive
@@ -70,9 +72,9 @@
 [PASS] Read symbol TwinCAT_SystemInfoVarList.__PlcTask
 | `TwinCAT_SystemInfoVarList.__PlcTask` | `[2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
 [PASS] Read symbol TwinCAT_SystemInfoVarList._AppInfo
-| `TwinCAT_SystemInfoVarList._AppInfo` | `[0 32 80 8 1 0 0 0 0 0 0 0 0 0 0 0 83 3 1 0 118 190 50 107 0 0 0 0 1 1 0 0 160 75 29 241 134 198 255 255 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 80 111 114 116 95 56 53 49 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 85 110 116 105 116 108 101 100 49 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
+| `TwinCAT_SystemInfoVarList._AppInfo` | `[0 32 80 8 1 0 0 0 0 0 0 0 0 0 0 0 83 3 1 0 118 190 50 107 0 0 0 0 0 1 0 0 160 75 29 241 134 198 255 255 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 80 111 114 116 95 56 53 49 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 85 110 116 105 116 108 101 100 49 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
 [PASS] Read symbol TwinCAT_SystemInfoVarList._TaskInfo
-| `TwinCAT_SystemInfoVarList._TaskInfo` | `[1 32 80 8 160 134 1 0 20 0 94 1 192 240 167 0 128 30 149 32 80 55 210 11 11 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 85 110 116 105 116 108 101 100 49 95 80 108 99 84 97 115 107 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
+| `TwinCAT_SystemInfoVarList._TaskInfo` | `[1 32 80 8 160 134 1 0 20 0 94 1 4 8 172 0 128 152 162 88 192 57 210 11 12 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 85 110 116 105 116 108 101 100 49 95 80 108 99 84 97 115 107 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
 [PASS] Read symbol TwinCAT_SystemInfoVarList._TaskOid_PlcTask
 | `TwinCAT_SystemInfoVarList._TaskOid_PlcTask` | `[48 0 1 2]` |
 [PASS] Read symbol TwinCAT_SystemInfoVarList._TaskPouOid_PlcTask
@@ -110,7 +112,10 @@ Total symbols: 27
 
 ### Array Read/Write
 
-[FAIL] WriteArray MAIN.arrDint: ads: client.Write: symbol version invalid (0x0711)
+[PASS] WriteArray MAIN.arrDint
+[PASS] ReadArray after WriteArray
+- Array values: [100 200 300 400]
+[PASS] Verify array values
 
 ### Handle-Based Read/Write
 
@@ -122,7 +127,13 @@ Total symbols: 27
 [PASS] ReadByHandle after WriteByHandle
 - Read-back bytes: [43]
 [PASS] Verify handle write value is 43
-[FAIL] ReadWriteByHandle MAIN.byByte: ads: client.ReadWrite: symbol not found (0x0710)
+
+### Atomic Handle Resolution
+
+- TC3 serves atomic RW on 0xF003 (name to handle); value RW on 0xF005 stays separate.
+[PASS] ReadWrite 0xF003 for MAIN.byWord handle
+- Handle from atomic RW: 1006632975
+[PASS] DeleteHandle atomic handle
 
 ### Name-Based Raw Read/Write
 
@@ -133,18 +144,44 @@ Total symbols: 27
 - Read-back bytes: [44]
 [PASS] Verify name write value is 44
 
-### Raw ReadWrite
+### String Read/Write
 
-[FAIL] ReadWrite MAIN.byByte: ads: client.ReadWrite: symbol not found (0x0710)
+[FAIL] WriteAny MAIN.sText: ads: client.ReadWrite: symbol not found (0x0710)
+[FAIL] WriteAny MAIN.sWText: ads: client.ReadWrite: symbol not found (0x0710)
+[FAIL] WriteValue[string] MAIN.sText: ads: client.ReadWrite: symbol not found (0x0710)
+
+### Struct Read/Write
+
+[FAIL] WriteStruct MAIN.stTest: client.WriteStruct: MAIN.stTest is a 12-byte struct, got 9 bytes of fields
+
+### PLC Method Calls
+
+[FAIL] InvokeRpcMethod NoOp: client.InvokeRpcMethod: MAIN.fbRpc#NoOp: ads: client.ReadWrite: symbol not found (0x0710)
+[FAIL] InvokeRpcMethod Add(20, 22): client.InvokeRpcMethod: MAIN.fbRpc#M_Add: ads: client.ReadWrite: symbol not found (0x0710)
+
+### Remaining Variables
+
+[PASS] WriteAny MAIN.byWord
+[PASS] ReadAny MAIN.byWord
+- MAIN.byWord read-back: 1234
+[PASS] Verify MAIN.byWord value
+[PASS] WriteAny MAIN.rReal
+[PASS] ReadAny MAIN.rReal
+- MAIN.rReal read-back: 3.5
+[PASS] Verify MAIN.rReal value
+[PASS] WriteAny MAIN.bBool
+[PASS] ReadAny MAIN.bBool
+- MAIN.bBool read-back: true
+[PASS] Verify MAIN.bBool value
 [PASS] DeleteHandle MAIN.byByte
 
 ### ADS Notifications
 
 [PASS] AddNotification MAIN.byByte
-- Notification handle: 2
+- Notification handle: 4
 [PASS] Receive ADS notification sample
-- Timestamp: 2026-12-28 21:14:56.86 +0100 CET
-- Handle: 2
+- Timestamp: 2026-12-28 21:59:37.88 +0100 CET
+- Handle: 4
 - Value: [44]
 [PASS] DeleteNotification
 
@@ -156,4 +193,4 @@ Total symbols: 27
 
 Overall status: FAIL
 
-Test completed at: 2026-12-28 21:14:46
+Test completed at: 2026-12-28 21:59:27
