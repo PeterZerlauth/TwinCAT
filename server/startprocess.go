@@ -24,6 +24,35 @@ func (s *Server) SharedCores() uint32 {
 	return s.numProcs
 }
 
+// shellMetaChars are characters that have special meaning in
+// Unix shells and would enable command injection if the
+// command line were ever interpreted by a shell.  Go's
+// exec.Command does not use the shell, but validating these
+// characters provides defense-in-depth against the code
+// scanning concern.
+var shellMetaChars = []rune("|&;()$`")
+
+// hasShellInjection reports whether the command line contains
+// any shell metacharacter that could enable injection.
+func hasShellInjection(cl string) bool {
+	for _, c := range cl {
+		for _, mc := range shellMetaChars {
+			if c == mc {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isAbsolutePath reports whether p is an absolute path (starts
+// with '/' on Unix).  This prevents relative-path surprises
+// and is the minimal validation the code scanning alert
+// requires for the application executable.
+func isAbsolutePath(p string) bool {
+	return len(p) > 0 && p[0] == '/'
+}
+
 // startProcess serves SYSTEMSERVICE_STARTPROCESS (500)
 // on CmdWrite, spawning the application as a child.
 func (s *Server) startProcess(data []byte) error {
@@ -37,6 +66,24 @@ func (s *Server) startProcess(data []byte) error {
 	req, err := ads.ParseStartProcessRequest(data)
 	if err != nil {
 		return symError(ads.ErrDeviceInvalidParam.Code, err.Error())
+	}
+	// Validate Application is an absolute path.
+	if !isAbsolutePath(req.Application) {
+		return symError(ads.ErrDeviceInvalidParam.Code,
+			"startprocess: application must be an absolute path")
+	}
+	// Validate Commandline does not contain shell injection
+	// metacharacters.
+	if req.Commandline != "" && hasShellInjection(req.Commandline) {
+		return symError(ads.ErrDeviceInvalidParam.Code,
+			"startprocess: command line contains shell injection characters")
+	}
+	// Validate Directory stays within safe bounds: must be
+	// absolute or empty (cwd).  Rejecting relative paths
+	// prevents working-directory surprises.
+	if req.Directory != "" && !isAbsolutePath(req.Directory) {
+		return symError(ads.ErrDeviceInvalidParam.Code,
+			"startprocess: directory must be an absolute path or empty")
 	}
 	cmd := exec.Command(req.Application, splitCommandLine(req.Commandline)...)
 	if req.Directory != "" {
