@@ -357,6 +357,7 @@ github.com/PeterZerlauth/TwinCAT
 ├─ roadmap.md              (this file — master plan)
 ├─ GO-PORT-ANALYSIS.md     (C++ analysis, all files)
 ├─ ads/                    (protocol package + roadmap.md)
+├─ logging/                (shared logger package — planned 2026-12-28)
 ├─ router/                 (router service + roadmap.md)
 ├─ client/                 (sync client + roadmap.md)
 ├─ server/                 (ADS server + roadmap.md)
@@ -745,16 +746,20 @@ default**, activated per package with `client.Logging(true)`,
 `server.Logging(true)`, `router.Logging(true)`. Simple `fmt.Printf`-style
 output, no extras; every line starts with `[functionName] ...`.
 
-Design sketch (exploration 2026-12-28; not implemented):
+Design sketch (exploration 2026-12-28; logger structure fixed by user
+decision 2026-12-28 — one shared logger in a root `logging/` folder;
+package created 2026-12-28, wiring pending):
 
-- **API:** package-level `Logging(enabled bool)` in each package, backed by
-  an `atomic.Bool` — togglable at any time, no coupling between packages.
+- **API:** package-level `Logging(enabled bool)` in each package, toggling
+  a package-held `*logging.Logger` — each package creates its own instance,
+  so the three switches stay independent (per-instance `atomic.Bool`,
+  togglable at any time).
 - **Output:** `fmt.Fprintf(os.Stderr, "[fn] ...\n", ...)` (keeps stdout
   clean for service use); `fn` = short function name via `runtime.Caller(1)`
   (strip module path and `(*Type).` receiver).
 - **Zero cost when off — the refactor risk:** an unguarded variadic `logf`
   still boxes its args (heap allocs) when disabled, so every call site must
-  be guarded `if logging() { logf(...) }`. The hot paths — client
+  be guarded `if log.Enabled() { log.Logf(...) }`. The hot paths — client
   `request`/`requestSplit` (`client/client.go`), server `HandleFrame`
   dispatch, router frame forwarding — must stay allocation-free while off.
 - **Coverage (the "advanced" part), log at event boundaries, not per byte:**
@@ -770,14 +775,27 @@ Design sketch (exploration 2026-12-28; not implemented):
     alloc/release (incl. client ports 30000–30127), frame forwarding with
     src/dst NetId+port and cmd, route add/del, TLS handshake, fingerprint
     check, TlsConnectInfo exchange.
-- **Structure:** one `logging.go` per package (no shared `internal/` package
-  — matches the repo's duplicate-over-abstract convention); no intermediate
-  wrapper functions (they would shadow the real function name in the
-  prefix); ~60–100 call sites across the three packages.
-- **Tests:** per-package toggle test — swap `os.Stderr`, assert the
-  `[fn]` prefix format, assert silence when off; black-box in
-  `client/test/` + `server/test/`, in-package for `router/` (router tests
-  stay white-box).
+- **Structure (user decision 2026-12-28 — one logger everywhere, superseding
+  the per-package duplication sketch):** create a `logging/` folder in the
+  repo root holding the single shared logger package:
+  - `logging.New() *Logger` — client, server, and router each hold their own
+    instance, so the three `Logging(bool)` switches stay independent.
+  - `(*Logger).Logf(format, args...)` — `runtime.Caller(1)` extracts the
+    calling function's name for the `[fn]` prefix; call sites use `Logf`
+    directly (no wrapper functions — they would shadow the real function
+    name).
+  - `(*Logger).Enabled() bool` — the when-off guard.
+  - A root-level (non-`internal/`) package is importable by module
+    consumers, so the logger becomes public module API — accepted.
+  - ~60–100 call sites across the three packages.
+- **Implementation order:** (1) `logging/` folder + package + tests —
+  DONE 2026-12-28 (`logging/logging.go`); (2) wire client; (3) wire
+  server; (4) wire router — gates after each step.
+- **Tests:** `logging/` package tests (prefix format, caller-name
+  extraction, toggle, silence when off); per-package toggle test — swap
+  `os.Stderr`, assert the `[fn]` prefix, assert silence when off;
+  black-box in `client/test/` + `server/test/`, in-package for `router/`
+  (router tests stay white-box).
 - **Gates:** full suite + cxx harness (logging off = zero behavior change);
   quick benchmark A/B to confirm no off-path regression on the hot paths.
 - **Open questions:** `-log` flag on the three `cmd/` binaries (without one
