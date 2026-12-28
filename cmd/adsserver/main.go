@@ -68,14 +68,6 @@ func main() {
 	_ = fileDir
 	_ = enableProc
 
-	if err := s.Start(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	defer s.Stop()
-
-	fmt.Printf("Server started: name=%s, port=%d\n", *name, *port)
-
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sig)
@@ -85,5 +77,12 @@ func main() {
 		s.Stop()
 	}()
 
-	select {}
+	fmt.Printf("Starting server: name=%s, port=%d\n", *name, *port)
+
+	// Start registers on the router and blocks until
+	// Stop (signal) or the conn dies.
+	if err := s.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 }

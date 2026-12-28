@@ -2,7 +2,33 @@
 
 ## [Unreleased — 2026-12-28]
 
+### Added
+- **Router zero-config defaults**: `NewRouter` accepts a missing config
+  file — the router starts with defaults instead of failing: `Name` =
+  local hostname, `NetId` = first non-loopback IPv4 + `.1.1` (derived at
+  `Start`; clear error when the host has none), `TcpPort` 48898,
+  `TlsPort` 8016, Secure ADS off. Sparse configs take the same defaults
+  for absent fields. `validate()` no longer requires `AmsRouter.NetId`.
+- **Benchmark baseline 2026-12-28e promoted** (`results/latest.csv` +
+  dated copy): the first three-column run (Go + C++ AdsLib + C# full
+  stack, 387 rows). Parity geomean 1.41 over the 136 go/cxx cells; the
+  C# full-stack column measures 3.2–20.2× behind per command, and its
+  sweep stops at the known concurrent 1 MiB write drop. Charts
+  regenerated (`parity.svg`, nine-run `development.svg`).
+
 ### Changed
+- **Breaking client rename**: `client.SymbolInfo` → `client.ReadSymbol` —
+  C# parity (`ReadSymbol(name)` returns the symbol's type/size/flags info).
+  Pure rename: no behavior or wire change; internal consumers, all test
+  suites, and the docs updated (step 2 of the rename plan in
+  `client/roadmap.md`).
+- **Breaking client typed-I/O rename**: `client.Read` → `client.ReadAny`
+  and `client.Write` → `client.WriteAny` — C# parity (Beckhoff's `ReadAny`
+  is the dynamic-type read), and it frees the bare `Read`/`Write` names for
+  the raw wire pair in the planned follow-up (`ReadRaw` → `Read`,
+  `WriteRaw` → `Write`; see the rename plan in `client/roadmap.md`). Pure
+  rename: no behavior or wire change; all call sites, tests, and the READMEs
+  updated in the same commit.
 - **Read-path deduplication**: `ReadRaw` and `ReadByName` shared the same
   request → parse → result-check → cache-invalidation → size-clamp block;
   it now lives in one `sendRead` helper (each caller passes its own

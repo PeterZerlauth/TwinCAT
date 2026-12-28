@@ -33,7 +33,8 @@ Runnable services: `cmd/adsrouter`, `cmd/adsserver`, `cmd/adsclient`.
 On one machine, three terminals are all it takes:
 
 ```bash
-config.json
+# 1. Router — binds TCP :48898 and owns the AMS port namespace.
+cat > config.json <<'EOF'
 {
   "AmsRouter": {
     "Name": "LocalSystem",
@@ -41,7 +42,7 @@ config.json
     "TcpPort": 48898
   }
 }
-
+EOF
 go run ./cmd/adsrouter -config config.json
 
 # 2. Server — registers on the local router and serves a small sample
@@ -54,7 +55,7 @@ go run ./cmd/adsclient
 
 The libraries are just as usable on their own: `server.NewServer` +
 `Table().Add(...)` + `Serve`, and `client.NewClient` + `Connect` + typed
-`Read`/`Write`.
+`ReadAny`/`WriteAny`.
 
 ## Coverage
 
@@ -72,9 +73,9 @@ S1–S4; pre-shared keys S5 are a documented gap — see
 The integration harness drives the Go stack with the vendored C++ AdsLib and
 Beckhoff's AdsTool CLI — byte-level wire parity (`integration/...`; one-time
 C++ build via `integration/*/cxx/build.sh`). The benchmark sweep (136 cells
-per client, 1 B–1 MiB, concurrency 1–64) has Go leading overall: parity
-geomean 1.27 on the 2026-12-28 run. Method and results:
-[benchmark/README.md](benchmark/README.md).
+per client, 1 B–1 MiB, concurrency 1–64, plus a C# full-stack baseline
+column) has Go leading overall: parity geomean 1.41 on the 2026-12-28e run.
+Method and results: [benchmark/README.md](benchmark/README.md).
 
 ## Testing
 
@@ -82,6 +83,7 @@ geomean 1.27 on the 2026-12-28 run. Method and results:
 go test -race -count=1 ./...           # full Go suite (the correctness gate)
 go test -tags cxx ./integration/...    # C++ AdsLib + AdsTool harnesses
 go test -tags benchmark ./benchmark/   # opt-in in-process microbenchmarks
+staticcheck ./...                      # static analysis (CI runs it on Linux)
 golangci-lint run                      # lint gate (CI runs it on Linux)
 ```
 
@@ -94,6 +96,7 @@ golangci-lint run                      # lint gate (CI runs it on Linux)
 | [server/README.md](server/README.md) | Server public API reference |
 | [SECURE_ADS_SPEC.md](SECURE_ADS_SPEC.md) | Secure ADS (TLS) specification |
 | [GO-PORT-ANALYSIS.md](GO-PORT-ANALYSIS.md) | File-by-file analysis of the C++ reference |
+| [deep_dive_cpp_vs_go.md](deep_dive_cpp_vs_go.md) | C++ vs Go design deep dive, benchmark topologies |
 | [benchmark/README.md](benchmark/README.md) | Benchmark harness, wire parity, results |
 | [CHANGELOG.md](CHANGELOG.md) | Version history |
 

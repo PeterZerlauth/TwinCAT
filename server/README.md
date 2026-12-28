@@ -23,10 +23,25 @@ if err := s.Start(); err != nil { // registers on 127.0.0.1:48898
 // blocks serving until Stop
 ```
 
-`Start` registers the server's port with the router (flipping the device
-from CONFIG to RUN) and then serves the connection; use `StartWithRouter`
-for a non-default router address, or `Register`/`Serve`/`HandleFrame` to
-embed the server in your own listener.
+`Start` does three things, in order: it dials the local router
+(`127.0.0.1:48898`, 5s dial / 10s registration timeouts), registers the
+server's AMS port — on success the device flips from CONFIG to RUN — and
+then serves the connection. It **blocks** until `Stop` closes the conn or
+the conn dies. After `Stop`, a `Start` returns an error wrapping
+`net.ErrClosed`; a `Stop` that races ahead of any `Start` is consumed at
+`Start` entry, so a stale shutdown cannot wedge startup.
+
+The symbol table is mutex-guarded and hands out deep copies, so
+`AddSymbol`/`Set` are safe to call while the server serves (e.g. from a
+control loop). `AddSymbol` rejects a value whose length does not match
+the data type (`ErrDeviceInvalidParam`) and duplicate names
+(`ErrDeviceExists`); handles are assigned in insertion order, 1-based.
+
+Use `StartWithRouter("host:port")` for a router elsewhere (the address is
+the router's, not the server's own port). To embed the server in your own
+listener — TLS, unix socket, an accepted conn — use `Register(conn)` +
+`Serve(conn)`, or `HandleFrame` for a single frame exchange. A runnable
+example lives in `cmd/adsserver`.
 
 ## Lifecycle
 

@@ -332,12 +332,16 @@ The router reads its identity and route table from a JSON config file
 Routes are loaded at startup and used by the dispatcher for remote NetIds
 (router R3/R5); no `--route` CLI flags.
 
-## Router default settings — zero-config (planned 2026-12-28)
+## Router default settings — zero-config (implemented 2026-12-28)
 
 User request: when no config is selected for the router, fall back to
-defaults instead of refusing to start — a zero-config router. **Planned,
-not yet implemented:** today `NewRouter` → `LoadConfig` fails hard when the
-file is missing and `validate()` requires `AmsRouter.NetId`.
+defaults instead of refusing to start — a zero-config router. **Done
+2026-12-28:** `NewRouter` treats a missing config file as zero-config
+(`ParseConfig("{}")` for the port defaults + `applyDefaults` for the
+hostname Name); `validate()` no longer requires `AmsRouter.NetId` — an
+empty NetId stays zero and `bind()` derives it from the host at Start
+(existing path). Tests: `TestNewRouterZeroConfig`,
+`TestNewRouterSparseConfig`, `TestRouterZeroNetIdDerivesAtStart`.
 
 Defaults to apply when the config (or a field) is absent:
 
