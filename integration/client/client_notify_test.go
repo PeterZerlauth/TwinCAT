@@ -111,7 +111,7 @@ func TestClientStringNotifications(t *testing.T) {
 		if len(s.Value) != 7 {
 			t.Fatalf("sample value = % X, want the whole 7-byte STRING buffer", s.Value)
 		}
-		v, derr := ads.DecodeValue(ads.DTString, s.Value)
+		v, derr := ads.DecodeValue(ads.STRING, s.Value)
 		if derr != nil {
 			t.Fatalf("decode STRING sample: %v", derr)
 		}
@@ -153,7 +153,7 @@ func TestClientStringNotifications(t *testing.T) {
 		if len(s.Value) != 6 {
 			t.Fatalf("sample value = % X, want the whole 6-byte WSTRING buffer", s.Value)
 		}
-		v, derr := ads.DecodeValue(ads.DTWString, s.Value)
+		v, derr := ads.DecodeValue(ads.WSTRING, s.Value)
 		if derr != nil {
 			t.Fatalf("decode WSTRING sample: %v", derr)
 		}

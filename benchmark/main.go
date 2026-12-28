@@ -119,11 +119,11 @@ func startBenchServer(r *router.Router, s *server.Server) (*sweepSetup, error) {
 	t := s.Table()
 	for _, size := range sweepSizes {
 		name := benchNameForSize(size)
-		if _, err := t.Add(name, ads.DTBigType, makePayload(size), true); err != nil {
+		if _, err := t.Add(name, ads.BIGTYPE, makePayload(size), true); err != nil {
 			return nil, fmt.Errorf("add %s: %w", name, err)
 		}
 	}
-	if _, err := t.Add(notifySymbol, ads.DTDInt, []byte{7, 0, 0, 0}, true); err != nil {
+	if _, err := t.Add(notifySymbol, ads.DINT, []byte{7, 0, 0, 0}, true); err != nil {
 		return nil, fmt.Errorf("add %s: %w", notifySymbol, err)
 	}
 

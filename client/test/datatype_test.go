@@ -17,12 +17,12 @@ func dtTestEntries() []ads.DataTypeEntry {
 			Version: 1, Name: "ST_Person", TypeName: "ST_Person",
 			Size: 8, BaseTypeId: 65,
 			SubEntries: []ads.DataTypeEntry{
-				{Name: "age", TypeName: "DINT", Size: 4, BaseTypeId: ads.DTDInt},
+				{Name: "age", TypeName: "DINT", Size: 4, BaseTypeId: ads.DINT},
 			},
 		},
 		{
 			Version: 1, Name: "E_Range", TypeName: "E_Range",
-			Size: 1, BaseTypeId: ads.DTByte, Flags: ads.DTFlagEnum,
+			Size: 1, BaseTypeId: ads.BYTE, Flags: ads.DTFlagEnum,
 			EnumValues: []ads.DataTypeEnumValue{
 				{Name: "low", Value: []byte{0}},
 				{Name: "high", Value: []byte{1}},

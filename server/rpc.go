@@ -94,12 +94,12 @@ func cloneRpcParams(in []rpcParam) []rpcParam {
 }
 
 // validateRpcParam checks one declared parameter.
-// allowVoid permits DTVoid as a return type only.
+// allowVoid permits VOID as a return type only.
 func validateRpcParam(what string, p rpcParam, allowVoid bool) error {
-	if allowVoid && p.DataType == ads.DTVoid {
+	if allowVoid && p.DataType == ads.VOID {
 		return nil
 	}
-	if p.DataType == ads.DTVoid {
+	if p.DataType == ads.VOID {
 		return symError(ads.ErrDeviceInvalidParam.Code,
 			fmt.Sprintf("register rpc %s: VOID is only valid as the return type", what))
 	}
@@ -232,7 +232,7 @@ func (s *Server) rpcCall(req ads.ReadWriteRequest) ([]byte, error) {
 	}
 	var b []byte
 	var retBytes []byte
-	if m.Ret.DataType != ads.DTVoid {
+	if m.Ret.DataType != ads.VOID {
 		retBytes, err = ads.RpcEncodeParam(m.Ret.DataType, m.Ret.Size, ret)
 		if err != nil {
 			return nil, symError(ads.ErrInvalidData.Code,

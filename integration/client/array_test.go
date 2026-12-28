@@ -16,13 +16,13 @@ func TestClientArrayRoundTrip(t *testing.T) {
 	netID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, netID)
 	s := startGoServer(t, r)
-	if err := s.AddArraySymbol("MAIN.arrDInt", ads.DTDInt, []any{int32(7), int32(8), int32(9)}); err != nil {
+	if err := s.AddArraySymbol("MAIN.arrDInt", ads.DINT, []any{int32(7), int32(8), int32(9)}); err != nil {
 		t.Fatalf("AddArraySymbol: %v", err)
 	}
 	c := newTestClient(t, r)
 
 	// Whole-array typed read returns three elements.
-	got, err := c.ReadArray("MAIN.arrDInt", ads.DTDInt)
+	got, err := c.ReadArray("MAIN.arrDInt", ads.DINT)
 	if err != nil {
 		t.Fatalf("ReadArray: %v", err)
 	}
@@ -41,10 +41,10 @@ func TestClientArrayRoundTrip(t *testing.T) {
 	}
 
 	// Typed whole-array write, then read it back.
-	if err := c.WriteArray("MAIN.arrDInt", ads.DTDInt, []any{int32(1), int32(2), int32(3)}); err != nil {
+	if err := c.WriteArray("MAIN.arrDInt", ads.DINT, []any{int32(1), int32(2), int32(3)}); err != nil {
 		t.Fatalf("WriteArray: %v", err)
 	}
-	got, err = c.ReadArray("MAIN.arrDInt", ads.DTDInt)
+	got, err = c.ReadArray("MAIN.arrDInt", ads.DINT)
 	if err != nil {
 		t.Fatalf("ReadArray after write: %v", err)
 	}
@@ -53,10 +53,10 @@ func TestClientArrayRoundTrip(t *testing.T) {
 	}
 
 	// A BOOL array round-trips the same path.
-	if err := s.AddArraySymbol("MAIN.arrBool", ads.DTBool, []any{true, false, true}); err != nil {
+	if err := s.AddArraySymbol("MAIN.arrBool", ads.BOOL, []any{true, false, true}); err != nil {
 		t.Fatalf("AddArraySymbol bool: %v", err)
 	}
-	got, err = c.ReadArray("MAIN.arrBool", ads.DTBool)
+	got, err = c.ReadArray("MAIN.arrBool", ads.BOOL)
 	if err != nil {
 		t.Fatalf("ReadArray bool: %v", err)
 	}
@@ -70,10 +70,10 @@ func TestClientArrayElementAccess(t *testing.T) {
 	netID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, netID)
 	s := startGoServer(t, r)
-	if _, err := s.Table().Add("MAIN.arrByte[0]", ads.DTByte, []byte{0xAA}, true); err != nil {
+	if _, err := s.Table().Add("MAIN.arrByte[0]", ads.BYTE, []byte{0xAA}, true); err != nil {
 		t.Fatalf("Add element 0: %v", err)
 	}
-	if _, err := s.Table().Add("MAIN.arrByte[1]", ads.DTByte, []byte{0xBB}, true); err != nil {
+	if _, err := s.Table().Add("MAIN.arrByte[1]", ads.BYTE, []byte{0xBB}, true); err != nil {
 		t.Fatalf("Add element 1: %v", err)
 	}
 	c := newTestClient(t, r)
@@ -101,25 +101,25 @@ func TestClientArrayErrors(t *testing.T) {
 	netID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, netID)
 	s := startGoServer(t, r)
-	if err := s.AddArraySymbol("MAIN.arrDInt", ads.DTDInt, []any{int32(7), int32(8), int32(9)}); err != nil {
+	if err := s.AddArraySymbol("MAIN.arrDInt", ads.DINT, []any{int32(7), int32(8), int32(9)}); err != nil {
 		t.Fatalf("AddArraySymbol: %v", err)
 	}
 	c := newTestClient(t, r)
 
 	// A wrong element count fails client-side.
-	if err := c.WriteArray("MAIN.arrDInt", ads.DTDInt, []any{int32(1)}); err == nil {
+	if err := c.WriteArray("MAIN.arrDInt", ads.DINT, []any{int32(1)}); err == nil {
 		t.Error("WriteArray with the wrong element count should fail")
 	}
 	// A non-array symbol is rejected by the typed API.
-	if _, err := c.ReadArray("MAIN.nCounter", ads.DTDInt); err == nil {
+	if _, err := c.ReadArray("MAIN.nCounter", ads.DINT); err == nil {
 		t.Error("ReadArray on a DINT symbol should fail")
 	}
 	// An unknown symbol fails at the handle lookup.
-	if _, err := c.ReadArray("MAIN.nope", ads.DTDInt); err == nil {
+	if _, err := c.ReadArray("MAIN.nope", ads.DINT); err == nil {
 		t.Error("ReadArray on an unknown symbol should fail")
 	}
 	// Variable-size element types are rejected.
-	if err := c.WriteArray("MAIN.arrDInt", ads.DTString, []any{"hi"}); err == nil {
+	if err := c.WriteArray("MAIN.arrDInt", ads.STRING, []any{"hi"}); err == nil {
 		t.Error("WriteArray with a STRING element type should fail")
 	}
 }

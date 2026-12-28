@@ -45,13 +45,13 @@ func Field(name string, dataType uint32, value any) StructField {
 // StringField declares a STRING struct field.
 // Size is the NUL-terminated buffer size (≥ 1).
 func StringField(name string, size int, value string) StructField {
-	return StructField{Name: name, DataType: DTString, Size: size, Value: value}
+	return StructField{Name: name, DataType: STRING, Size: size, Value: value}
 }
 
 // WStringField declares a WSTRING struct field.
 // Size is the UTF-16 buffer size (even, ≥ 2).
 func WStringField(name string, size int, value string) StructField {
-	return StructField{Name: name, DataType: DTWString, Size: size, Value: value}
+	return StructField{Name: name, DataType: WSTRING, Size: size, Value: value}
 }
 
 // FieldValues extracts each field's Value in order.
@@ -67,12 +67,12 @@ func FieldValues(fields []StructField) []any {
 // false for BIGTYPE, VOID or unknown types.
 func StructFieldSize(f StructField) (int, bool) {
 	switch f.DataType {
-	case DTString:
+	case STRING:
 		if f.Size < 1 {
 			return 0, false
 		}
 		return f.Size, true
-	case DTWString:
+	case WSTRING:
 		if f.Size < 2 || f.Size%2 != 0 {
 			return 0, false
 		}
@@ -87,7 +87,7 @@ func StructFieldSize(f StructField) (int, bool) {
 // size capped at 8; string buffers align to 1 byte.
 func fieldAlign(f StructField) (int, bool) {
 	switch f.DataType {
-	case DTString, DTWString:
+	case STRING, WSTRING:
 		return 1, true
 	}
 	n, ok := StructFieldSize(f)

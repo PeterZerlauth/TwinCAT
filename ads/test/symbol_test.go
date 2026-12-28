@@ -52,7 +52,7 @@ func buildSymbolEntry(name, typ, comment string, iGroup, iOffset, size, dataType
 }
 
 func TestParseSymbolEntriesSingle(t *testing.T) {
-	blob := buildSymbolEntry("nCounter", "DINT", "the counter", 0xF002, 0x1000, 4, ads.DTDInt)
+	blob := buildSymbolEntry("nCounter", "DINT", "the counter", 0xF002, 0x1000, 4, ads.DINT)
 
 	entries, err := ads.ParseSymbolEntries(blob)
 	if err != nil {
@@ -65,7 +65,7 @@ func TestParseSymbolEntriesSingle(t *testing.T) {
 	if e.Name != "nCounter" || e.Type != "DINT" || e.Comment != "the counter" {
 		t.Errorf("strings = %q/%q/%q", e.Name, e.Type, e.Comment)
 	}
-	if e.IGroup != 0xF002 || e.IOffset != 0x1000 || e.Size != 4 || e.DataType != ads.DTDInt {
+	if e.IGroup != 0xF002 || e.IOffset != 0x1000 || e.Size != 4 || e.DataType != ads.DINT {
 		t.Errorf("header fields = %+v", e)
 	}
 	if int(e.EntryLength) != len(blob) {
@@ -75,8 +75,8 @@ func TestParseSymbolEntriesSingle(t *testing.T) {
 
 func TestParseSymbolEntriesMultiple(t *testing.T) {
 	blob := append(
-		buildSymbolEntry("a", "BOOL", "", 0xF002, 1, 1, ads.DTBool),
-		buildSymbolEntry("b", "REAL", "float value", 0xF002, 5, 4, ads.DTReal)...,
+		buildSymbolEntry("a", "BOOL", "", 0xF002, 1, 1, ads.BOOL),
+		buildSymbolEntry("b", "REAL", "float value", 0xF002, 5, 4, ads.REAL)...,
 	)
 
 	entries, err := ads.ParseSymbolEntries(blob)
@@ -86,7 +86,7 @@ func TestParseSymbolEntriesMultiple(t *testing.T) {
 	if len(entries) != 2 {
 		t.Fatalf("got %d entries, want 2", len(entries))
 	}
-	if entries[0].Name != "a" || entries[0].DataType != ads.DTBool {
+	if entries[0].Name != "a" || entries[0].DataType != ads.BOOL {
 		t.Errorf("entry 0 = %+v", entries[0])
 	}
 	if entries[0].Comment != "" {
@@ -108,7 +108,7 @@ func TestParseSymbolEntriesEmptyBlob(t *testing.T) {
 }
 
 func TestParseSymbolEntriesTruncated(t *testing.T) {
-	blob := buildSymbolEntry("n", "DINT", "c", 0xF002, 0, 4, ads.DTDInt)
+	blob := buildSymbolEntry("n", "DINT", "c", 0xF002, 0, 4, ads.DINT)
 	for n := 1; n < len(blob); n++ {
 		if _, err := ads.ParseSymbolEntries(blob[:n]); err == nil {
 			t.Errorf("truncated at %d bytes: want error", n)
@@ -139,7 +139,7 @@ func TestParseSymbolEntriesCorruptLengths(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			blob := buildSymbolEntry("n", "DINT", "c", 0xF002, 0, 4, ads.DTDInt)
+			blob := buildSymbolEntry("n", "DINT", "c", 0xF002, 0, 4, ads.DINT)
 			tt.mutate(blob)
 			if _, err := ads.ParseSymbolEntries(blob); err == nil {
 				t.Errorf("want error")
@@ -150,7 +150,7 @@ func TestParseSymbolEntriesCorruptLengths(t *testing.T) {
 
 func TestParseSymbolEntriesEmbeddedNUL(t *testing.T) {
 	// Length-delimited strings may contain NULs.
-	blob := buildSymbolEntry("weird\x00name", "T", "c", 0xF002, 0, 1, ads.DTByte)
+	blob := buildSymbolEntry("weird\x00name", "T", "c", 0xF002, 0, 1, ads.BYTE)
 	entries, err := ads.ParseSymbolEntries(blob)
 	if err != nil {
 		t.Fatalf("ParseSymbolEntries: %v", err)
@@ -166,7 +166,7 @@ func TestEncodeSymbolEntryGolden(t *testing.T) {
 		IGroup:   0xF002,
 		IOffset:  0x1000,
 		Size:     4,
-		DataType: ads.DTDInt,
+		DataType: ads.DINT,
 		Flags:    ads.SymFlagReadOnly,
 		Name:     "nCounter",
 		Type:     "DINT",
@@ -176,7 +176,7 @@ func TestEncodeSymbolEntryGolden(t *testing.T) {
 	e.EntryLength = 999 // garbage input: the encoder ignores it
 	got := ads.EncodeSymbolEntry(e)
 	e.EntryLength = 0
-	want := buildSymbolEntry("nCounter", "DINT", "the counter", 0xF002, 0x1000, 4, ads.DTDInt)
+	want := buildSymbolEntry("nCounter", "DINT", "the counter", 0xF002, 0x1000, 4, ads.DINT)
 	// Builder hardcodes flags=0; patch to cover Flags.
 	binary.LittleEndian.PutUint32(want[20:24], ads.SymFlagReadOnly)
 	if !bytes.Equal(got, want) {
@@ -197,9 +197,9 @@ func TestEncodeSymbolEntryGolden(t *testing.T) {
 
 func TestEncodeSymbolEntriesRoundTrip(t *testing.T) {
 	entries := []ads.SymbolEntry{
-		{IGroup: ads.IGrpSymValByHnd, IOffset: 1, Size: 4, DataType: ads.DTDInt, Name: "MAIN.a", Type: "DINT"},
-		{IGroup: ads.IGrpSymValByHnd, IOffset: 2, Size: 1, DataType: ads.DTBool, Name: "MAIN.b", Type: "BOOL", Comment: "flag"},
-		{IGroup: ads.IGrpSymValByHnd, IOffset: 3, Size: 2, DataType: ads.DTWord, Name: "MAIN.c", Type: "WORD", Flags: ads.SymFlagReadOnly},
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 1, Size: 4, DataType: ads.DINT, Name: "MAIN.a", Type: "DINT"},
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 2, Size: 1, DataType: ads.BOOL, Name: "MAIN.b", Type: "BOOL", Comment: "flag"},
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 3, Size: 2, DataType: ads.WORD, Name: "MAIN.c", Type: "WORD", Flags: ads.SymFlagReadOnly},
 	}
 	blob := ads.EncodeSymbolEntries(entries)
 
@@ -241,18 +241,18 @@ func TestEncodeDecodeValueRoundTrip(t *testing.T) {
 		value    any
 		size     int
 	}{
-		{ads.DTBool, true, 1},
-		{ads.DTBool, false, 1},
-		{ads.DTInt, int16(-1234), 2},
-		{ads.DTDInt, int32(-123456), 4},
-		{ads.DTReal, float32(3.5), 4},
-		{ads.DTLReal, float64(3.14159265358979), 8},
-		{ads.DTSInt, int8(-123), 1},
-		{ads.DTByte, uint8(0xAB), 1},
-		{ads.DTWord, uint16(0xBEEF), 2},
-		{ads.DTDWord, uint32(0xDEADBEEF), 4},
-		{ads.DTLInt, int64(-1234567890123), 8},
-		{ads.DTLWord, uint64(0x123456789ABCDEF0), 8},
+		{ads.BOOL, true, 1},
+		{ads.BOOL, false, 1},
+		{ads.INT, int16(-1234), 2},
+		{ads.DINT, int32(-123456), 4},
+		{ads.REAL, float32(3.5), 4},
+		{ads.LREAL, float64(3.14159265358979), 8},
+		{ads.SINT, int8(-123), 1},
+		{ads.BYTE, uint8(0xAB), 1},
+		{ads.WORD, uint16(0xBEEF), 2},
+		{ads.DWORD, uint32(0xDEADBEEF), 4},
+		{ads.LINT, int64(-1234567890123), 8},
+		{ads.LWORD, uint64(0x123456789ABCDEF0), 8},
 	}
 	for _, tt := range tests {
 		enc, err := ads.EncodeValue(tt.dataType, tt.value)
@@ -273,7 +273,7 @@ func TestEncodeDecodeValueRoundTrip(t *testing.T) {
 }
 
 func TestEncodeValueGolden(t *testing.T) {
-	enc, err := ads.EncodeValue(ads.DTDWord, uint32(0x12345678))
+	enc, err := ads.EncodeValue(ads.DWORD, uint32(0x12345678))
 	if err != nil {
 		t.Fatalf("EncodeValue: %v", err)
 	}
@@ -282,7 +282,7 @@ func TestEncodeValueGolden(t *testing.T) {
 		t.Errorf("ads.EncodeValue = %x, want %x", enc, want)
 	}
 
-	enc, err = ads.EncodeValue(ads.DTBool, true)
+	enc, err = ads.EncodeValue(ads.BOOL, true)
 	if err != nil {
 		t.Fatalf("EncodeValue: %v", err)
 	}
@@ -292,11 +292,11 @@ func TestEncodeValueGolden(t *testing.T) {
 }
 
 func TestEncodeValueTypeMismatch(t *testing.T) {
-	if _, err := ads.EncodeValue(ads.DTInt, int32(1)); err == nil {
-		t.Errorf("ads.EncodeValue(ads.DTInt, int32): want error")
+	if _, err := ads.EncodeValue(ads.INT, int32(1)); err == nil {
+		t.Errorf("ads.EncodeValue(ads.INT, int32): want error")
 	}
-	if _, err := ads.EncodeValue(ads.DTBigType, "not bytes"); err == nil {
-		t.Errorf("ads.EncodeValue(ads.DTBigType, string): want error")
+	if _, err := ads.EncodeValue(ads.BIGTYPE, "not bytes"); err == nil {
+		t.Errorf("ads.EncodeValue(ads.BIGTYPE, string): want error")
 	}
 	if _, err := ads.EncodeValue(0x99, uint32(1)); err == nil {
 		t.Errorf("ads.EncodeValue(unsupported): want error")
@@ -307,7 +307,7 @@ func TestEncodeValueTypeMismatch(t *testing.T) {
 func TestBigTypeCodec(t *testing.T) {
 	src := []byte{0x01, 0x02, 0xFF, 0x80}
 
-	enc, err := ads.EncodeValue(ads.DTBigType, src)
+	enc, err := ads.EncodeValue(ads.BIGTYPE, src)
 	if err != nil {
 		t.Fatalf("EncodeValue: %v", err)
 	}
@@ -320,7 +320,7 @@ func TestBigTypeCodec(t *testing.T) {
 		t.Errorf("ads.EncodeValue aliases the input: %x", enc)
 	}
 
-	dec, err := ads.DecodeValue(ads.DTBigType, enc)
+	dec, err := ads.DecodeValue(ads.BIGTYPE, enc)
 	if err != nil {
 		t.Fatalf("DecodeValue: %v", err)
 	}
@@ -338,11 +338,11 @@ func TestBigTypeCodec(t *testing.T) {
 	}
 
 	// Empty images round-trip (zero-sized struct).
-	enc, err = ads.EncodeValue(ads.DTBigType, []byte{})
+	enc, err = ads.EncodeValue(ads.BIGTYPE, []byte{})
 	if err != nil || len(enc) != 0 {
 		t.Errorf("ads.EncodeValue(empty) = %x, %v; want empty, nil", enc, err)
 	}
-	dec, err = ads.DecodeValue(ads.DTBigType, nil)
+	dec, err = ads.DecodeValue(ads.BIGTYPE, nil)
 	if err != nil {
 		t.Fatalf("ads.DecodeValue(nil): %v", err)
 	}
@@ -359,14 +359,14 @@ func TestEncodeValueIntAcceptance(t *testing.T) {
 		native   any
 		size     int
 	}{
-		{ads.DTInt, int(-1234), int16(-1234), 2},
-		{ads.DTDInt, int(-123456), int32(-123456), 4},
-		{ads.DTSInt, int(-123), int8(-123), 1},
-		{ads.DTByte, int(0xAB), uint8(0xAB), 1},
-		{ads.DTWord, int(0xBEEF), uint16(0xBEEF), 2},
-		{ads.DTDWord, int(0xDEADBEEF), uint32(0xDEADBEEF), 4},
-		{ads.DTLInt, int(-1234567890123), int64(-1234567890123), 8},
-		{ads.DTLWord, int(0x123456789ABCDEF0), uint64(0x123456789ABCDEF0), 8},
+		{ads.INT, int(-1234), int16(-1234), 2},
+		{ads.DINT, int(-123456), int32(-123456), 4},
+		{ads.SINT, int(-123), int8(-123), 1},
+		{ads.BYTE, int(0xAB), uint8(0xAB), 1},
+		{ads.WORD, int(0xBEEF), uint16(0xBEEF), 2},
+		{ads.DWORD, int(0xDEADBEEF), uint32(0xDEADBEEF), 4},
+		{ads.LINT, int(-1234567890123), int64(-1234567890123), 8},
+		{ads.LWORD, int(0x123456789ABCDEF0), uint64(0x123456789ABCDEF0), 8},
 	}
 	for _, tt := range tests {
 		encInt, err := ads.EncodeValue(tt.dataType, tt.value)
@@ -393,17 +393,17 @@ func TestEncodeValueIntOutOfRange(t *testing.T) {
 		dataType uint32
 		value    any
 	}{
-		{ads.DTInt, int(math.MaxInt16 + 1)},
-		{ads.DTInt, int(math.MinInt16 - 1)},
-		{ads.DTDInt, overInt32},
-		{ads.DTSInt, int(math.MaxInt8 + 1)},
-		{ads.DTSInt, int(math.MinInt8 - 1)},
-		{ads.DTByte, int(-1)},
-		{ads.DTByte, int(math.MaxUint8 + 1)},
-		{ads.DTWord, int(-1)},
-		{ads.DTWord, int(math.MaxUint16 + 1)},
-		{ads.DTDWord, int(-1)},
-		{ads.DTLWord, int(-1)},
+		{ads.INT, int(math.MaxInt16 + 1)},
+		{ads.INT, int(math.MinInt16 - 1)},
+		{ads.DINT, overInt32},
+		{ads.SINT, int(math.MaxInt8 + 1)},
+		{ads.SINT, int(math.MinInt8 - 1)},
+		{ads.BYTE, int(-1)},
+		{ads.BYTE, int(math.MaxUint8 + 1)},
+		{ads.WORD, int(-1)},
+		{ads.WORD, int(math.MaxUint16 + 1)},
+		{ads.DWORD, int(-1)},
+		{ads.LWORD, int(-1)},
 	}
 	for _, tt := range tests {
 		if _, err := ads.EncodeValue(tt.dataType, tt.value); err == nil {
@@ -413,14 +413,14 @@ func TestEncodeValueIntOutOfRange(t *testing.T) {
 }
 
 func TestDecodeValueErrors(t *testing.T) {
-	if _, err := ads.DecodeValue(ads.DTDInt, []byte{1, 2, 3}); err == nil {
+	if _, err := ads.DecodeValue(ads.DINT, []byte{1, 2, 3}); err == nil {
 		t.Errorf("ads.DecodeValue short buffer: want error")
 	}
 	if _, err := ads.DecodeValue(0x99, []byte{1, 2, 3, 4}); err == nil {
 		t.Errorf("ads.DecodeValue unsupported type: want error")
 	}
 	// ads.DecodeValue tolerates extra trailing bytes.
-	v, err := ads.DecodeValue(ads.DTWord, []byte{1, 2, 99})
+	v, err := ads.DecodeValue(ads.WORD, []byte{1, 2, 99})
 	if err != nil {
 		t.Fatalf("DecodeValue: %v", err)
 	}
@@ -434,21 +434,21 @@ func TestDataTypeName(t *testing.T) {
 		dt   uint32
 		want string
 	}{
-		{ads.DTVoid, "VOID"},
-		{ads.DTInt, "INT"},
-		{ads.DTDInt, "DINT"},
-		{ads.DTReal, "REAL"},
-		{ads.DTLReal, "LREAL"},
-		{ads.DTSInt, "SINT"},
-		{ads.DTByte, "BYTE"},
-		{ads.DTWord, "WORD"},
-		{ads.DTDWord, "DWORD"},
-		{ads.DTLInt, "LINT"},
-		{ads.DTLWord, "LWORD"},
-		{ads.DTString, "STRING"},
-		{ads.DTWString, "WSTRING"},
-		{ads.DTBool, "BOOL"},
-		{ads.DTBigType, "BIGTYPE"},
+		{ads.VOID, "VOID"},
+		{ads.INT, "INT"},
+		{ads.DINT, "DINT"},
+		{ads.REAL, "REAL"},
+		{ads.LREAL, "LREAL"},
+		{ads.SINT, "SINT"},
+		{ads.BYTE, "BYTE"},
+		{ads.WORD, "WORD"},
+		{ads.DWORD, "DWORD"},
+		{ads.LINT, "LINT"},
+		{ads.LWORD, "LWORD"},
+		{ads.STRING, "STRING"},
+		{ads.WSTRING, "WSTRING"},
+		{ads.BOOL, "BOOL"},
+		{ads.BIGTYPE, "BIGTYPE"},
 		{0xFF, "0xFF"},
 	} {
 		if got := ads.DataTypeName(tc.dt); got != tc.want {
@@ -464,9 +464,9 @@ func TestStringDecodeValue(t *testing.T) {
 		buf      []byte
 		want     string
 	}{
-		{ads.DTString, []byte{'h', 'i', 0, 0}, "hi"},
-		{ads.DTString, []byte{'a', 'b', 'c'}, "abc"}, // unterminated
-		{ads.DTWString, []byte{'h', 0, 'i', 0, 0, 0}, "hi"},
+		{ads.STRING, []byte{'h', 'i', 0, 0}, "hi"},
+		{ads.STRING, []byte{'a', 'b', 'c'}, "abc"}, // unterminated
+		{ads.WSTRING, []byte{'h', 0, 'i', 0, 0, 0}, "hi"},
 	} {
 		got, err := ads.DecodeValue(tc.dataType, tc.buf)
 		if err != nil {
@@ -476,17 +476,17 @@ func TestStringDecodeValue(t *testing.T) {
 			t.Errorf("ads.DecodeValue(0x%X, %v) = %q, want %q", tc.dataType, tc.buf, got, tc.want)
 		}
 	}
-	if _, err := ads.DecodeValue(ads.DTString, nil); err == nil {
-		t.Errorf("ads.DecodeValue(ads.DTString, nil): want error")
+	if _, err := ads.DecodeValue(ads.STRING, nil); err == nil {
+		t.Errorf("ads.DecodeValue(ads.STRING, nil): want error")
 	}
-	if _, err := ads.DecodeValue(ads.DTWString, []byte{1}); err == nil {
-		t.Errorf("ads.DecodeValue(ads.DTWString, odd): want error")
+	if _, err := ads.DecodeValue(ads.WSTRING, []byte{1}); err == nil {
+		t.Errorf("ads.DecodeValue(ads.WSTRING, odd): want error")
 	}
 }
 
 // ads.EncodeValue refuses strings without a size.
 func TestEncodeValueStringNeedsSize(t *testing.T) {
-	for _, dt := range []uint32{ads.DTString, ads.DTWString} {
+	for _, dt := range []uint32{ads.STRING, ads.WSTRING} {
 		_, err := ads.EncodeValue(dt, "hello")
 		if err == nil {
 			t.Fatalf("ads.EncodeValue(0x%X, %q): want error", dt, "hello")
@@ -539,7 +539,7 @@ func buildSymAttrBlob(name, typ, comment string, o symAttrBlobOpts) []byte {
 	u32(0xF002)            // iGroup
 	u32(0)                 // iOffset
 	u32(4)                 // size
-	u32(ads.DTDInt)        // dataType
+	u32(ads.DINT)          // dataType
 	u32(o.flags)
 	u16(uint16(len(name)))
 	u16(uint16(len(typ)))
@@ -587,7 +587,7 @@ func TestParseSymbolEntriesAttributes(t *testing.T) {
 	enc := ads.SymbolEntry{
 		IGroup:     0xF002,
 		Size:       4,
-		DataType:   ads.DTDInt,
+		DataType:   ads.DINT,
 		Name:       "LREAL_CONST.NAN",
 		Type:       "LREAL",
 		Attributes: []ads.DataTypeAttribute{{Name: "const_runtime_replaced"}},
@@ -615,7 +615,7 @@ func TestSymbolEntryAttributesRoundTrip(t *testing.T) {
 		IGroup:   ads.IGrpSymValByHnd,
 		IOffset:  7,
 		Size:     1,
-		DataType: ads.DTBool,
+		DataType: ads.BOOL,
 		Name:     "MAIN.b",
 		Type:     "BOOL",
 		Comment:  "a flag",

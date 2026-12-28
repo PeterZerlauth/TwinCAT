@@ -65,20 +65,20 @@ func TestHandleFrameRead(t *testing.T) {
 			name:       "symbol info by name",
 			payload:    readPayload(ads.IGrpSymInfoByName, 0, 8, name...),
 			wantResult: 0,
-			wantData:   append(u32Bytes(ads.DTDInt), u32Bytes(4)...), // {DataType, Size}
+			wantData:   append(u32Bytes(ads.DINT), u32Bytes(4)...), // {DataType, Size}
 		},
 		{
 			name:       "symbol info clamped to requested size",
 			payload:    readPayload(ads.IGrpSymInfoByName, 0, 4, name...),
 			wantResult: 0,
-			wantData:   u32Bytes(ads.DTDInt), // DataType only
+			wantData:   u32Bytes(ads.DINT), // DataType only
 		},
 		{
 			// Variable-size symbols report buffer length.
 			name:       "symbol info, variable-size STRING reports buffer size",
 			payload:    readPayload(ads.IGrpSymInfoByName, 0, 8, []byte("MAIN.greeting")...),
 			wantResult: 0,
-			wantData:   append(u32Bytes(ads.DTString), u32Bytes(7)...),
+			wantData:   append(u32Bytes(ads.STRING), u32Bytes(7)...),
 		},
 		{
 			name:       "symbol info, unknown symbol",
@@ -184,7 +184,7 @@ func TestHandleFrameRead(t *testing.T) {
 					t.Fatalf("ParseSymbolEntries: %v", err)
 				}
 				if len(entries) != 1 || entries[0].Name != "MAIN.nCounter" ||
-					entries[0].DataType != ads.DTDInt || entries[0].Size != 4 {
+					entries[0].DataType != ads.DINT || entries[0].Size != 4 {
 					t.Errorf("entries = %+v", entries)
 				}
 			case ads.IGrpSymUploadInfo:
@@ -460,7 +460,7 @@ func TestHandleFrameReadWrite(t *testing.T) {
 					t.Fatalf("ParseSymbolEntries: %v", err)
 				}
 				if len(entries) != 1 || entries[0].Name != "MAIN.nCounter" ||
-					entries[0].DataType != ads.DTDInt || entries[0].Size != 4 {
+					entries[0].DataType != ads.DINT || entries[0].Size != 4 {
 					t.Errorf("entries = %+v", entries)
 				}
 			}
@@ -480,7 +480,7 @@ func TestHandleFrameReadWrite(t *testing.T) {
 // TestHandleFrameReadWriteAtomicity: no torn writes.
 func TestHandleFrameReadWriteAtomicity(t *testing.T) {
 	s := testServer(t)
-	if _, err := s.Table().Add("MAIN.atomic", ads.DTDInt, make([]byte, 4), true); err != nil {
+	if _, err := s.Table().Add("MAIN.atomic", ads.DINT, make([]byte, 4), true); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	const writers, iterations = 4, 500

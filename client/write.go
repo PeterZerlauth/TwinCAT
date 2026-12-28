@@ -16,19 +16,19 @@ func (c *Client) WriteAny(name string, v any) error {
 	}
 	var data []byte
 	switch entry.DataType {
-	case ads.DTString:
+	case ads.STRING:
 		s, ok := v.(string)
 		if !ok {
 			return fmt.Errorf("client.WriteAny: %s is a STRING, got %T", name, v)
 		}
 		data, err = ads.EncodePlcString(s, int(entry.Size))
-	case ads.DTWString:
+	case ads.WSTRING:
 		s, ok := v.(string)
 		if !ok {
 			return fmt.Errorf("client.WriteAny: %s is a WSTRING, got %T", name, v)
 		}
 		data, err = ads.EncodePlcWString(s, int(entry.Size))
-	case ads.DTBigType:
+	case ads.BIGTYPE:
 		// Raw memory image; the exact-size check runs
 		// client-side (the server rejects mismatches).
 		b, ok := v.([]byte)

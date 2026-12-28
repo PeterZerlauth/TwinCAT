@@ -172,7 +172,7 @@ func startSecureServer(t *testing.T, addr string) *server.Server {
 	t.Helper()
 
 	s := server.NewServer(secureServerName, secureServerPort)
-	if _, err := s.Table().Add("MAIN.nCounter", ads.DTDInt, []byte{42, 0, 0, 0}, true); err != nil {
+	if _, err := s.Table().Add("MAIN.nCounter", ads.DINT, []byte{42, 0, 0, 0}, true); err != nil {
 		t.Fatalf("Add MAIN.nCounter: %v", err)
 	}
 

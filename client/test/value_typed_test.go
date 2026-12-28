@@ -17,8 +17,8 @@ func TestReadValueString(t *testing.T) {
 		s        string
 		encode   func(string, int) ([]byte, error)
 	}{
-		{"STRING", ads.DTString, 8, "hello", ads.EncodePlcString},
-		{"WSTRING", ads.DTWString, 12, "hello", ads.EncodePlcWString},
+		{"STRING", ads.STRING, 8, "hello", ads.EncodePlcString},
+		{"WSTRING", ads.WSTRING, 12, "hello", ads.EncodePlcWString},
 	}
 	for _, tc := range cases {
 		t.Run(tc.typeName, func(t *testing.T) {

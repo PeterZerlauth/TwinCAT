@@ -13,10 +13,10 @@ import (
 
 // structFields declares the test struct fields.
 var structFields = []ads.StructField{
-	ads.Field("id", ads.DTDInt, int32(7)),
-	ads.Field("flag", ads.DTBool, true),
+	ads.Field("id", ads.DINT, int32(7)),
+	ads.Field("flag", ads.BOOL, true),
 	ads.StringField("name", 6, "hi"),
-	ads.Field("value", ads.DTReal, float32(1.5)),
+	ads.Field("value", ads.REAL, float32(1.5)),
 }
 
 // structImage is the fields' 16-byte TC3-aligned image:
@@ -32,7 +32,7 @@ var structImage = []byte{
 // structInfoBlob is the struct's symbol-info blob.
 func structInfoBlob() []byte {
 	// IOffset 200 is an address, not the handle.
-	return symEntryBlob("MAIN.st", "BIGTYPE", 200, uint32(len(structImage)), ads.DTBigType)
+	return symEntryBlob("MAIN.st", "BIGTYPE", 200, uint32(len(structImage)), ads.BIGTYPE)
 }
 
 func TestReadStruct(t *testing.T) {
@@ -88,7 +88,7 @@ func TestReadStructErrors(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt))}
+				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
 		case ads.IGrpSymValByHnd:
 			atomic.AddInt32(&valueHits, 1)
 			return &fakeResp{payload: readDataPayload([]byte{1, 0, 0, 0})}
@@ -113,7 +113,7 @@ func TestReadStructErrors(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.st", "BIGTYPE", 2, 8, ads.DTBigType))}
+				symEntryBlob("MAIN.st", "BIGTYPE", 2, 8, ads.BIGTYPE))}
 		case ads.IGrpSymValByHnd:
 			return &fakeResp{payload: readDataPayload(make([]byte, 8))}
 		}
@@ -171,8 +171,8 @@ func TestWriteStruct(t *testing.T) {
 
 	// A wrong field count fails before the wire.
 	if err := c.WriteStruct("MAIN.st",
-		ads.Field("id", ads.DTDInt, int32(7)),
-		ads.Field("flag", ads.DTBool, true)); err == nil {
+		ads.Field("id", ads.DINT, int32(7)),
+		ads.Field("flag", ads.BOOL, true)); err == nil {
 		t.Error("WriteStruct with the wrong field count should fail")
 	}
 	if atomic.LoadInt32(&writeHits) != 1 {
@@ -190,7 +190,7 @@ func TestWriteStruct(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt))}
+				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
 		}
 		return nil
 	})
@@ -202,9 +202,9 @@ func TestWriteStruct(t *testing.T) {
 // layoutFields is the {DINT, BOOL, REAL} spec of the PLC's
 // MAIN.stTest: 9 bytes packed, 12 aligned.
 var layoutFields = []ads.StructField{
-	ads.Field("counter", ads.DTDInt, int32(7)),
-	ads.Field("flag", ads.DTBool, true),
-	ads.Field("scale", ads.DTReal, float32(2.5)),
+	ads.Field("counter", ads.DINT, int32(7)),
+	ads.Field("flag", ads.BOOL, true),
+	ads.Field("scale", ads.REAL, float32(2.5)),
 }
 
 var (
@@ -245,7 +245,7 @@ func TestStructPackMode(t *testing.T) {
 						return &fakeResp{payload: readDataPayload(u32LE(2))}
 					case ads.IGrpSymInfoByNameEx:
 						return &fakeResp{payload: readDataPayload(
-							symEntryBlob("MAIN.st", "BIGTYPE", 200, tc.size, ads.DTBigType))}
+							symEntryBlob("MAIN.st", "BIGTYPE", 200, tc.size, ads.BIGTYPE))}
 					case ads.IGrpSymValByHnd:
 						if size != tc.size {
 							t.Errorf("value read size = %d, want %d", size, tc.size)

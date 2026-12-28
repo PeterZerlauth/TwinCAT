@@ -138,9 +138,9 @@ func TestClientFullAPIMatrix(t *testing.T) {
 		size   uint32
 		dtype  uint32
 	}{
-		"MAIN.nCounter": {1, 4, ads.DTDInt},
-		"MAIN.byFlag":   {2, 1, ads.DTBool},
-		"MAIN.roConst":  {3, 2, ads.DTWord},
+		"MAIN.nCounter": {1, 4, ads.DINT},
+		"MAIN.byFlag":   {2, 1, ads.BOOL},
+		"MAIN.roConst":  {3, 2, ads.WORD},
 	} {
 		e, err := c.ReadSymbol(name)
 		if err != nil {

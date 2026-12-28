@@ -12,10 +12,10 @@ import (
 // stFields declares the test struct's four fields.
 // DINT id, BOOL flag, STRING name, REAL value.
 var stFields = []ads.StructField{
-	ads.Field("id", ads.DTDInt, int32(7)),
-	ads.Field("flag", ads.DTBool, true),
+	ads.Field("id", ads.DINT, int32(7)),
+	ads.Field("flag", ads.BOOL, true),
 	ads.StringField("name", 6, "hi"),
-	ads.Field("value", ads.DTReal, float32(1.5)),
+	ads.Field("value", ads.REAL, float32(1.5)),
 }
 
 // stImage is the 16-byte TC3-aligned image of stFields:
@@ -58,10 +58,10 @@ func TestClientStructRoundTrip(t *testing.T) {
 
 	// Typed whole-struct write, then read it back.
 	if err := c.WriteStruct("MAIN.st",
-		ads.Field("id", ads.DTDInt, int32(9)),
-		ads.Field("flag", ads.DTBool, false),
+		ads.Field("id", ads.DINT, int32(9)),
+		ads.Field("flag", ads.BOOL, false),
 		ads.StringField("name", 6, "yo"),
-		ads.Field("value", ads.DTReal, float32(-2.5))); err != nil {
+		ads.Field("value", ads.REAL, float32(-2.5))); err != nil {
 		t.Fatalf("WriteStruct: %v", err)
 	}
 	got, err = c.ReadStruct("MAIN.st", stFields...)
@@ -75,7 +75,7 @@ func TestClientStructRoundTrip(t *testing.T) {
 	// A WSTRING field round-trips the same path.
 	wFields := []ads.StructField{
 		ads.WStringField("tag", 8, "ok"),
-		ads.Field("n", ads.DTWord, uint16(7)),
+		ads.Field("n", ads.WORD, uint16(7)),
 	}
 	if err := s.AddStructSymbol("MAIN.wst", wFields...); err != nil {
 		t.Fatalf("AddStructSymbol wstring: %v", err)
@@ -94,10 +94,10 @@ func TestClientStructFieldAccess(t *testing.T) {
 	netID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, netID)
 	s := startGoServer(t, r)
-	if _, err := s.Table().Add("MAIN.st.id", ads.DTDInt, []byte{7, 0, 0, 0}, true); err != nil {
+	if _, err := s.Table().Add("MAIN.st.id", ads.DINT, []byte{7, 0, 0, 0}, true); err != nil {
 		t.Fatalf("Add id: %v", err)
 	}
-	if _, err := s.Table().Add("MAIN.st.name", ads.DTString, []byte("hi\x00\x00\x00\x00"), true); err != nil {
+	if _, err := s.Table().Add("MAIN.st.name", ads.STRING, []byte("hi\x00\x00\x00\x00"), true); err != nil {
 		t.Fatalf("Add name: %v", err)
 	}
 	c := newTestClient(t, r)
@@ -139,8 +139,8 @@ func TestClientStructErrors(t *testing.T) {
 
 	// A wrong field count fails client-side.
 	if err := c.WriteStruct("MAIN.st",
-		ads.Field("id", ads.DTDInt, int32(7)),
-		ads.Field("flag", ads.DTBool, true)); err == nil {
+		ads.Field("id", ads.DINT, int32(7)),
+		ads.Field("flag", ads.BOOL, true)); err == nil {
 		t.Error("WriteStruct with the wrong field count should fail")
 	}
 	// A non-struct symbol is rejected by the typed API.
@@ -153,7 +153,7 @@ func TestClientStructErrors(t *testing.T) {
 	}
 	// A BIGTYPE field is rejected at registration.
 	if err := s.AddStructSymbol("MAIN.nested",
-		ads.Field("inner", ads.DTBigType, []byte{1})); err == nil {
+		ads.Field("inner", ads.BIGTYPE, []byte{1})); err == nil {
 		t.Error("AddStructSymbol with a BIGTYPE field should fail")
 	}
 }

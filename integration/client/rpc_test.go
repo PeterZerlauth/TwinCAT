@@ -14,7 +14,7 @@ import (
 // registered via RegisterRpc (scalars only).
 func rpcServer(t *testing.T, s *server.Server) {
 	t.Helper()
-	if _, err := s.Table().Add("MAIN.calc", ads.DTBigType, make([]byte, 8), true); err != nil {
+	if _, err := s.Table().Add("MAIN.calc", ads.BIGTYPE, make([]byte, 8), true); err != nil {
 		t.Fatalf("Add MAIN.calc: %v", err)
 	}
 	if err := server.RegisterRpc(s, "MAIN.calc", "Sum",

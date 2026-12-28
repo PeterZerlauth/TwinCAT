@@ -17,9 +17,9 @@ func sampleStructType() ads.DataTypeEntry {
 		Size:       12,
 		BaseTypeId: 65, // ANY: struct base
 		SubEntries: []ads.DataTypeEntry{
-			{Name: "age", TypeName: "DINT", Size: 4, BaseTypeId: ads.DTDInt},
-			{Name: "id", TypeName: "DWORD", Size: 4, BaseTypeId: ads.DTDWord},
-			{Name: "name", TypeName: "STRING", Size: 4, BaseTypeId: ads.DTString},
+			{Name: "age", TypeName: "DINT", Size: 4, BaseTypeId: ads.DINT},
+			{Name: "id", TypeName: "DWORD", Size: 4, BaseTypeId: ads.DWORD},
+			{Name: "name", TypeName: "STRING", Size: 4, BaseTypeId: ads.STRING},
 		},
 	}
 }
@@ -31,7 +31,7 @@ func sampleEnumType() ads.DataTypeEntry {
 		Name:       "E_Range",
 		TypeName:   "E_Range",
 		Size:       1,
-		BaseTypeId: ads.DTByte,
+		BaseTypeId: ads.BYTE,
 		Flags:      ads.DTFlagEnum,
 		EnumValues: []ads.DataTypeEnumValue{
 			{Name: "low", Value: []byte{0}},
@@ -47,7 +47,7 @@ func sampleArrayType() ads.DataTypeEntry {
 		Name:       "ARRAY [0..3] OF DINT",
 		TypeName:   "ARRAY [0..3] OF DINT",
 		Size:       16,
-		BaseTypeId: ads.DTDInt,
+		BaseTypeId: ads.DINT,
 		ArrayDim:   []ads.DataTypeArrayDim{{LowerBound: 0, Elements: 4}},
 	}
 }
@@ -177,7 +177,7 @@ func TestDataTypeEntryNestedSubEntries(t *testing.T) {
 		Name: "inner", TypeName: "ST_Inner", Size: 4,
 		BaseTypeId: 65,
 		SubEntries: []ads.DataTypeEntry{
-			{Name: "x", TypeName: "BYTE", Size: 1, BaseTypeId: ads.DTByte},
+			{Name: "x", TypeName: "BYTE", Size: 1, BaseTypeId: ads.BYTE},
 		},
 	}
 	outer := ads.DataTypeEntry{

@@ -13,27 +13,27 @@ func valueTypeFor[T any]() (uint32, uint32, bool) {
 	var t T
 	switch any(t).(type) {
 	case bool:
-		return ads.DTBool, 1, true
+		return ads.BOOL, 1, true
 	case int8:
-		return ads.DTSInt, 1, true
+		return ads.SINT, 1, true
 	case int16:
-		return ads.DTInt, 2, true
+		return ads.INT, 2, true
 	case int32:
-		return ads.DTDInt, 4, true
+		return ads.DINT, 4, true
 	case int64:
-		return ads.DTLInt, 8, true
+		return ads.LINT, 8, true
 	case uint8:
-		return ads.DTByte, 1, true
+		return ads.BYTE, 1, true
 	case uint16:
-		return ads.DTWord, 2, true
+		return ads.WORD, 2, true
 	case uint32:
-		return ads.DTDWord, 4, true
+		return ads.DWORD, 4, true
 	case uint64:
-		return ads.DTLWord, 8, true
+		return ads.LWORD, 8, true
 	case float32:
-		return ads.DTReal, 4, true
+		return ads.REAL, 4, true
 	case float64:
-		return ads.DTLReal, 8, true
+		return ads.LREAL, 8, true
 	default:
 		return 0, 0, false
 	}
@@ -110,7 +110,7 @@ func readPlcStringValue[T any](c *Client, name string, rv reflect.Value) (T, err
 	if err != nil {
 		return zero, err
 	}
-	if entry.DataType != ads.DTString && entry.DataType != ads.DTWString {
+	if entry.DataType != ads.STRING && entry.DataType != ads.WSTRING {
 		return zero, fmt.Errorf("client: %s is %s, want STRING or WSTRING",
 			name, ads.DataTypeName(entry.DataType))
 	}
@@ -178,9 +178,9 @@ func writePlcString(c *Client, name string, s string) error {
 	}
 	var data []byte
 	switch entry.DataType {
-	case ads.DTString:
+	case ads.STRING:
 		data, err = ads.EncodePlcString(s, int(entry.Size))
-	case ads.DTWString:
+	case ads.WSTRING:
 		data, err = ads.EncodePlcWString(s, int(entry.Size))
 	default:
 		return fmt.Errorf("client: %s is %s, want STRING or WSTRING",

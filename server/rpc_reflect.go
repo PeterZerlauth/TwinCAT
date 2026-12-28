@@ -43,7 +43,7 @@ func RegisterRpc(s *Server, symbolPath, methodName string, fn any) error {
 	}
 	switch ft.NumOut() {
 	case 0:
-		m.Ret = rpcParam{DataType: ads.DTVoid}
+		m.Ret = rpcParam{DataType: ads.VOID}
 	case 1:
 		p, ok := rpcParamForType(ft.Out(0))
 		if !ok {
@@ -115,27 +115,27 @@ func RegisterRpc(s *Server, symbolPath, methodName string, fn any) error {
 // uses for a data type's values, or nil if none.
 func rpcBaseGoType(dt uint32) reflect.Type {
 	switch dt {
-	case ads.DTBool:
+	case ads.BOOL:
 		return reflect.TypeOf(false)
-	case ads.DTSInt:
+	case ads.SINT:
 		return reflect.TypeOf(int8(0))
-	case ads.DTInt:
+	case ads.INT:
 		return reflect.TypeOf(int16(0))
-	case ads.DTDInt:
+	case ads.DINT:
 		return reflect.TypeOf(int32(0))
-	case ads.DTLInt:
+	case ads.LINT:
 		return reflect.TypeOf(int64(0))
-	case ads.DTByte:
+	case ads.BYTE:
 		return reflect.TypeOf(uint8(0))
-	case ads.DTWord:
+	case ads.WORD:
 		return reflect.TypeOf(uint16(0))
-	case ads.DTDWord:
+	case ads.DWORD:
 		return reflect.TypeOf(uint32(0))
-	case ads.DTLWord:
+	case ads.LWORD:
 		return reflect.TypeOf(uint64(0))
-	case ads.DTReal:
+	case ads.REAL:
 		return reflect.TypeOf(float32(0))
-	case ads.DTLReal:
+	case ads.LREAL:
 		return reflect.TypeOf(float64(0))
 	}
 	return nil
@@ -163,9 +163,9 @@ func rpcParamForType(t reflect.Type) (rpcParam, bool) {
 func charArrayDT(t reflect.Type) (dt uint32, elemBytes int, ok bool) {
 	switch t.Elem().Kind() {
 	case reflect.Uint8:
-		return ads.DTString, 1, true
+		return ads.STRING, 1, true
 	case reflect.Uint16:
-		return ads.DTWString, 2, true
+		return ads.WSTRING, 2, true
 	}
 	return 0, 0, false
 }
@@ -173,7 +173,7 @@ func charArrayDT(t reflect.Type) (dt uint32, elemBytes int, ok bool) {
 // isStringDT reports whether the ADS data type is a PLC
 // string (STRING or WSTRING).
 func isStringDT(dt uint32) bool {
-	return dt == ads.DTString || dt == ads.DTWString
+	return dt == ads.STRING || dt == ads.WSTRING
 }
 
 // stringToCharArray converts a decoded wire Go string

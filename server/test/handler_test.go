@@ -13,19 +13,19 @@ func testServer(t *testing.T) *server.Server {
 	t.Helper()
 	s := server.NewServer("TESTSERVER", 851)
 	tbl := s.Table()
-	if _, err := tbl.Add("MAIN.nCounter", ads.DTDInt, []byte{42, 0, 0, 0}, true); err != nil {
+	if _, err := tbl.Add("MAIN.nCounter", ads.DINT, []byte{42, 0, 0, 0}, true); err != nil {
 		t.Fatalf("Add nCounter: %v", err)
 	}
-	if _, err := tbl.Add("MAIN.byFlag", ads.DTBool, []byte{1}, true); err != nil {
+	if _, err := tbl.Add("MAIN.byFlag", ads.BOOL, []byte{1}, true); err != nil {
 		t.Fatalf("Add byFlag: %v", err)
 	}
-	if _, err := tbl.Add("MAIN.roConst", ads.DTWord, []byte{0x02, 0x01}, false); err != nil {
+	if _, err := tbl.Add("MAIN.roConst", ads.WORD, []byte{0x02, 0x01}, false); err != nil {
 		t.Fatalf("Add roConst: %v", err)
 	}
-	if _, err := tbl.Add("MAIN.greeting", ads.DTString, []byte("hello\x00\x00"), true); err != nil {
+	if _, err := tbl.Add("MAIN.greeting", ads.STRING, []byte("hello\x00\x00"), true); err != nil {
 		t.Fatalf("Add greeting: %v", err)
 	}
-	if _, err := tbl.Add("MAIN.wname", ads.DTWString, []byte{0x68, 0x00, 0x69, 0x00, 0x00, 0x00}, true); err != nil {
+	if _, err := tbl.Add("MAIN.wname", ads.WSTRING, []byte{0x68, 0x00, 0x69, 0x00, 0x00, 0x00}, true); err != nil {
 		t.Fatalf("Add wname: %v", err)
 	}
 	return s

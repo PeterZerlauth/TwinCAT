@@ -236,11 +236,11 @@ func main() {
 
 	// MAIN.arrDint is ARRAY[0..3] OF DINT: 16 bytes.
 	arrayValues := []any{int32(100), int32(200), int32(300), int32(400)}
-	err = c.WriteArray("MAIN.arrDint", ads.DTDInt, arrayValues)
+	err = c.WriteArray("MAIN.arrDint", ads.DINT, arrayValues)
 	if !testResult(report, "WriteArray MAIN.arrDint", err) {
 		failed = true
 	} else {
-		arr, readErr := c.ReadArray("MAIN.arrDint", ads.DTDInt)
+		arr, readErr := c.ReadArray("MAIN.arrDint", ads.DINT)
 		if !testResult(report, "ReadArray after WriteArray", readErr) {
 			failed = true
 		} else {
@@ -405,9 +405,9 @@ func main() {
 	fmt.Fprintf(report, "\n### Struct Read/Write\n\n")
 
 	stFields := []ads.StructField{
-		ads.Field("Counter", ads.DTDInt, int32(7)),
-		ads.Field("Flag", ads.DTBool, true),
-		ads.Field("Scale", ads.DTReal, float32(2.5)),
+		ads.Field("Counter", ads.DINT, int32(7)),
+		ads.Field("Flag", ads.BOOL, true),
+		ads.Field("Scale", ads.REAL, float32(2.5)),
 	}
 	if err := c.WriteStruct("MAIN.stTest", stFields...); !testResult(report, "WriteStruct MAIN.stTest", err) {
 		failed = true

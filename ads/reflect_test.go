@@ -40,25 +40,25 @@ func TestReflectType(t *testing.T) {
 		size   int
 		ok     bool
 	}{
-		{reflect.TypeOf(bool(false)), DTBool, 1, true},
-		{reflect.TypeOf(int8(0)), DTSInt, 1, true},
-		{reflect.TypeOf(int16(0)), DTInt, 2, true},
-		{reflect.TypeOf(int32(0)), DTDInt, 4, true},
-		{reflect.TypeOf(int64(0)), DTLInt, 8, true},
-		{reflect.TypeOf(uint8(0)), DTByte, 1, true},
-		{reflect.TypeOf(uint16(0)), DTWord, 2, true},
-		{reflect.TypeOf(uint32(0)), DTDWord, 4, true},
-		{reflect.TypeOf(uint64(0)), DTLWord, 8, true},
-		{reflect.TypeOf(float32(0)), DTReal, 4, true},
-		{reflect.TypeOf(float64(0)), DTLReal, 8, true},
-		{reflect.TypeOf([32]byte{}), DTString, 32, true},
-		{reflect.TypeOf([4]uint16{}), DTWString, 8, true},
-		{reflect.TypeOf([3]int32{}), DTBigType, 12, true},
-		{reflect.TypeOf([2][3]int32{}), DTBigType, 24, true},
-		{reflect.TypeOf(rfInner{}), DTBigType, 3, true},
-		{reflect.TypeOf(rfGolden{}), DTBigType, 13, true},
-		{reflect.TypeOf(rfRich{}), DTBigType, 8 + 8 + 6 + 6 + 3 + 12 + 6, true},
-		{reflect.TypeOf(rfGear(0)), DTInt, 2, true},
+		{reflect.TypeOf(bool(false)), BOOL, 1, true},
+		{reflect.TypeOf(int8(0)), SINT, 1, true},
+		{reflect.TypeOf(int16(0)), INT, 2, true},
+		{reflect.TypeOf(int32(0)), DINT, 4, true},
+		{reflect.TypeOf(int64(0)), LINT, 8, true},
+		{reflect.TypeOf(uint8(0)), BYTE, 1, true},
+		{reflect.TypeOf(uint16(0)), WORD, 2, true},
+		{reflect.TypeOf(uint32(0)), DWORD, 4, true},
+		{reflect.TypeOf(uint64(0)), LWORD, 8, true},
+		{reflect.TypeOf(float32(0)), REAL, 4, true},
+		{reflect.TypeOf(float64(0)), LREAL, 8, true},
+		{reflect.TypeOf([32]byte{}), STRING, 32, true},
+		{reflect.TypeOf([4]uint16{}), WSTRING, 8, true},
+		{reflect.TypeOf([3]int32{}), BIGTYPE, 12, true},
+		{reflect.TypeOf([2][3]int32{}), BIGTYPE, 24, true},
+		{reflect.TypeOf(rfInner{}), BIGTYPE, 3, true},
+		{reflect.TypeOf(rfGolden{}), BIGTYPE, 13, true},
+		{reflect.TypeOf(rfRich{}), BIGTYPE, 8 + 8 + 6 + 6 + 3 + 12 + 6, true},
+		{reflect.TypeOf(rfGear(0)), INT, 2, true},
 		// Unsupported: variable-size, ambiguous, or empty.
 		{reflect.TypeOf([]int32{}), 0, 0, false},
 		{reflect.TypeOf(""), 0, 0, false},
@@ -277,8 +277,8 @@ func TestReflectNamedEncode(t *testing.T) {
 }
 
 func TestScalarDT(t *testing.T) {
-	if dt, ok := ScalarDT(reflect.TypeOf(int16(0))); !ok || dt != DTInt {
-		t.Errorf("ScalarDT(int16) = 0x%X, %v, want DTInt, true", dt, ok)
+	if dt, ok := ScalarDT(reflect.TypeOf(int16(0))); !ok || dt != INT {
+		t.Errorf("ScalarDT(int16) = 0x%X, %v, want INT, true", dt, ok)
 	}
 	// Composites and variable-size types give false.
 	for _, v := range []any{rfInner{}, [3]int32{}, "", []int32{}, (chan int32)(nil)} {

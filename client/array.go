@@ -18,7 +18,7 @@ func (c *Client) ReadArray(name string, elemDT uint32) ([]any, error) {
 	}
 	// PLCs report arrays with element type (e.g., DINT) not BIGTYPE.
 	// Check Type string for "ARRAY" to confirm it's an array.
-	if entry.DataType != ads.DTBigType && !isArrayType(entry.Type) {
+	if entry.DataType != ads.BIGTYPE && !isArrayType(entry.Type) {
 		return nil, fmt.Errorf("client.ReadArray: %s is %s (0x%X), not an array",
 			name, ads.DataTypeName(entry.DataType), entry.DataType)
 	}
@@ -49,7 +49,7 @@ func (c *Client) WriteArray(name string, elemDT uint32, values []any) error {
 	}
 	// PLCs report arrays with element type (e.g., DINT) not BIGTYPE.
 	// Check Type string for "ARRAY" to confirm it's an array.
-	if entry.DataType != ads.DTBigType && !isArrayType(entry.Type) {
+	if entry.DataType != ads.BIGTYPE && !isArrayType(entry.Type) {
 		return fmt.Errorf("client.WriteArray: %s is %s (0x%X), not an array",
 			name, ads.DataTypeName(entry.DataType), entry.DataType)
 	}

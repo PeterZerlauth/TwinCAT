@@ -80,21 +80,21 @@ func TestServerStateIsCopy(t *testing.T) {
 
 func TestServerAddSymbolAndSymbols(t *testing.T) {
 	s := NewServer("TESTSERVER", 851)
-	if err := s.AddSymbol("MAIN.byByte", ads.DTByte, []byte{42}); err != nil {
+	if err := s.AddSymbol("MAIN.byByte", ads.BYTE, []byte{42}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddSymbol("MAIN.byWord", ads.DTWord, []byte{0x02, 0x01}); err != nil {
+	if err := s.AddSymbol("MAIN.byWord", ads.WORD, []byte{0x02, 0x01}); err != nil {
 		t.Fatal(err)
 	}
 	// AddSymbol's errors pass through unchanged.
-	if err := s.AddSymbol("MAIN.byByte", ads.DTByte, []byte{1}); err == nil {
+	if err := s.AddSymbol("MAIN.byByte", ads.BYTE, []byte{1}); err == nil {
 		t.Fatal("duplicate AddSymbol should fail")
 	}
-	if err := s.AddReadOnlySymbol("MAIN.roWord", ads.DTWord, []byte{0x02, 0x01}); err != nil {
+	if err := s.AddReadOnlySymbol("MAIN.roWord", ads.WORD, []byte{0x02, 0x01}); err != nil {
 		t.Fatal(err)
 	}
 	// AddReadOnlySymbol's errors pass through too.
-	if err := s.AddReadOnlySymbol("MAIN.roWord", ads.DTWord, []byte{0}); err == nil {
+	if err := s.AddReadOnlySymbol("MAIN.roWord", ads.WORD, []byte{0}); err == nil {
 		t.Fatal("duplicate AddReadOnlySymbol should fail")
 	}
 
@@ -106,14 +106,14 @@ func TestServerAddSymbolAndSymbols(t *testing.T) {
 	if !ok {
 		t.Fatal("MAIN.byByte missing from Symbols()")
 	}
-	if got.DataType != ads.DTByte || !got.Writable || len(got.Value) != 1 || got.Value[0] != 42 {
+	if got.DataType != ads.BYTE || !got.Writable || len(got.Value) != 1 || got.Value[0] != 42 {
 		t.Fatalf("MAIN.byByte = %+v", got)
 	}
 	ro, ok := syms["MAIN.roWord"]
 	if !ok {
 		t.Fatal("MAIN.roWord missing from Symbols()")
 	}
-	if ro.Writable || ro.Flags&ads.SymFlagReadOnly == 0 || ro.DataType != ads.DTWord {
+	if ro.Writable || ro.Flags&ads.SymFlagReadOnly == 0 || ro.DataType != ads.WORD {
 		t.Fatalf("MAIN.roWord = %+v, want read-only WORD", ro)
 	}
 

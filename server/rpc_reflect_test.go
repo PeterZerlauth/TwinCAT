@@ -22,8 +22,8 @@ func TestRegisterRpcSum(t *testing.T) {
 		func(a, b int32) int32 { return a + b }); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	a, _ := ads.RpcEncodeParam(ads.DTDInt, 0, int32(3))
-	b, _ := ads.RpcEncodeParam(ads.DTDInt, 0, int32(4))
+	a, _ := ads.RpcEncodeParam(ads.DINT, 0, int32(3))
+	b, _ := ads.RpcEncodeParam(ads.DINT, 0, int32(4))
 	data := rpcReflectCall(t, s, "MAIN.calc", "Sum", a, b)
 	// {retLen=4, int32 7, outCount=0}
 	if u32At(data, 0) != 4 {
@@ -55,7 +55,7 @@ func TestRegisterRpcVoid(t *testing.T) {
 		func(a int32) {}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	a, _ := ads.RpcEncodeParam(ads.DTDInt, 0, int32(1))
+	a, _ := ads.RpcEncodeParam(ads.DINT, 0, int32(1))
 	data := rpcReflectCall(t, s, "MAIN.calc", "Touch", a)
 	// {retLen=0, outCount=0}
 	if len(data) != 8 || u32At(data, 0) != 0 || u32At(data, 4) != 0 {
@@ -79,9 +79,9 @@ func TestRegisterRpcTypeMapping(t *testing.T) {
 		t.Fatal("method not registered")
 	}
 	want := []uint32{
-		ads.DTBool, ads.DTSInt, ads.DTInt, ads.DTDInt, ads.DTLInt,
-		ads.DTByte, ads.DTWord, ads.DTDWord, ads.DTLWord,
-		ads.DTReal, ads.DTLReal,
+		ads.BOOL, ads.SINT, ads.INT, ads.DINT, ads.LINT,
+		ads.BYTE, ads.WORD, ads.DWORD, ads.LWORD,
+		ads.REAL, ads.LREAL,
 	}
 	if len(m.In) != len(want) {
 		t.Fatalf("declared %d inputs, want %d", len(m.In), len(want))
@@ -91,8 +91,8 @@ func TestRegisterRpcTypeMapping(t *testing.T) {
 			t.Errorf("input %d: DataType = 0x%X, want 0x%X", i, m.In[i].DataType, dt)
 		}
 	}
-	if m.Ret.DataType != ads.DTLReal {
-		t.Errorf("Ret.DataType = 0x%X, want 0x%X (DTLReal)", m.Ret.DataType, ads.DTLReal)
+	if m.Ret.DataType != ads.LREAL {
+		t.Errorf("Ret.DataType = 0x%X, want 0x%X (LREAL)", m.Ret.DataType, ads.LREAL)
 	}
 	// Full round trip with every argument type.
 	enc := func(dt uint32, v any) []byte {
@@ -131,10 +131,10 @@ func TestRegisterRpcNamedTypes(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 	m := s.lookupRpcMethod("MAIN.calc", "Double")
-	if m == nil || m.In[0].DataType != ads.DTDInt || m.Ret.DataType != ads.DTDInt {
-		t.Fatalf("named type not mapped to DTDInt: %+v", m)
+	if m == nil || m.In[0].DataType != ads.DINT || m.Ret.DataType != ads.DINT {
+		t.Fatalf("named type not mapped to DINT: %+v", m)
 	}
-	a, _ := ads.RpcEncodeParam(ads.DTDInt, 0, int32(21))
+	a, _ := ads.RpcEncodeParam(ads.DINT, 0, int32(21))
 	data := rpcReflectCall(t, s, "MAIN.calc", "Double", a)
 	if u32At(data, 0) != 4 || u32At(data, 4) != 42 {
 		t.Errorf("data = %v, want {4, 42}", data[:8])
@@ -211,14 +211,14 @@ func TestRegisterRpcStringArray(t *testing.T) {
 	if m == nil {
 		t.Fatal("method not registered")
 	}
-	if m.In[0].DataType != ads.DTString || m.In[0].Size != 81 {
-		t.Errorf("input decl = (DT 0x%X, size %d), want (DTString, 81)", m.In[0].DataType, m.In[0].Size)
+	if m.In[0].DataType != ads.STRING || m.In[0].Size != 81 {
+		t.Errorf("input decl = (DT 0x%X, size %d), want (STRING, 81)", m.In[0].DataType, m.In[0].Size)
 	}
-	if m.Ret.DataType != ads.DTString || m.Ret.Size != 81 {
-		t.Errorf("return decl = (DT 0x%X, size %d), want (DTString, 81)", m.Ret.DataType, m.Ret.Size)
+	if m.Ret.DataType != ads.STRING || m.Ret.Size != 81 {
+		t.Errorf("return decl = (DT 0x%X, size %d), want (STRING, 81)", m.Ret.DataType, m.Ret.Size)
 	}
 
-	arg, err := ads.RpcEncodeParam(ads.DTString, 81, "Alice")
+	arg, err := ads.RpcEncodeParam(ads.STRING, 81, "Alice")
 	if err != nil {
 		t.Fatalf("encode arg: %v", err)
 	}
@@ -245,14 +245,14 @@ func TestRegisterRpcWStringArray(t *testing.T) {
 	if m == nil {
 		t.Fatal("method not registered")
 	}
-	if m.In[0].DataType != ads.DTWString || m.In[0].Size != 82 {
-		t.Errorf("input decl = (DT 0x%X, size %d), want (DTWString, 82)", m.In[0].DataType, m.In[0].Size)
+	if m.In[0].DataType != ads.WSTRING || m.In[0].Size != 82 {
+		t.Errorf("input decl = (DT 0x%X, size %d), want (WSTRING, 82)", m.In[0].DataType, m.In[0].Size)
 	}
-	if m.Ret.DataType != ads.DTWString || m.Ret.Size != 82 {
-		t.Errorf("return decl = (DT 0x%X, size %d), want (DTWString, 82)", m.Ret.DataType, m.Ret.Size)
+	if m.Ret.DataType != ads.WSTRING || m.Ret.Size != 82 {
+		t.Errorf("return decl = (DT 0x%X, size %d), want (WSTRING, 82)", m.Ret.DataType, m.Ret.Size)
 	}
 
-	arg, err := ads.RpcEncodeParam(ads.DTWString, 82, "héllo")
+	arg, err := ads.RpcEncodeParam(ads.WSTRING, 82, "héllo")
 	if err != nil {
 		t.Fatalf("encode arg: %v", err)
 	}

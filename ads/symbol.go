@@ -8,56 +8,56 @@ import (
 // Symbol data type codes (ADSDATATYPEID table).
 // BOOL is 0x21 (ADST_BIT); there is no code 0x01.
 const (
-	DTVoid    uint32 = 0x00
-	DTInt     uint32 = 0x02 // INT16
-	DTDInt    uint32 = 0x03 // INT32
-	DTReal    uint32 = 0x04 // REAL32
-	DTLReal   uint32 = 0x05 // REAL64
-	DTSInt    uint32 = 0x10 // SINT (INT8)
-	DTByte    uint32 = 0x11 // BYTE (UINT8)
-	DTWord    uint32 = 0x12 // WORD (UINT16)
-	DTDWord   uint32 = 0x13 // DWORD (UINT32)
-	DTLInt    uint32 = 0x14 // LINT (INT64)
-	DTLWord   uint32 = 0x15 // LWORD (UINT64)
-	DTString  uint32 = 0x1E // STRING
-	DTWString uint32 = 0x1F // WSTRING
-	DTBool    uint32 = 0x21 // BOOL (ADST_BIT)
-	DTBigType uint32 = 0x41 // struct / array / user-defined type
+	VOID    uint32 = 0x00
+	INT     uint32 = 0x02 // INT16
+	DINT    uint32 = 0x03 // INT32
+	REAL    uint32 = 0x04 // REAL32
+	LREAL   uint32 = 0x05 // REAL64
+	SINT    uint32 = 0x10 // SINT (INT8)
+	BYTE    uint32 = 0x11 // BYTE (UINT8)
+	WORD    uint32 = 0x12 // WORD (UINT16)
+	DWORD   uint32 = 0x13 // DWORD (UINT32)
+	LINT    uint32 = 0x14 // LINT (INT64)
+	LWORD   uint32 = 0x15 // LWORD (UINT64)
+	STRING  uint32 = 0x1E // STRING
+	WSTRING uint32 = 0x1F // WSTRING
+	BOOL    uint32 = 0x21 // BOOL (ADST_BIT)
+	BIGTYPE uint32 = 0x41 // struct / array / user-defined type
 )
 
 // DataTypeName renders a type code as its PLC name.
 // Unknown codes render as "0x%02X".
 func DataTypeName(dt uint32) string {
 	switch dt {
-	case DTVoid:
+	case VOID:
 		return "VOID"
-	case DTInt:
+	case INT:
 		return "INT"
-	case DTDInt:
+	case DINT:
 		return "DINT"
-	case DTReal:
+	case REAL:
 		return "REAL"
-	case DTLReal:
+	case LREAL:
 		return "LREAL"
-	case DTSInt:
+	case SINT:
 		return "SINT"
-	case DTByte:
+	case BYTE:
 		return "BYTE"
-	case DTWord:
+	case WORD:
 		return "WORD"
-	case DTDWord:
+	case DWORD:
 		return "DWORD"
-	case DTLInt:
+	case LINT:
 		return "LINT"
-	case DTLWord:
+	case LWORD:
 		return "LWORD"
-	case DTString:
+	case STRING:
 		return "STRING"
-	case DTWString:
+	case WSTRING:
 		return "WSTRING"
-	case DTBool:
+	case BOOL:
 		return "BOOL"
-	case DTBigType:
+	case BIGTYPE:
 		return "BIGTYPE"
 	default:
 		return fmt.Sprintf("0x%02X", dt)

@@ -210,25 +210,25 @@ func TestStartProcess(t *testing.T) {
 // zeroValue returns a zero Go value for a data type.
 func zeroValue(dt uint32, size int) any {
 	switch dt {
-	case ads.DTBool:
+	case ads.BOOL:
 		return false
-	case ads.DTReal:
+	case ads.REAL:
 		return float32(0)
-	case ads.DTByte:
+	case ads.BYTE:
 		return uint8(0)
-	case ads.DTWord:
+	case ads.WORD:
 		return uint16(0)
-	case ads.DTDWord:
+	case ads.DWORD:
 		return uint32(0)
-	case ads.DTInt:
+	case ads.INT:
 		return int16(0)
-	case ads.DTDInt:
+	case ads.DINT:
 		return int32(0)
-	case ads.DTLInt:
+	case ads.LINT:
 		return int64(0)
-	case ads.DTString:
+	case ads.STRING:
 		return strings.Repeat("A", size)
-	case ads.DTWString:
+	case ads.WSTRING:
 		return strings.Repeat("A", size)
 	}
 	return nil
@@ -294,9 +294,9 @@ func TestStTestStruct(t *testing.T) {
 	c := connect(t)
 	name := env("REALTC_STTEST", "MAIN.stTest")
 	fields := []ads.StructField{
-		ads.Field("Counter", ads.DTDInt, int32(7)),
-		ads.Field("Flag", ads.DTBool, true),
-		ads.Field("Scale", ads.DTReal, float32(2.5)),
+		ads.Field("Counter", ads.DINT, int32(7)),
+		ads.Field("Flag", ads.BOOL, true),
+		ads.Field("Scale", ads.REAL, float32(2.5)),
 	}
 	vals, err := c.ReadStruct(name, fields...)
 	if err != nil {

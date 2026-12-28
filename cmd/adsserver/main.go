@@ -25,16 +25,16 @@ func main() {
 	flag.Parse()
 
 	s := server.NewServer(*name, uint16(*port))
-	_ = s.AddSymbol("MAIN.byByte", ads.DTByte, []byte{42})
-	_ = s.AddSymbol("MAIN.byWord", ads.DTWord, []byte{0x02, 0x01})
-	_ = s.AddSymbol("MAIN.dwDWord", ads.DTDWord, []byte{0xE8, 0x03, 0x00, 0x00})
-	_ = s.AddSymbol("MAIN.iInt", ads.DTInt, []byte{0xF9, 0xFF})
-	_ = s.AddSymbol("MAIN.rReal", ads.DTReal, []byte{0x00, 0x00, 0x60, 0x40})
-	_ = s.AddSymbol("MAIN.bBool", ads.DTBool, []byte{1})
+	_ = s.AddSymbol("MAIN.byByte", ads.BYTE, []byte{42})
+	_ = s.AddSymbol("MAIN.byWord", ads.WORD, []byte{0x02, 0x01})
+	_ = s.AddSymbol("MAIN.dwDWord", ads.DWORD, []byte{0xE8, 0x03, 0x00, 0x00})
+	_ = s.AddSymbol("MAIN.iInt", ads.INT, []byte{0xF9, 0xFF})
+	_ = s.AddSymbol("MAIN.rReal", ads.REAL, []byte{0x00, 0x00, 0x60, 0x40})
+	_ = s.AddSymbol("MAIN.bBool", ads.BOOL, []byte{1})
 
 	// MAIN.gear is an enum-typed symbol; the wire carries the
 	// base type (DINT) plus the enum type name.
-	_ = s.AddEnumSymbol("MAIN.gear", "E_Gear", ads.DTDInt, int32(1))
+	_ = s.AddEnumSymbol("MAIN.gear", "E_Gear", ads.DINT, int32(1))
 
 	// MAIN.pose is a reflect symbol bound to a live Go value:
 	// reads re-encode from the struct, writes decode into it.
@@ -43,13 +43,13 @@ func main() {
 	// MAIN.player is one BIGTYPE struct symbol. Fields
 	// encode with the TC3 default aligned layout.
 	_ = s.AddStructSymbol("MAIN.player",
-		ads.Field("Health", ads.DTDInt, int32(100)),
+		ads.Field("Health", ads.DINT, int32(100)),
 		ads.StringField("Name", 32, "hero"),
-		ads.Field("Speed", ads.DTReal, float32(3.5)))
+		ads.Field("Speed", ads.REAL, float32(3.5)))
 
 	// MAIN.calc hosts an RPC method; RegisterRpc reflects
 	// its int32 signature into DINT parameters and return.
-	_ = s.AddSymbol("MAIN.calc", ads.DTBigType, make([]byte, 8))
+	_ = s.AddSymbol("MAIN.calc", ads.BIGTYPE, make([]byte, 8))
 	if err := server.RegisterRpc(s, "MAIN.calc", "Sum",
 		func(a, b int32) int32 { return a + b }); err != nil {
 		fmt.Fprintln(os.Stderr, err)

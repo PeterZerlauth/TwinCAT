@@ -130,15 +130,15 @@ func TestPrintDataTypeProbe(t *testing.T) {
 		Size: 12, Offset: 0, BaseTypeId: 0x1A,
 		ArrayDim: []ads.DataTypeArrayDim{{LowerBound: 0, Elements: 2}},
 		SubEntries: []ads.DataTypeEntry{
-			{Name: "Counter", TypeName: "DINT", Size: 4, Offset: 0, BaseTypeId: ads.DTDInt},
+			{Name: "Counter", TypeName: "DINT", Size: 4, Offset: 0, BaseTypeId: ads.DINT},
 			{Name: "Flag", TypeName: "BOOL", Size: 1, Offset: 4,
-				BaseTypeId: ads.DTBool, Flags: ads.DTFlagBitType},
-			{Name: "Scale", TypeName: "REAL", Size: 4, Offset: 8, BaseTypeId: ads.DTReal},
+				BaseTypeId: ads.BOOL, Flags: ads.DTFlagBitType},
+			{Name: "Scale", TypeName: "REAL", Size: 4, Offset: 8, BaseTypeId: ads.REAL},
 		},
 	}
 	eProbe := ads.DataTypeEntry{
 		Name: "E_Probe", TypeName: "E_Probe",
-		Size: 4, Offset: 0, BaseTypeId: ads.DTDInt,
+		Size: 4, Offset: 0, BaseTypeId: ads.DINT,
 		Flags: ads.DTFlagEnum | ads.DTFlagAttributes,
 		Attributes: []ads.DataTypeAttribute{
 			{Name: "TcContextName", Value: "PlcTask"},
@@ -182,7 +182,7 @@ func TestPrintDataTypeProbe(t *testing.T) {
 // deepest fields by four spaces.
 func TestPrintDataTypeNesting(t *testing.T) {
 	deep := ads.DataTypeEntry{
-		Name: "inner", TypeName: "DINT", Size: 4, Offset: 4, BaseTypeId: ads.DTDInt,
+		Name: "inner", TypeName: "DINT", Size: 4, Offset: 4, BaseTypeId: ads.DINT,
 	}
 	mid := ads.DataTypeEntry{
 		Name: "mid", TypeName: "ST_Mid", Size: 8, Offset: 0, BaseTypeId: 0x1A,

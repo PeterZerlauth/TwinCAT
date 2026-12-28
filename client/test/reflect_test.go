@@ -22,7 +22,7 @@ var rfPointImage = []byte{7, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF}
 // rfPointBlob is the struct symbol's info blob.
 func rfPointBlob() []byte {
 	// IOffset 200 is an address, not the handle.
-	return symEntryBlob("MAIN.pt", "BIGTYPE", 200, 8, ads.DTBigType)
+	return symEntryBlob("MAIN.pt", "BIGTYPE", 200, 8, ads.BIGTYPE)
 }
 
 func TestReadReflect(t *testing.T) {
@@ -76,7 +76,7 @@ func TestReadReflectScalar(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt))}
+				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
 		case ads.IGrpSymValByHnd:
 			if offset != 2 || size != 4 {
 				t.Errorf("value read = offset %d size %d, want 2/4", offset, size)
@@ -124,7 +124,7 @@ func TestReadReflectErrors(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt))}
+				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
 		case ads.IGrpSymValByHnd:
 			atomic.AddInt32(&valueHits, 1)
 			return &fakeResp{payload: readDataPayload([]byte{1, 0, 0, 0})}
@@ -215,7 +215,7 @@ func TestWriteReflectScalar(t *testing.T) {
 				return &fakeResp{payload: readDataPayload(u32LE(2))}
 			case ads.IGrpSymInfoByNameEx:
 				return &fakeResp{payload: readDataPayload(
-					symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt))}
+					symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
 			}
 		case ads.CmdWrite:
 			_, _, _, data := parseReadReq(t, payload)
@@ -257,7 +257,7 @@ func TestWriteReflectErrors(t *testing.T) {
 				return &fakeResp{payload: readDataPayload(u32LE(2))}
 			case ads.IGrpSymInfoByNameEx:
 				return &fakeResp{payload: readDataPayload(
-					symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt))}
+					symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
 			}
 		case ads.CmdWrite:
 			t.Error("WriteReflect wrote despite the type mismatch")

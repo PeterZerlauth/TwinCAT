@@ -11,7 +11,7 @@ func (t *SymbolTable) AddArraySymbol(name string, dataType uint32, values []any,
 	if err != nil {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code, "add array symbol: "+err.Error())
 	}
-	return t.Add(name, ads.DTBigType, image, writable)
+	return t.Add(name, ads.BIGTYPE, image, writable)
 }
 
 // AddArraySymbol adds a writable fixed-size array symbol,

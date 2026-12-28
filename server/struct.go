@@ -32,7 +32,7 @@ func (t *SymbolTable) AddStructSymbol(name string, fields []ads.StructField, wri
 	if err != nil {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code, "add struct symbol: "+err.Error())
 	}
-	return t.Add(name, ads.DTBigType, image, writable)
+	return t.Add(name, ads.BIGTYPE, image, writable)
 }
 
 // AddStructSymbol adds a writable struct symbol, the

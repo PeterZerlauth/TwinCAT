@@ -16,16 +16,16 @@ func dataTypeTestServer(t *testing.T) *Server {
 		Size:       12,
 		BaseTypeId: 65, // ANY: struct base
 		SubEntries: []ads.DataTypeEntry{
-			{Name: "age", TypeName: "DINT", Size: 4, BaseTypeId: ads.DTDInt},
-			{Name: "id", TypeName: "DWORD", Size: 4, BaseTypeId: ads.DTDWord},
-			{Name: "name", TypeName: "STRING", Size: 4, BaseTypeId: ads.DTString},
+			{Name: "age", TypeName: "DINT", Size: 4, BaseTypeId: ads.DINT},
+			{Name: "id", TypeName: "DWORD", Size: 4, BaseTypeId: ads.DWORD},
+			{Name: "name", TypeName: "STRING", Size: 4, BaseTypeId: ads.STRING},
 		},
 	}
 	en := ads.DataTypeEntry{
 		Name:       "E_Range",
 		TypeName:   "E_Range",
 		Size:       1,
-		BaseTypeId: ads.DTByte,
+		BaseTypeId: ads.BYTE,
 		Flags:      ads.DTFlagEnum,
 		EnumValues: []ads.DataTypeEnumValue{
 			{Name: "low", Value: []byte{0}},
@@ -133,7 +133,7 @@ func TestDataTypeUploadChunked(t *testing.T) {
 		Name: "ST_Only", TypeName: "ST_Only", Size: 12,
 		BaseTypeId: 65,
 		SubEntries: []ads.DataTypeEntry{
-			{Name: "age", TypeName: "DINT", Size: 4, BaseTypeId: ads.DTDInt},
+			{Name: "age", TypeName: "DINT", Size: 4, BaseTypeId: ads.DINT},
 		},
 	}
 	if err := s.AddDataType(st); err != nil {

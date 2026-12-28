@@ -12,21 +12,21 @@ import (
 // STRING/WSTRING need size; BIGTYPE takes raw bytes.
 func RpcEncodeParam(dataType uint32, size int, v any) ([]byte, error) {
 	switch dataType {
-	case DTVoid:
+	case VOID:
 		return nil, errors.New("ads: rpc encode: VOID has no encoding")
-	case DTString:
+	case STRING:
 		s, ok := v.(string)
 		if !ok {
 			return nil, fmt.Errorf("ads: rpc encode STRING: got %T, want string", v)
 		}
 		return EncodePlcString(s, size)
-	case DTWString:
+	case WSTRING:
 		s, ok := v.(string)
 		if !ok {
 			return nil, fmt.Errorf("ads: rpc encode WSTRING: got %T, want string", v)
 		}
 		return EncodePlcWString(s, size)
-	case DTBigType:
+	case BIGTYPE:
 		b, ok := v.([]byte)
 		if !ok {
 			return nil, fmt.Errorf("ads: rpc encode BIGTYPE: got %T, want []byte", v)
@@ -43,13 +43,13 @@ func RpcEncodeParam(dataType uint32, size int, v any) ([]byte, error) {
 // the exact inverse of RpcEncodeParam.
 func RpcDecodeParam(dataType uint32, b []byte) (any, error) {
 	switch dataType {
-	case DTVoid:
+	case VOID:
 		return nil, errors.New("ads: rpc decode: VOID has no encoding")
-	case DTString:
+	case STRING:
 		return DecodePlcString(b)
-	case DTWString:
+	case WSTRING:
 		return DecodePlcWString(b)
-	case DTBigType:
+	case BIGTYPE:
 		out := make([]byte, len(b))
 		copy(out, b)
 		return out, nil

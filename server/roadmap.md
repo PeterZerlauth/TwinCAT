@@ -56,7 +56,7 @@ internally; the *client-visible* shape is defined by `SymbolAccess.cpp`
 ```go
 type Symbol struct {
     Name     string
-    DataType uint32   // ads.DTBool, DTInt, ...
+    DataType uint32   // ads.BOOL, INT, ...
     Value    []byte   // little-endian wire bytes
     Writable bool
     Flags    uint32   // ADS symbol flags: bit5 = READONLY (ADSSYMBOLFLAG_READONLY, AdsDef.h:450); set/clear per Writable. Other bits: 0=PERSISTENT, 1=BITVALUE, 2=REFERENCETO, 3=TYPEGUID, 4=TCCOMIFACEPTR
@@ -110,15 +110,15 @@ switch agrees. **BOOL is ADST_BIT = 0x21 — there is no data type code 0x01**
 
 | Code | Constant | PLC type | | Code | Constant | PLC type |
 |---|---|---|---|---|---|---|
-| 0x00 | `DTVoid` | — | | 0x14 | `DTLInt` | LINT |
-| 0x02 | `DTInt` | INT | | 0x15 | `DTLWord` | LWORD/ULINT |
-| 0x03 | `DTDInt` | DINT | | 0x1E | `DTString` | STRING |
-| 0x04 | `DTReal` | REAL | | 0x1F | `DTWString` | WSTRING |
-| 0x05 | `DTLReal` | LREAL | | 0x21 | `DTBool` | **BOOL (ADST_BIT)** |
-| 0x10 | `DTSInt` | SINT | | 0x41 | `DTBigType` | struct/array/user type |
-| 0x11 | `DTByte` | BYTE | | | | |
-| 0x12 | `DTWord` | WORD | | | | |
-| 0x13 | `DTDWord` | DWORD | | | | |
+| 0x00 | `VOID` | — | | 0x14 | `LINT` | LINT |
+| 0x02 | `INT` | INT | | 0x15 | `LWORD` | LWORD/ULINT |
+| 0x03 | `DINT` | DINT | | 0x1E | `STRING` | STRING |
+| 0x04 | `REAL` | REAL | | 0x1F | `WSTRING` | WSTRING |
+| 0x05 | `LREAL` | LREAL | | 0x21 | `BOOL` | **BOOL (ADST_BIT)** |
+| 0x10 | `SINT` | SINT | | 0x41 | `BIGTYPE` | struct/array/user type |
+| 0x11 | `BYTE` | BYTE | | | | |
+| 0x12 | `WORD` | WORD | | | | |
+| 0x13 | `DWORD` | DWORD | | | | |
 
 Server symbols use the integer/real/bool codes plus the variable-size
 STRING / WSTRING / BIGTYPE codes. `ads.EncodeValue` / `ads.DecodeValue`

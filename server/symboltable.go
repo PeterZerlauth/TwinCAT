@@ -380,13 +380,13 @@ func (s *Symbol) typeName() string {
 // Variable-size types and VOID report false.
 func typeSize(dataType uint32) (int, bool) {
 	switch dataType {
-	case ads.DTBool, ads.DTSInt, ads.DTByte:
+	case ads.BOOL, ads.SINT, ads.BYTE:
 		return 1, true
-	case ads.DTInt, ads.DTWord:
+	case ads.INT, ads.WORD:
 		return 2, true
-	case ads.DTDInt, ads.DTReal, ads.DTDWord:
+	case ads.DINT, ads.REAL, ads.DWORD:
 		return 4, true
-	case ads.DTLInt, ads.DTLWord, ads.DTLReal:
+	case ads.LINT, ads.LWORD, ads.LREAL:
 		return 8, true
 	default:
 		return 0, false
@@ -397,17 +397,17 @@ func typeSize(dataType uint32) (int, bool) {
 // The buffer length IS the symbol's wire size.
 func variableSize(dataType uint32, size int) (int, bool) {
 	switch dataType {
-	case ads.DTString:
+	case ads.STRING:
 		if size < 1 {
 			return 0, false
 		}
 		return size, true
-	case ads.DTWString:
+	case ads.WSTRING:
 		if size < 2 || size%2 != 0 {
 			return 0, false
 		}
 		return size, true
-	case ads.DTBigType:
+	case ads.BIGTYPE:
 		return size, true
 	}
 	return 0, false

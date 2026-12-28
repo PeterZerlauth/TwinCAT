@@ -13,17 +13,17 @@ func TestStructFieldSize(t *testing.T) {
 		f    ads.StructField
 		size int
 	}{
-		{ads.StructField{Name: "b", DataType: ads.DTBool}, 1},
-		{ads.StructField{Name: "si", DataType: ads.DTSInt}, 1},
-		{ads.StructField{Name: "by", DataType: ads.DTByte}, 1},
-		{ads.StructField{Name: "i", DataType: ads.DTInt}, 2},
-		{ads.StructField{Name: "w", DataType: ads.DTWord}, 2},
-		{ads.StructField{Name: "d", DataType: ads.DTDInt}, 4},
-		{ads.StructField{Name: "dw", DataType: ads.DTDWord}, 4},
-		{ads.StructField{Name: "r", DataType: ads.DTReal}, 4},
-		{ads.StructField{Name: "l", DataType: ads.DTLInt}, 8},
-		{ads.StructField{Name: "lw", DataType: ads.DTLWord}, 8},
-		{ads.StructField{Name: "lr", DataType: ads.DTLReal}, 8},
+		{ads.StructField{Name: "b", DataType: ads.BOOL}, 1},
+		{ads.StructField{Name: "si", DataType: ads.SINT}, 1},
+		{ads.StructField{Name: "by", DataType: ads.BYTE}, 1},
+		{ads.StructField{Name: "i", DataType: ads.INT}, 2},
+		{ads.StructField{Name: "w", DataType: ads.WORD}, 2},
+		{ads.StructField{Name: "d", DataType: ads.DINT}, 4},
+		{ads.StructField{Name: "dw", DataType: ads.DWORD}, 4},
+		{ads.StructField{Name: "r", DataType: ads.REAL}, 4},
+		{ads.StructField{Name: "l", DataType: ads.LINT}, 8},
+		{ads.StructField{Name: "lw", DataType: ads.LWORD}, 8},
+		{ads.StructField{Name: "lr", DataType: ads.LREAL}, 8},
 	}
 	for _, c := range fixed {
 		n, ok := ads.StructFieldSize(c.f)
@@ -32,20 +32,20 @@ func TestStructFieldSize(t *testing.T) {
 		}
 	}
 	// STRING/WSTRING take the declared buffer size.
-	if n, ok := ads.StructFieldSize(ads.StructField{DataType: ads.DTString, Size: 6}); !ok || n != 6 {
+	if n, ok := ads.StructFieldSize(ads.StructField{DataType: ads.STRING, Size: 6}); !ok || n != 6 {
 		t.Errorf("ads.StructFieldSize(STRING 6) = (%d, %v), want (6, true)", n, ok)
 	}
-	if n, ok := ads.StructFieldSize(ads.StructField{DataType: ads.DTWString, Size: 8}); !ok || n != 8 {
+	if n, ok := ads.StructFieldSize(ads.StructField{DataType: ads.WSTRING, Size: 8}); !ok || n != 8 {
 		t.Errorf("ads.StructFieldSize(WSTRING 8) = (%d, %v), want (8, true)", n, ok)
 	}
 	// Invalid sizes and non-fixed types are rejected.
 	for _, f := range []ads.StructField{
-		{DataType: ads.DTString, Size: 0},
-		{DataType: ads.DTWString, Size: 1}, // odd
-		{DataType: ads.DTWString, Size: 0}, // too small
-		{DataType: ads.DTBigType, Size: 4}, // nested composite
-		{DataType: ads.DTVoid},             // no encoding
-		{DataType: 0x77},                   // unknown
+		{DataType: ads.STRING, Size: 0},
+		{DataType: ads.WSTRING, Size: 1}, // odd
+		{DataType: ads.WSTRING, Size: 0}, // too small
+		{DataType: ads.BIGTYPE, Size: 4}, // nested composite
+		{DataType: ads.VOID},             // no encoding
+		{DataType: 0x77},                 // unknown
 	} {
 		if n, ok := ads.StructFieldSize(f); ok {
 			t.Errorf("ads.StructFieldSize(%+v) = (%d, true), want false", f, n)
@@ -68,43 +68,43 @@ func TestStructImageSize(t *testing.T) {
 			// The shape of the PLC's MAIN.stTest.
 			"PLC stTest shape",
 			[]ads.StructField{
-				{Name: "c", DataType: ads.DTDInt},
-				{Name: "f", DataType: ads.DTBool},
-				{Name: "s", DataType: ads.DTReal},
+				{Name: "c", DataType: ads.DINT},
+				{Name: "f", DataType: ads.BOOL},
+				{Name: "s", DataType: ads.REAL},
 			},
 			9, 12,
 		},
 		{
 			"string field",
 			[]ads.StructField{
-				{Name: "id", DataType: ads.DTDInt},
-				{Name: "flag", DataType: ads.DTBool},
-				{Name: "name", DataType: ads.DTString, Size: 6},
-				{Name: "value", DataType: ads.DTReal},
+				{Name: "id", DataType: ads.DINT},
+				{Name: "flag", DataType: ads.BOOL},
+				{Name: "name", DataType: ads.STRING, Size: 6},
+				{Name: "value", DataType: ads.REAL},
 			},
 			15, 16,
 		},
 		{
 			"trailing pad to max alignment",
 			[]ads.StructField{
-				{Name: "d", DataType: ads.DTDInt},
-				{Name: "i", DataType: ads.DTInt},
+				{Name: "d", DataType: ads.DINT},
+				{Name: "i", DataType: ads.INT},
 			},
 			6, 8,
 		},
 		{
 			"8-byte member alignment",
 			[]ads.StructField{
-				{Name: "l", DataType: ads.DTLReal},
-				{Name: "b", DataType: ads.DTBool},
+				{Name: "l", DataType: ads.LREAL},
+				{Name: "b", DataType: ads.BOOL},
 			},
 			9, 16,
 		},
 		{
 			"no padding needed",
 			[]ads.StructField{
-				{Name: "a", DataType: ads.DTInt},
-				{Name: "b", DataType: ads.DTInt},
+				{Name: "a", DataType: ads.INT},
+				{Name: "b", DataType: ads.INT},
 			},
 			4, 4,
 		},
@@ -120,7 +120,7 @@ func TestStructImageSize(t *testing.T) {
 		}
 	}
 	// Fields without a fixed size fail under both layouts.
-	bad := []ads.StructField{{Name: "x", DataType: ads.DTBigType, Size: 4}}
+	bad := []ads.StructField{{Name: "x", DataType: ads.BIGTYPE, Size: 4}}
 	for _, layout := range []ads.StructLayout{ads.LayoutPacked, ads.LayoutAligned} {
 		if _, err := ads.StructImageSize(layout, bad); err == nil {
 			t.Errorf("StructImageSize(%s) with a BIGTYPE field: want error", layout)
@@ -131,10 +131,10 @@ func TestStructImageSize(t *testing.T) {
 // mixedFields declares the mixed encode/decode struct:
 // DINT id, BOOL flag, STRING, REAL.
 var mixedFields = []ads.StructField{
-	{Name: "id", DataType: ads.DTDInt},
-	{Name: "flag", DataType: ads.DTBool},
-	{Name: "name", DataType: ads.DTString, Size: 6},
-	{Name: "value", DataType: ads.DTReal},
+	{Name: "id", DataType: ads.DINT},
+	{Name: "flag", DataType: ads.BOOL},
+	{Name: "name", DataType: ads.STRING, Size: 6},
+	{Name: "value", DataType: ads.REAL},
 }
 
 var mixedValues = []any{int32(7), true, "hi", float32(1.5)}
@@ -204,25 +204,25 @@ func TestStructRoundTrips(t *testing.T) {
 		},
 		{
 			"single DINT",
-			[]ads.StructField{{Name: "n", DataType: ads.DTDInt}},
+			[]ads.StructField{{Name: "n", DataType: ads.DINT}},
 			[]any{int32(-42)},
 		},
 		{
 			"WSTRING field",
-			[]ads.StructField{{Name: "w", DataType: ads.DTWString, Size: 8}},
+			[]ads.StructField{{Name: "w", DataType: ads.WSTRING, Size: 8}},
 			[]any{"ho"},
 		},
 		{
 			"all fixed types",
 			[]ads.StructField{
-				{Name: "a", DataType: ads.DTBool},
-				{Name: "b", DataType: ads.DTSInt},
-				{Name: "c", DataType: ads.DTInt},
-				{Name: "d", DataType: ads.DTDInt},
-				{Name: "e", DataType: ads.DTReal},
-				{Name: "f", DataType: ads.DTLReal},
-				{Name: "g", DataType: ads.DTWord},
-				{Name: "h", DataType: ads.DTDWord},
+				{Name: "a", DataType: ads.BOOL},
+				{Name: "b", DataType: ads.SINT},
+				{Name: "c", DataType: ads.INT},
+				{Name: "d", DataType: ads.DINT},
+				{Name: "e", DataType: ads.REAL},
+				{Name: "f", DataType: ads.LREAL},
+				{Name: "g", DataType: ads.WORD},
+				{Name: "h", DataType: ads.DWORD},
 			},
 			[]any{false, int8(-1), int16(300), int32(1 << 20), float32(2.5), float64(-3.5), uint16(7), uint32(9)},
 		},
@@ -257,18 +257,18 @@ func TestStructRoundTrips(t *testing.T) {
 }
 
 func TestEncodeStructValueErrors(t *testing.T) {
-	dint := ads.StructField{Name: "n", DataType: ads.DTDInt}
+	dint := ads.StructField{Name: "n", DataType: ads.DINT}
 	cases := []struct {
 		name   string
 		fields []ads.StructField
 		values []any
 	}{
 		{"field/value count mismatch", []ads.StructField{dint}, []any{int32(1), int32(2)}},
-		{"bigtype field", []ads.StructField{{Name: "x", DataType: ads.DTBigType, Size: 4}}, []any{[]byte{1, 2, 3, 4}}},
-		{"void field", []ads.StructField{{Name: "x", DataType: ads.DTVoid}}, []any{nil}},
+		{"bigtype field", []ads.StructField{{Name: "x", DataType: ads.BIGTYPE, Size: 4}}, []any{[]byte{1, 2, 3, 4}}},
+		{"void field", []ads.StructField{{Name: "x", DataType: ads.VOID}}, []any{nil}},
 		{"unknown field", []ads.StructField{{Name: "x", DataType: 0x77}}, []any{1}},
 		{"wrong go type", []ads.StructField{dint}, []any{"not int32"}},
-		{"string overflow", []ads.StructField{{Name: "s", DataType: ads.DTString, Size: 2}}, []any{"toolong"}},
+		{"string overflow", []ads.StructField{{Name: "s", DataType: ads.STRING, Size: 2}}, []any{"toolong"}},
 	}
 	for _, c := range cases {
 		if _, err := ads.EncodeStructValue(ads.LayoutPacked, c.fields, c.values); err == nil {
@@ -277,7 +277,7 @@ func TestEncodeStructValueErrors(t *testing.T) {
 	}
 	// The field name shows up in the error for a bad value.
 	_, err := ads.EncodeStructValue(ads.LayoutPacked,
-		[]ads.StructField{{Name: "count", DataType: ads.DTDInt}}, []any{"bad"})
+		[]ads.StructField{{Name: "count", DataType: ads.DINT}}, []any{"bad"})
 	if err == nil {
 		t.Fatal("want error")
 	}
@@ -288,8 +288,8 @@ func TestEncodeStructValueErrors(t *testing.T) {
 
 func TestDecodeStructValueErrors(t *testing.T) {
 	fields := []ads.StructField{
-		{Name: "n", DataType: ads.DTDInt},
-		{Name: "s", DataType: ads.DTString, Size: 4},
+		{Name: "n", DataType: ads.DINT},
+		{Name: "s", DataType: ads.STRING, Size: 4},
 	}
 	// A truncated image fails.
 	if _, err := ads.DecodeStructValue(ads.LayoutPacked, fields, []byte{1, 0, 0, 0, 'a'}); err == nil {
@@ -297,7 +297,7 @@ func TestDecodeStructValueErrors(t *testing.T) {
 	}
 	// A field with no fixed wire size fails.
 	if _, err := ads.DecodeStructValue(ads.LayoutAligned,
-		[]ads.StructField{{Name: "x", DataType: ads.DTBigType, Size: 4}}, []byte{1, 2, 3, 4}); err == nil {
+		[]ads.StructField{{Name: "x", DataType: ads.BIGTYPE, Size: 4}}, []byte{1, 2, 3, 4}); err == nil {
 		t.Errorf("ads.DecodeStructValue bigtype field: want error")
 	}
 	// Trailing padding is tolerated: {DINT, INT} aligned is
@@ -305,8 +305,8 @@ func TestDecodeStructValueErrors(t *testing.T) {
 	padded := []byte{1, 0, 0, 0, 2, 0, 0, 0}
 	dec, err := ads.DecodeStructValue(ads.LayoutAligned,
 		[]ads.StructField{
-			{Name: "n", DataType: ads.DTDInt},
-			{Name: "i", DataType: ads.DTInt},
+			{Name: "n", DataType: ads.DINT},
+			{Name: "i", DataType: ads.INT},
 		}, padded)
 	if err != nil {
 		t.Fatalf("DecodeStructValue with trailing pad: %v", err)
@@ -320,9 +320,9 @@ func TestDecodeStructValueErrors(t *testing.T) {
 // layout to the Beckhoff "Alignment" doc samples:
 // 8-byte system alignment, natural member placement.
 func TestStructLayoutTC3Samples(t *testing.T) {
-	lreal := ads.StructField{Name: "r", DataType: ads.DTLReal}
-	dint := ads.StructField{Name: "n", DataType: ads.DTDInt}
-	sint := ads.StructField{Name: "b", DataType: ads.DTSInt}
+	lreal := ads.StructField{Name: "r", DataType: ads.LREAL}
+	dint := ads.StructField{Name: "n", DataType: ads.DINT}
+	sint := ads.StructField{Name: "b", DataType: ads.SINT}
 	cases := []struct {
 		name   string
 		fields []ads.StructField
@@ -360,8 +360,8 @@ func TestStructLayoutTC3Samples(t *testing.T) {
 			// LWORD@8 under the 8-byte TC3 default.
 			"{DWORD,LWORD}",
 			[]ads.StructField{
-				{Name: "dw", DataType: ads.DTDWord},
-				{Name: "lw", DataType: ads.DTLWord},
+				{Name: "dw", DataType: ads.DWORD},
+				{Name: "lw", DataType: ads.LWORD},
 			},
 			[]any{uint32(1), uint64(2)},
 			16,
@@ -390,14 +390,14 @@ func TestStructLayoutTC3Samples(t *testing.T) {
 // 15 bytes packed, 20 bytes aligned (TC3 default).
 func TestStructLayoutPackModeDoc(t *testing.T) {
 	fields := []ads.StructField{
-		{Name: "b1", DataType: ads.DTBool},
-		{Name: "by1", DataType: ads.DTByte},
-		{Name: "w", DataType: ads.DTWord},
-		{Name: "by2", DataType: ads.DTByte},
-		{Name: "dw", DataType: ads.DTDWord},
-		{Name: "by3", DataType: ads.DTByte},
-		{Name: "by4", DataType: ads.DTByte},
-		{Name: "dw2", DataType: ads.DTDWord},
+		{Name: "b1", DataType: ads.BOOL},
+		{Name: "by1", DataType: ads.BYTE},
+		{Name: "w", DataType: ads.WORD},
+		{Name: "by2", DataType: ads.BYTE},
+		{Name: "dw", DataType: ads.DWORD},
+		{Name: "by3", DataType: ads.BYTE},
+		{Name: "by4", DataType: ads.BYTE},
+		{Name: "dw2", DataType: ads.DWORD},
 	}
 	values := []any{true, uint8(1), uint16(2), uint8(3),
 		uint32(4), uint8(5), uint8(6), uint32(7)}

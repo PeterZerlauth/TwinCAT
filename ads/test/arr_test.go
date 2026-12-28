@@ -14,17 +14,17 @@ func TestArrayElemSize(t *testing.T) {
 		dt   uint32
 		size int
 	}{
-		{ads.DTBool, 1},
-		{ads.DTSInt, 1},
-		{ads.DTByte, 1},
-		{ads.DTInt, 2},
-		{ads.DTWord, 2},
-		{ads.DTDInt, 4},
-		{ads.DTDWord, 4},
-		{ads.DTReal, 4},
-		{ads.DTLInt, 8},
-		{ads.DTLWord, 8},
-		{ads.DTLReal, 8},
+		{ads.BOOL, 1},
+		{ads.SINT, 1},
+		{ads.BYTE, 1},
+		{ads.INT, 2},
+		{ads.WORD, 2},
+		{ads.DINT, 4},
+		{ads.DWORD, 4},
+		{ads.REAL, 4},
+		{ads.LINT, 8},
+		{ads.LWORD, 8},
+		{ads.LREAL, 8},
 	}
 	for _, c := range fixed {
 		n, ok := ads.ArrayElemSize(c.dt)
@@ -33,7 +33,7 @@ func TestArrayElemSize(t *testing.T) {
 		}
 	}
 	// Variable and unknown types have no fixed size.
-	for _, dt := range []uint32{ads.DTVoid, ads.DTString, ads.DTWString, ads.DTBigType, 0x77} {
+	for _, dt := range []uint32{ads.VOID, ads.STRING, ads.WSTRING, ads.BIGTYPE, 0x77} {
 		if n, ok := ads.ArrayElemSize(dt); ok {
 			t.Errorf("ads.ArrayElemSize(0x%X) = (%d, true), want false", dt, n)
 		}
@@ -41,7 +41,7 @@ func TestArrayElemSize(t *testing.T) {
 }
 
 func TestEncodeArrayValueDInt(t *testing.T) {
-	got, err := ads.EncodeArrayValue(ads.DTDInt, []any{int32(1), int32(-2), int32(math.MaxInt32)})
+	got, err := ads.EncodeArrayValue(ads.DINT, []any{int32(1), int32(-2), int32(math.MaxInt32)})
 	if err != nil {
 		t.Fatalf("EncodeArrayValue: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestEncodeArrayValueDInt(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Errorf("ads.EncodeArrayValue = %x, want %x", got, want)
 	}
-	dec, err := ads.DecodeArrayValue(ads.DTDInt, got)
+	dec, err := ads.DecodeArrayValue(ads.DINT, got)
 	if err != nil {
 		t.Fatalf("DecodeArrayValue: %v", err)
 	}
@@ -69,14 +69,14 @@ func TestEncodeArrayValueAllElementTypes(t *testing.T) {
 		values []any
 		want   []byte
 	}{
-		{ads.DTBool, []any{true, false, true}, []byte{1, 0, 1}},
-		{ads.DTSInt, []any{int8(-1), int8(127)}, []byte{0xFF, 0x7F}},
-		{ads.DTByte, []any{uint8(0xAB), uint8(1)}, []byte{0xAB, 0x01}},
-		{ads.DTInt, []any{int16(-2), int16(300)}, []byte{0xFE, 0xFF, 0x2C, 0x01}},
-		{ads.DTWord, []any{uint16(0x0102), uint16(0xFFFF)}, []byte{0x02, 0x01, 0xFF, 0xFF}},
-		{ads.DTDWord, []any{uint32(0xDEADBEEF)}, []byte{0xEF, 0xBE, 0xAD, 0xDE}},
-		{ads.DTLInt, []any{int64(1 << 40)}, []byte{0, 0, 0, 0, 0, 1, 0, 0}},
-		{ads.DTLWord, []any{uint64(math.MaxUint64)}, []byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}},
+		{ads.BOOL, []any{true, false, true}, []byte{1, 0, 1}},
+		{ads.SINT, []any{int8(-1), int8(127)}, []byte{0xFF, 0x7F}},
+		{ads.BYTE, []any{uint8(0xAB), uint8(1)}, []byte{0xAB, 0x01}},
+		{ads.INT, []any{int16(-2), int16(300)}, []byte{0xFE, 0xFF, 0x2C, 0x01}},
+		{ads.WORD, []any{uint16(0x0102), uint16(0xFFFF)}, []byte{0x02, 0x01, 0xFF, 0xFF}},
+		{ads.DWORD, []any{uint32(0xDEADBEEF)}, []byte{0xEF, 0xBE, 0xAD, 0xDE}},
+		{ads.LINT, []any{int64(1 << 40)}, []byte{0, 0, 0, 0, 0, 1, 0, 0}},
+		{ads.LWORD, []any{uint64(math.MaxUint64)}, []byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}},
 	}
 	for _, c := range cases {
 		got, err := ads.EncodeArrayValue(c.dt, c.values)
@@ -101,8 +101,8 @@ func TestEncodeArrayValueAllElementTypes(t *testing.T) {
 		dt     uint32
 		values []any
 	}{
-		{ads.DTReal, []any{float32(1.5), float32(-0.25)}},
-		{ads.DTLReal, []any{float64(2.5)}},
+		{ads.REAL, []any{float32(1.5), float32(-0.25)}},
+		{ads.LREAL, []any{float64(2.5)}},
 	} {
 		enc, err := ads.EncodeArrayValue(c.dt, c.values)
 		if err != nil {
@@ -123,14 +123,14 @@ func TestEncodeArrayValueAllElementTypes(t *testing.T) {
 }
 
 func TestEncodeArrayValueEmpty(t *testing.T) {
-	got, err := ads.EncodeArrayValue(ads.DTDInt, nil)
+	got, err := ads.EncodeArrayValue(ads.DINT, nil)
 	if err != nil {
 		t.Fatalf("ads.EncodeArrayValue(nil): %v", err)
 	}
 	if len(got) != 0 {
 		t.Errorf("ads.EncodeArrayValue(nil) = %x, want empty", got)
 	}
-	dec, err := ads.DecodeArrayValue(ads.DTDInt, nil)
+	dec, err := ads.DecodeArrayValue(ads.DINT, nil)
 	if err != nil {
 		t.Fatalf("ads.DecodeArrayValue(nil): %v", err)
 	}
@@ -145,13 +145,13 @@ func TestEncodeArrayValueErrors(t *testing.T) {
 		dt   uint32
 		vals []any
 	}{
-		{"string element", ads.DTString, []any{"hi"}},
-		{"wstring element", ads.DTWString, []any{"hi"}},
-		{"bigtype element", ads.DTBigType, []any{[]byte{1}}},
-		{"void element", ads.DTVoid, []any{nil}},
+		{"string element", ads.STRING, []any{"hi"}},
+		{"wstring element", ads.WSTRING, []any{"hi"}},
+		{"bigtype element", ads.BIGTYPE, []any{[]byte{1}}},
+		{"void element", ads.VOID, []any{nil}},
 		{"unknown type", 0x77, []any{1}},
-		{"wrong go type", ads.DTDInt, []any{"not int32"}},
-		{"range overflow", ads.DTSInt, []any{int(300)}}, // int is accepted but out of int8 range
+		{"wrong go type", ads.DINT, []any{"not int32"}},
+		{"range overflow", ads.SINT, []any{int(300)}}, // int is accepted but out of int8 range
 	}
 	for _, c := range cases {
 		if _, err := ads.EncodeArrayValue(c.dt, c.vals); err == nil {
@@ -159,7 +159,7 @@ func TestEncodeArrayValueErrors(t *testing.T) {
 		}
 	}
 	// The element index appears in the error.
-	_, err := ads.EncodeArrayValue(ads.DTDInt, []any{int32(1), "bad"})
+	_, err := ads.EncodeArrayValue(ads.DINT, []any{int32(1), "bad"})
 	if err == nil {
 		t.Fatal("want error")
 	}
@@ -170,11 +170,11 @@ func TestEncodeArrayValueErrors(t *testing.T) {
 
 func TestDecodeArrayValueErrors(t *testing.T) {
 	// A partial element is a protocol error.
-	if _, err := ads.DecodeArrayValue(ads.DTDInt, []byte{1, 2, 3}); err == nil {
+	if _, err := ads.DecodeArrayValue(ads.DINT, []byte{1, 2, 3}); err == nil {
 		t.Errorf("ads.DecodeArrayValue partial element: want error")
 	}
 	// Variable-size and unknown element types are rejected.
-	if _, err := ads.DecodeArrayValue(ads.DTString, []byte{1, 2}); err == nil {
+	if _, err := ads.DecodeArrayValue(ads.STRING, []byte{1, 2}); err == nil {
 		t.Errorf("ads.DecodeArrayValue STRING: want error")
 	}
 	if _, err := ads.DecodeArrayValue(0x77, []byte{1}); err == nil {

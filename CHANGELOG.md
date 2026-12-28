@@ -73,6 +73,16 @@
   regenerated (`parity.svg`, nine-run `development.svg`).
 
 ### Changed
+- **Breaking: data type constants renamed to PLC-native names**: `ads`'
+  symbol data type codes drop the `DT` prefix and carry the IEC type
+  name — `DTInt`→`INT`, `DTDInt`→`DINT`, `DTReal`→`REAL`, `DTLReal`→
+  `LREAL`, `DTSInt`→`SINT`, `DTByte`→`BYTE`, `DTWord`→`WORD`,
+  `DTDWord`→`DWORD`, `DTLInt`→`LINT`, `DTLWord`→`LWORD`,
+  `DTString`→`STRING`, `DTWString`→`WSTRING`, `DTBool`→`BOOL`,
+  `DTBigType`→`BIGTYPE`, `DTVoid`→`VOID`. The wire codes are
+  unchanged; only the Go identifiers move (e.g. `ads.DINT` is still
+  0x03). The `DTFlag*` data type flags keep their names. Pre-1.0
+  breaking, sanctioned while VERSION is 0.5.0-pre.
 - **Breaking: RPC index groups moved 0xF00D/0xF00E → 0xF011/0xF012**:
   real TwinCAT firmware claims 0xF00D (SYM_DOWNLOAD2), 0xF00E
   (SYM_DT_UPLOAD) and 0xF00F (UPLOADINFO2) for its symbol/type system,

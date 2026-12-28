@@ -10,7 +10,7 @@ import (
 // Integers also accept plain Go int, range-checked.
 func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funlen // one case per ADS type
 	switch dataType {
-	case DTBool:
+	case BOOL:
 		b, ok := v.(bool)
 		if !ok {
 			return nil, fmt.Errorf("ads: encode bool: got %T", v)
@@ -20,7 +20,7 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funl
 			out[0] = 1
 		}
 		return out, nil
-	case DTInt:
+	case INT:
 		var i int16
 		switch n := v.(type) {
 		case int16:
@@ -36,7 +36,7 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funl
 		out := make([]byte, 2)
 		binary.LittleEndian.PutUint16(out, uint16(i))
 		return out, nil
-	case DTDInt:
+	case DINT:
 		var i int32
 		switch n := v.(type) {
 		case int32:
@@ -52,7 +52,7 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funl
 		out := make([]byte, 4)
 		binary.LittleEndian.PutUint32(out, uint32(i))
 		return out, nil
-	case DTSInt:
+	case SINT:
 		var i int8
 		switch n := v.(type) {
 		case int8:
@@ -66,7 +66,7 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funl
 			return nil, fmt.Errorf("ads: encode sint: got %T", v)
 		}
 		return []byte{uint8(i)}, nil
-	case DTReal:
+	case REAL:
 		f, ok := v.(float32)
 		if !ok {
 			return nil, fmt.Errorf("ads: encode real: got %T", v)
@@ -74,7 +74,7 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funl
 		out := make([]byte, 4)
 		binary.LittleEndian.PutUint32(out, math.Float32bits(f))
 		return out, nil
-	case DTLReal:
+	case LREAL:
 		f, ok := v.(float64)
 		if !ok {
 			return nil, fmt.Errorf("ads: encode lreal: got %T", v)
@@ -82,7 +82,7 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funl
 		out := make([]byte, 8)
 		binary.LittleEndian.PutUint64(out, math.Float64bits(f))
 		return out, nil
-	case DTByte:
+	case BYTE:
 		var b uint8
 		switch n := v.(type) {
 		case uint8:
@@ -96,7 +96,7 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funl
 			return nil, fmt.Errorf("ads: encode byte: got %T", v)
 		}
 		return []byte{b}, nil
-	case DTWord:
+	case WORD:
 		var w uint16
 		switch n := v.(type) {
 		case uint16:
@@ -112,7 +112,7 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funl
 		out := make([]byte, 2)
 		binary.LittleEndian.PutUint16(out, w)
 		return out, nil
-	case DTDWord:
+	case DWORD:
 		var d uint32
 		switch n := v.(type) {
 		case uint32:
@@ -128,7 +128,7 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funl
 		out := make([]byte, 4)
 		binary.LittleEndian.PutUint32(out, d)
 		return out, nil
-	case DTLInt:
+	case LINT:
 		var l int64
 		switch n := v.(type) {
 		case int64:
@@ -143,7 +143,7 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funl
 		out := make([]byte, 8)
 		binary.LittleEndian.PutUint64(out, uint64(l))
 		return out, nil
-	case DTLWord:
+	case LWORD:
 		var l uint64
 		switch n := v.(type) {
 		case uint64:
@@ -159,14 +159,14 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funl
 		out := make([]byte, 8)
 		binary.LittleEndian.PutUint64(out, l)
 		return out, nil
-	case DTBigType:
+	case BIGTYPE:
 		// BIGTYPE: the raw memory image is the value itself.
 		b, ok := v.([]byte)
 		if !ok {
 			return nil, fmt.Errorf("ads: encode bigtype: got %T, want []byte", v)
 		}
 		return append(make([]byte, 0, len(b)), b...), nil
-	case DTString, DTWString:
+	case STRING, WSTRING:
 		return nil, fmt.Errorf("ads: encode %s: buffer size unknown; "+
 			"use ads.EncodePlcString/EncodePlcWString with the symbol's wire size",
 			DataTypeName(dataType))
@@ -178,71 +178,71 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funl
 // DecodeValue decodes b per the ADS data type code.
 func DecodeValue(dataType uint32, b []byte) (any, error) { //nolint:gocyclo // one case per ADS type
 	switch dataType {
-	case DTBool:
+	case BOOL:
 		if len(b) < 1 {
 			return nil, fmt.Errorf("ads: decode bool: need 1 byte, got %d", len(b))
 		}
 		return b[0] != 0, nil
-	case DTInt:
+	case INT:
 		if len(b) < 2 {
 			return nil, fmt.Errorf("ads: decode int: need 2 bytes, got %d", len(b))
 		}
 		return int16(binary.LittleEndian.Uint16(b)), nil
-	case DTDInt:
+	case DINT:
 		if len(b) < 4 {
 			return nil, fmt.Errorf("ads: decode dint: need 4 bytes, got %d", len(b))
 		}
 		return int32(binary.LittleEndian.Uint32(b)), nil
-	case DTSInt:
+	case SINT:
 		if len(b) < 1 {
 			return nil, fmt.Errorf("ads: decode sint: need 1 byte, got %d", len(b))
 		}
 		return int8(b[0]), nil
-	case DTReal:
+	case REAL:
 		if len(b) < 4 {
 			return nil, fmt.Errorf("ads: decode real: need 4 bytes, got %d", len(b))
 		}
 		return math.Float32frombits(binary.LittleEndian.Uint32(b)), nil
-	case DTLReal:
+	case LREAL:
 		if len(b) < 8 {
 			return nil, fmt.Errorf("ads: decode lreal: need 8 bytes, got %d", len(b))
 		}
 		return math.Float64frombits(binary.LittleEndian.Uint64(b)), nil
-	case DTByte:
+	case BYTE:
 		if len(b) < 1 {
 			return nil, fmt.Errorf("ads: decode byte: need 1 byte, got %d", len(b))
 		}
 		return b[0], nil
-	case DTWord:
+	case WORD:
 		if len(b) < 2 {
 			return nil, fmt.Errorf("ads: decode word: need 2 bytes, got %d", len(b))
 		}
 		return binary.LittleEndian.Uint16(b), nil
-	case DTDWord:
+	case DWORD:
 		if len(b) < 4 {
 			return nil, fmt.Errorf("ads: decode dword: need 4 bytes, got %d", len(b))
 		}
 		return binary.LittleEndian.Uint32(b), nil
-	case DTLInt:
+	case LINT:
 		if len(b) < 8 {
 			return nil, fmt.Errorf("ads: decode lint: need 8 bytes, got %d", len(b))
 		}
 		return int64(binary.LittleEndian.Uint64(b)), nil
-	case DTLWord:
+	case LWORD:
 		if len(b) < 8 {
 			return nil, fmt.Errorf("ads: decode lword: need 8 bytes, got %d", len(b))
 		}
 		return binary.LittleEndian.Uint64(b), nil
-	case DTBigType:
+	case BIGTYPE:
 		// Copy the image so the caller never aliases b.
 		return append(make([]byte, 0, len(b)), b...), nil
-	case DTString:
+	case STRING:
 		s, err := DecodePlcString(b)
 		if err != nil {
 			return nil, err
 		}
 		return s, nil
-	case DTWString:
+	case WSTRING:
 		s, err := DecodePlcWString(b)
 		if err != nil {
 			return nil, err

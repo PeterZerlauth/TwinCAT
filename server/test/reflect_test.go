@@ -35,8 +35,8 @@ func TestAddReflectSymbolLive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if sym.DataType != ads.DTBigType {
-		t.Errorf("DataType = 0x%X, want DTBigType", sym.DataType)
+	if sym.DataType != ads.BIGTYPE {
+		t.Errorf("DataType = 0x%X, want BIGTYPE", sym.DataType)
 	}
 	if sym.Handle != 6 {
 		t.Errorf("Handle = %d, want 6", sym.Handle)
@@ -105,8 +105,8 @@ func TestAddReflectSymbolSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if sym.DataType != ads.DTDInt || !bytes.Equal(sym.Value, []byte{42, 0, 0, 0}) {
-		t.Errorf("symbol = 0x%X/%x, want DTDInt/2a000000", sym.DataType, sym.Value)
+	if sym.DataType != ads.DINT || !bytes.Equal(sym.Value, []byte{42, 0, 0, 0}) {
+		t.Errorf("symbol = 0x%X/%x, want DINT/2a000000", sym.DataType, sym.Value)
 	}
 	// A plain value is an encode-once snapshot: the write
 	// lands in the table and reads return it as-is.
@@ -187,7 +187,7 @@ func TestDownloadRejectsLiveSymbol(t *testing.T) {
 		t.Fatalf("AddReflectSymbol: %v", err)
 	}
 	// Re-declaring the live symbol is rejected.
-	blob := dlEntry("MAIN.pt", "server_test.rfPoint", ads.DTBigType, 8, 0, 6)
+	blob := dlEntry("MAIN.pt", "server_test.rfPoint", ads.BIGTYPE, 8, 0, 6)
 	err := s.Table().Download(blob)
 	var ae *ads.Error
 	if !errors.As(err, &ae) || ae.Code != ads.ErrDeviceInvalidParam.Code {
@@ -197,7 +197,7 @@ func TestDownloadRejectsLiveSymbol(t *testing.T) {
 		t.Errorf("live value changed: %+v", *p)
 	}
 	// A blob that skips the live symbol still applies.
-	blob2 := dlEntry("MAIN.other", "DINT", ads.DTDInt, 4, 0, 99)
+	blob2 := dlEntry("MAIN.other", "DINT", ads.DINT, 4, 0, 99)
 	if err := s.Table().Download(blob2); err != nil {
 		t.Fatalf("Download other: %v", err)
 	}
@@ -272,8 +272,8 @@ func TestAddStringSymbols(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 	want := []byte{'h', 'i', 0, 0, 0, 0, 0, 0}
-	if sym.DataType != ads.DTString || !bytes.Equal(sym.Value, want) {
-		t.Errorf("symbol = 0x%X/%x, want DTString/%x", sym.DataType, sym.Value, want)
+	if sym.DataType != ads.STRING || !bytes.Equal(sym.Value, want) {
+		t.Errorf("symbol = 0x%X/%x, want STRING/%x", sym.DataType, sym.Value, want)
 	}
 	_, resp := call(t, s, ads.CmdRead, readPayload(ads.IGrpSymValByHnd, 6, 8))
 	if data := rpcRespData(t, resp); !bytes.Equal(data, want) {
@@ -303,24 +303,24 @@ func TestAddWStringAndEnumSymbols(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 	want := []byte{0x68, 0x00, 0x69, 0x00, 0x00, 0x00}
-	if sym.DataType != ads.DTWString || !bytes.Equal(sym.Value, want) {
-		t.Errorf("symbol = 0x%X/%x, want DTWString/%x", sym.DataType, sym.Value, want)
+	if sym.DataType != ads.WSTRING || !bytes.Equal(sym.Value, want) {
+		t.Errorf("symbol = 0x%X/%x, want WSTRING/%x", sym.DataType, sym.Value, want)
 	}
-	if err := s.AddEnumSymbol("MAIN.color", "E_Color", ads.DTWord, uint16(2)); err != nil {
+	if err := s.AddEnumSymbol("MAIN.color", "E_Color", ads.WORD, uint16(2)); err != nil {
 		t.Fatalf("AddEnumSymbol: %v", err)
 	}
 	sym, err = s.Table().Get("MAIN.color")
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if sym.DataType != ads.DTWord || sym.TypeName != "E_Color" || !bytes.Equal(sym.Value, []byte{2, 0}) {
-		t.Errorf("symbol = 0x%X/%q/%x, want DTWord/E_Color/0200", sym.DataType, sym.TypeName, sym.Value)
+	if sym.DataType != ads.WORD || sym.TypeName != "E_Color" || !bytes.Equal(sym.Value, []byte{2, 0}) {
+		t.Errorf("symbol = 0x%X/%q/%x, want WORD/E_Color/0200", sym.DataType, sym.TypeName, sym.Value)
 	}
 	// A plain int also encodes (range-checked).
-	if err := s.AddEnumSymbol("MAIN.size", "E_Size", ads.DTWord, 3); err != nil {
+	if err := s.AddEnumSymbol("MAIN.size", "E_Size", ads.WORD, 3); err != nil {
 		t.Fatalf("AddEnumSymbol with a plain int: %v", err)
 	}
-	if err := s.AddReadOnlyEnumSymbol("MAIN.roColor", "E_Color", ads.DTWord, uint16(1)); err != nil {
+	if err := s.AddReadOnlyEnumSymbol("MAIN.roColor", "E_Color", ads.WORD, uint16(1)); err != nil {
 		t.Fatalf("AddReadOnlyEnumSymbol: %v", err)
 	}
 }
@@ -328,7 +328,7 @@ func TestAddWStringAndEnumSymbols(t *testing.T) {
 func TestAddAcceptsGoValues(t *testing.T) {
 	s := testServer(t)
 	// A Go int32 encodes via its data type.
-	if err := s.AddSymbol("MAIN.goVal", ads.DTDInt, int32(7)); err != nil {
+	if err := s.AddSymbol("MAIN.goVal", ads.DINT, int32(7)); err != nil {
 		t.Fatalf("AddSymbol: %v", err)
 	}
 	sym, err := s.Table().Get("MAIN.goVal")
@@ -339,7 +339,7 @@ func TestAddAcceptsGoValues(t *testing.T) {
 		t.Errorf("Value = %x, want 07000000", sym.Value)
 	}
 	// A plain int is range-checked.
-	if err := s.AddSymbol("MAIN.goInt", ads.DTWord, int(300)); err != nil {
+	if err := s.AddSymbol("MAIN.goInt", ads.WORD, int(300)); err != nil {
 		t.Fatalf("AddSymbol with a plain int: %v", err)
 	}
 	sym, _ = s.Table().Get("MAIN.goInt")
@@ -347,7 +347,7 @@ func TestAddAcceptsGoValues(t *testing.T) {
 		t.Errorf("Value = %x, want 2c01", sym.Value)
 	}
 	// []byte still passes through as the raw image.
-	if err := s.AddSymbol("MAIN.raw", ads.DTWord, []byte{1, 2}); err != nil {
+	if err := s.AddSymbol("MAIN.raw", ads.WORD, []byte{1, 2}); err != nil {
 		t.Fatalf("AddSymbol with []byte: %v", err)
 	}
 	sym, _ = s.Table().Get("MAIN.raw")
@@ -355,7 +355,7 @@ func TestAddAcceptsGoValues(t *testing.T) {
 		t.Errorf("Value = %x, want 0102", sym.Value)
 	}
 	// A string is rejected (buffer size unknown).
-	if err := s.AddSymbol("MAIN.str", ads.DTString, "hi"); err == nil {
+	if err := s.AddSymbol("MAIN.str", ads.STRING, "hi"); err == nil {
 		t.Error("AddSymbol with a string should fail")
 	}
 }

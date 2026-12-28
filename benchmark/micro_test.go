@@ -42,13 +42,13 @@ func newMicroServer(t testing.TB) (*server.Server, uint32) {
 	t.Helper()
 	s := server.NewServer(microServerName, microServerPort)
 	tbl := s.Table()
-	sym, err := tbl.Add("MICRO.d0", ads.DTDInt, []byte{0, 0, 0, 0}, true)
+	sym, err := tbl.Add("MICRO.d0", ads.DINT, []byte{0, 0, 0, 0}, true)
 	if err != nil {
 		t.Fatalf("add MICRO.d0: %v", err)
 	}
 	for i := 1; i < microSymCount; i++ {
 		name := fmt.Sprintf("MICRO.d%d", i)
-		if _, err := tbl.Add(name, ads.DTDInt, []byte{byte(i), 0, 0, 0}, true); err != nil {
+		if _, err := tbl.Add(name, ads.DINT, []byte{byte(i), 0, 0, 0}, true); err != nil {
 			t.Fatalf("add %s: %v", name, err)
 		}
 	}
@@ -181,7 +181,7 @@ func fillMicroTable(b testing.TB, tbl *server.SymbolTable) {
 	b.Helper()
 	for i := 0; i < microSymCount; i++ {
 		name := fmt.Sprintf("MICRO.d%d", i)
-		if _, err := tbl.Add(name, ads.DTDInt, []byte{byte(i), 0, 0, 0}, true); err != nil {
+		if _, err := tbl.Add(name, ads.DINT, []byte{byte(i), 0, 0, 0}, true); err != nil {
 			b.Fatalf("add %s: %v", name, err)
 		}
 	}
@@ -330,7 +330,7 @@ func BenchmarkRouterDispatchReadWriteLarge(b *testing.B) {
 	defer r.Stop()
 
 	s := server.NewServer("RWBIG", microServerPort)
-	sym, err := s.Table().Add("RWBIG.big", ads.DTBigType, make([]byte, size), true)
+	sym, err := s.Table().Add("RWBIG.big", ads.BIGTYPE, make([]byte, size), true)
 	if err != nil {
 		b.Fatalf("add symbol: %v", err)
 	}
@@ -378,7 +378,7 @@ func BenchmarkRouterDispatchReadWriteInto(b *testing.B) {
 			defer r.Stop()
 
 			s := server.NewServer("RWINTO", microServerPort)
-			sym, err := s.Table().Add("RWINTO.big", ads.DTBigType, make([]byte, size), true)
+			sym, err := s.Table().Add("RWINTO.big", ads.BIGTYPE, make([]byte, size), true)
 			if err != nil {
 				b.Fatalf("add symbol: %v", err)
 			}
@@ -438,7 +438,7 @@ func BenchmarkRouterDispatchReadLarge(b *testing.B) {
 			defer r.Stop()
 
 			s := server.NewServer("RDBIG", microServerPort)
-			sym, err := s.Table().Add("RDBIG.big", ads.DTBigType, make([]byte, size), true)
+			sym, err := s.Table().Add("RDBIG.big", ads.BIGTYPE, make([]byte, size), true)
 			if err != nil {
 				b.Fatalf("add symbol: %v", err)
 			}
@@ -485,7 +485,7 @@ func BenchmarkRouterDispatchWriteLarge(b *testing.B) {
 			defer r.Stop()
 
 			s := server.NewServer("WRBIG", microServerPort)
-			sym, err := s.Table().Add("WRBIG.big", ads.DTBigType, make([]byte, size), true)
+			sym, err := s.Table().Add("WRBIG.big", ads.BIGTYPE, make([]byte, size), true)
 			if err != nil {
 				b.Fatalf("add symbol: %v", err)
 			}
@@ -535,7 +535,7 @@ func BenchmarkRouterDispatchReadInto(b *testing.B) {
 			defer r.Stop()
 
 			s := server.NewServer("RDINTO", microServerPort)
-			sym, err := s.Table().Add("RDINTO.big", ads.DTBigType, make([]byte, size), true)
+			sym, err := s.Table().Add("RDINTO.big", ads.BIGTYPE, make([]byte, size), true)
 			if err != nil {
 				b.Fatalf("add symbol: %v", err)
 			}

@@ -9,13 +9,13 @@ import "fmt"
 // ok is false for variable-size or unknown types.
 func ArrayElemSize(dataType uint32) (int, bool) {
 	switch dataType {
-	case DTBool, DTSInt, DTByte:
+	case BOOL, SINT, BYTE:
 		return 1, true
-	case DTInt, DTWord:
+	case INT, WORD:
 		return 2, true
-	case DTDInt, DTDWord, DTReal:
+	case DINT, DWORD, REAL:
 		return 4, true
-	case DTLInt, DTLWord, DTLReal:
+	case LINT, LWORD, LREAL:
 		return 8, true
 	default:
 		return 0, false

@@ -565,7 +565,7 @@ so `InvokeRpcMethod(...any)` gets replaced, not kept alongside.**
 
 `client.InvokeRpcMethod(path, method, in ...any) (any, []any, error)` works,
 but every call site pays for the `any`: arguments must be passed as the exact
-codec Go types (int32 for DTDInt, float32 for DTReal, …) and results come back
+codec Go types (int32 for DINT, float32 for REAL, …) and results come back
 as `any` needing type assertions; OUT parameters are index+assert. User
 question: take JSON in/out to be generic? Is there a better solution?
 

@@ -91,51 +91,51 @@ func ReflectDecode(t reflect.Type, rv reflect.Value, data []byte) error {
 func ScalarDT(t reflect.Type) (uint32, bool) {
 	switch t.Kind() {
 	case reflect.Bool:
-		return DTBool, true
+		return BOOL, true
 	case reflect.Int8:
-		return DTSInt, true
+		return SINT, true
 	case reflect.Int16:
-		return DTInt, true
+		return INT, true
 	case reflect.Int32:
-		return DTDInt, true
+		return DINT, true
 	case reflect.Int64:
-		return DTLInt, true
+		return LINT, true
 	case reflect.Uint8:
-		return DTByte, true
+		return BYTE, true
 	case reflect.Uint16:
-		return DTWord, true
+		return WORD, true
 	case reflect.Uint32:
-		return DTDWord, true
+		return DWORD, true
 	case reflect.Uint64:
-		return DTLWord, true
+		return LWORD, true
 	case reflect.Float32:
-		return DTReal, true
+		return REAL, true
 	case reflect.Float64:
-		return DTLReal, true
+		return LREAL, true
 	}
 	return 0, false
 }
 
 // goTypeToDataType maps a Go kind to the ADS data type
-// code of its wire image; composites report DTBigType.
+// code of its wire image; composites report BIGTYPE.
 func goTypeToDataType(t reflect.Type) (uint32, bool) {
 	if dt, ok := ScalarDT(t); ok {
 		return dt, true
 	}
 	switch t.Kind() {
 	case reflect.Struct:
-		return DTBigType, true
+		return BIGTYPE, true
 	case reflect.Array:
 		if t.Len() == 0 {
 			return 0, false
 		}
 		switch t.Elem().Kind() {
 		case reflect.Uint8:
-			return DTString, true
+			return STRING, true
 		case reflect.Uint16:
-			return DTWString, true
+			return WSTRING, true
 		}
-		return DTBigType, true
+		return BIGTYPE, true
 	}
 	return 0, false
 }

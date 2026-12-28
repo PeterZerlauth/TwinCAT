@@ -153,11 +153,11 @@ func TestClientStringSymbols(t *testing.T) {
 	for _, e := range entries {
 		switch e.Name {
 		case "MAIN.greeting":
-			if e.DataType != ads.DTString || e.Type != "STRING" || e.Size != 7 {
+			if e.DataType != ads.STRING || e.Type != "STRING" || e.Size != 7 {
 				t.Errorf("greeting entry = %+v, want STRING size 7", e)
 			}
 		case "MAIN.wname":
-			if e.DataType != ads.DTWString || e.Type != "WSTRING" || e.Size != 6 {
+			if e.DataType != ads.WSTRING || e.Type != "WSTRING" || e.Size != 6 {
 				t.Errorf("wname entry = %+v, want WSTRING size 6", e)
 			}
 		}
@@ -175,10 +175,10 @@ func TestClientBigTypeSymbols(t *testing.T) {
 
 	s := server.NewServer(serverName, serverPort)
 	tbl := s.Table()
-	if _, err := tbl.Add("MAIN.pt", ads.DTBigType, []byte{1, 2, 3, 4}, true); err != nil {
+	if _, err := tbl.Add("MAIN.pt", ads.BIGTYPE, []byte{1, 2, 3, 4}, true); err != nil {
 		t.Fatalf("Add MAIN.pt: %v", err)
 	}
-	if _, err := tbl.Add("MAIN.roPt", ads.DTBigType, []byte{0xAA, 0xBB}, false); err != nil {
+	if _, err := tbl.Add("MAIN.roPt", ads.BIGTYPE, []byte{0xAA, 0xBB}, false); err != nil {
 		t.Fatalf("Add MAIN.roPt: %v", err)
 	}
 	conn, err := net.Dial("tcp", r.Address())
@@ -255,7 +255,7 @@ func TestClientBigTypeSymbols(t *testing.T) {
 		t.Fatalf("ListSymbols = %d entries, want 2", len(entries))
 	}
 	for _, e := range entries {
-		if e.DataType != ads.DTBigType || e.Type != "BIGTYPE" {
+		if e.DataType != ads.BIGTYPE || e.Type != "BIGTYPE" {
 			t.Errorf("entry %+v, want BIGTYPE", e)
 		}
 	}
@@ -321,7 +321,7 @@ func TestClientDownloadSymbols(t *testing.T) {
 	// A new symbol registers zero-initialized;
 	// reading it back yields the zero value.
 	fresh := []ads.SymbolEntry{
-		{IGroup: ads.IGrpSymValByHnd, IOffset: 100, Size: 4, DataType: ads.DTDInt, Name: "MAIN.dlNew", Type: "DINT"},
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 100, Size: 4, DataType: ads.DINT, Name: "MAIN.dlNew", Type: "DINT"},
 	}
 	if err := c.DownloadSymbols(fresh); err != nil {
 		t.Fatalf("DownloadSymbols: %v", err)
@@ -330,7 +330,7 @@ func TestClientDownloadSymbols(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadSymbol after download: %v", err)
 	}
-	if info.Name != "MAIN.dlNew" || info.DataType != ads.DTDInt || info.Size != 4 {
+	if info.Name != "MAIN.dlNew" || info.DataType != ads.DINT || info.Size != 4 {
 		t.Errorf("info after download = %+v", info)
 	}
 	v, err := c.ReadAny("MAIN.dlNew")
@@ -356,7 +356,7 @@ func TestClientDownloadSymbols(t *testing.T) {
 
 	// A read-only download refuses writes.
 	ro := []ads.SymbolEntry{
-		{IGroup: ads.IGrpSymValByHnd, IOffset: 101, Size: 4, DataType: ads.DTDInt, Name: "MAIN.dlRO", Type: "DINT", Flags: ads.SymFlagReadOnly},
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 101, Size: 4, DataType: ads.DINT, Name: "MAIN.dlRO", Type: "DINT", Flags: ads.SymFlagReadOnly},
 	}
 	if err := c.DownloadSymbols(ro); err != nil {
 		t.Fatalf("DownloadSymbols(read-only): %v", err)
@@ -370,7 +370,7 @@ func TestClientDownloadSymbols(t *testing.T) {
 		t.Fatalf("Write MAIN.nCounter: %v", err)
 	}
 	again := []ads.SymbolEntry{
-		{IGroup: ads.IGrpSymValByHnd, IOffset: 1, Size: 4, DataType: ads.DTDInt, Name: "MAIN.nCounter", Type: "DINT"},
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 1, Size: 4, DataType: ads.DINT, Name: "MAIN.nCounter", Type: "DINT"},
 	}
 	if err := c.DownloadSymbols(again); err != nil {
 		t.Fatalf("re-download: %v", err)
@@ -385,7 +385,7 @@ func TestClientDownloadSymbols(t *testing.T) {
 
 	// A bad definition fails the whole download.
 	bad := []ads.SymbolEntry{
-		{IGroup: ads.IGrpSymValByHnd, IOffset: 102, Size: 3, DataType: ads.DTDInt, Name: "MAIN.dlBad", Type: "DINT"},
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 102, Size: 3, DataType: ads.DINT, Name: "MAIN.dlBad", Type: "DINT"},
 	}
 	if err := c.DownloadSymbols(bad); !errors.Is(err, ads.ErrDeviceInvalidParam) {
 		t.Errorf("DownloadSymbols(size mismatch) = %v, want ErrDeviceInvalidParam", err)

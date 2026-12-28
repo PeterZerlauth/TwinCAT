@@ -17,7 +17,7 @@ var arrImage = []byte{1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0}
 func arrInfoBlob() []byte {
 	// IOffset 200 is a process-image address, not the
 	// handle: the client must resolve it via 0xF003.
-	return symEntryBlob("MAIN.arr", "BIGTYPE", 200, 12, ads.DTBigType)
+	return symEntryBlob("MAIN.arr", "BIGTYPE", 200, 12, ads.BIGTYPE)
 }
 
 func TestReadArray(t *testing.T) {
@@ -42,7 +42,7 @@ func TestReadArray(t *testing.T) {
 		return nil
 	})
 
-	got, err := c.ReadArray("MAIN.arr", ads.DTDInt)
+	got, err := c.ReadArray("MAIN.arr", ads.DINT)
 	if err != nil {
 		t.Fatalf("ReadArray: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestReadArray(t *testing.T) {
 	}
 
 	// The second read must reuse the cached info.
-	if _, err := c.ReadArray("MAIN.arr", ads.DTDInt); err != nil {
+	if _, err := c.ReadArray("MAIN.arr", ads.DINT); err != nil {
 		t.Fatalf("second ReadArray: %v", err)
 	}
 	if atomic.LoadInt32(&infoHits) != 1 {
@@ -72,14 +72,14 @@ func TestReadArrayErrors(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt))}
+				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
 		case ads.IGrpSymValByHnd:
 			atomic.AddInt32(&valueHits, 1)
 			return &fakeResp{payload: readDataPayload([]byte{1, 0, 0, 0})}
 		}
 		return nil
 	})
-	if _, err := scalar.ReadArray("MAIN.n", ads.DTDInt); err == nil {
+	if _, err := scalar.ReadArray("MAIN.n", ads.DINT); err == nil {
 		t.Error("ReadArray on a DINT symbol should fail")
 	}
 	if atomic.LoadInt32(&valueHits) != 0 {
@@ -97,13 +97,13 @@ func TestReadArrayErrors(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.arr", "BIGTYPE", 2, 10, ads.DTBigType))}
+				symEntryBlob("MAIN.arr", "BIGTYPE", 2, 10, ads.BIGTYPE))}
 		case ads.IGrpSymValByHnd:
 			return &fakeResp{payload: readDataPayload(make([]byte, 10))}
 		}
 		return nil
 	})
-	if _, err := partial.ReadArray("MAIN.arr", ads.DTDInt); err == nil {
+	if _, err := partial.ReadArray("MAIN.arr", ads.DINT); err == nil {
 		t.Error("ReadArray with a partial element should fail")
 	}
 
@@ -134,7 +134,7 @@ func TestReadArrayErrors(t *testing.T) {
 		}
 		return &fakeResp{payload: readErrPayload(ads.ErrSymbolNotFound.Code)}
 	})
-	if _, err := unknown.ReadArray("MAIN.nope", ads.DTDInt); err == nil {
+	if _, err := unknown.ReadArray("MAIN.nope", ads.DINT); err == nil {
 		t.Error("ReadArray on an unknown symbol should fail")
 	}
 }
@@ -166,7 +166,7 @@ func TestWriteArray(t *testing.T) {
 		return nil
 	})
 
-	if err := c.WriteArray("MAIN.arr", ads.DTDInt, []any{int32(1), int32(2), int32(3)}); err != nil {
+	if err := c.WriteArray("MAIN.arr", ads.DINT, []any{int32(1), int32(2), int32(3)}); err != nil {
 		t.Fatalf("WriteArray: %v", err)
 	}
 	if atomic.LoadInt32(&writeHits) != 1 {
@@ -174,7 +174,7 @@ func TestWriteArray(t *testing.T) {
 	}
 
 	// A wrong element count fails before the wire.
-	if err := c.WriteArray("MAIN.arr", ads.DTDInt, []any{int32(1), int32(2)}); err == nil {
+	if err := c.WriteArray("MAIN.arr", ads.DINT, []any{int32(1), int32(2)}); err == nil {
 		t.Error("WriteArray with the wrong element count should fail")
 	}
 	if atomic.LoadInt32(&writeHits) != 1 {
@@ -182,7 +182,7 @@ func TestWriteArray(t *testing.T) {
 	}
 
 	// A variable-size element type is rejected.
-	if err := c.WriteArray("MAIN.arr", ads.DTString, []any{"hi"}); err == nil {
+	if err := c.WriteArray("MAIN.arr", ads.STRING, []any{"hi"}); err == nil {
 		t.Error("WriteArray with a STRING element type should fail")
 	}
 
@@ -197,11 +197,11 @@ func TestWriteArray(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt))}
+				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
 		}
 		return nil
 	})
-	if err := scalar.WriteArray("MAIN.n", ads.DTDInt, []any{int32(1)}); err == nil {
+	if err := scalar.WriteArray("MAIN.n", ads.DINT, []any{int32(1)}); err == nil {
 		t.Error("WriteArray on a DINT symbol should fail")
 	}
 }

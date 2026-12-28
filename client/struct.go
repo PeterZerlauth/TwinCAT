@@ -58,7 +58,7 @@ func (c *Client) ReadStruct(name string, fields ...ads.StructField) ([]any, erro
 	if err != nil {
 		return nil, err
 	}
-	if entry.DataType != ads.DTBigType {
+	if entry.DataType != ads.BIGTYPE {
 		return nil, fmt.Errorf("client.ReadStruct: %s is %s (0x%X), not a BIGTYPE struct",
 			name, ads.DataTypeName(entry.DataType), entry.DataType)
 	}
@@ -87,7 +87,7 @@ func (c *Client) WriteStruct(name string, fields ...ads.StructField) error {
 	if err != nil {
 		return err
 	}
-	if entry.DataType != ads.DTBigType {
+	if entry.DataType != ads.BIGTYPE {
 		return fmt.Errorf("client.WriteStruct: %s is %s (0x%X), not a BIGTYPE struct",
 			name, ads.DataTypeName(entry.DataType), entry.DataType)
 	}

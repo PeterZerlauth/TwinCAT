@@ -83,17 +83,17 @@ func startGoServer(t *testing.T, r *router.Router, fileDir string, procs bool) *
 	if procs {
 		s.SetProcessSpawning(true)
 	}
-	if err := s.AddSymbol("MAIN.nCounter", ads.DTDInt, []byte{42, 0, 0, 0}); err != nil {
+	if err := s.AddSymbol("MAIN.nCounter", ads.DINT, []byte{42, 0, 0, 0}); err != nil {
 		t.Fatalf("AddSymbol MAIN.nCounter: %v", err)
 	}
-	if err := s.AddSymbol("MAIN.byFlag", ads.DTBool, []byte{1}); err != nil {
+	if err := s.AddSymbol("MAIN.byFlag", ads.BOOL, []byte{1}); err != nil {
 		t.Fatalf("AddSymbol MAIN.byFlag: %v", err)
 	}
-	if err := s.AddReadOnlySymbol("MAIN.roConst", ads.DTWord, []byte{0x02, 0x01}); err != nil {
+	if err := s.AddReadOnlySymbol("MAIN.roConst", ads.WORD, []byte{0x02, 0x01}); err != nil {
 		t.Fatalf("AddReadOnlySymbol MAIN.roConst: %v", err)
 	}
 	// BIGTYPE: a raw little-endian memory image.
-	if err := s.AddSymbol("MAIN.pt", ads.DTBigType, []byte{1, 2, 3, 4}); err != nil {
+	if err := s.AddSymbol("MAIN.pt", ads.BIGTYPE, []byte{1, 2, 3, 4}); err != nil {
 		t.Fatalf("AddSymbol MAIN.pt: %v", err)
 	}
 

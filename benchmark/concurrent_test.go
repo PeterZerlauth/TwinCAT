@@ -44,7 +44,7 @@ func probeWritePayload(handle uint32, size int) []byte {
 	}.Encode()
 }
 
-// probeServer builds a table of n writable DTBigType
+// probeServer builds a table of n writable BIGTYPE
 // symbols and returns the server and their handles.
 func probeServer(t testing.TB, n, size int) (*server.Server, []uint32) {
 	t.Helper()
@@ -53,7 +53,7 @@ func probeServer(t testing.TB, n, size int) (*server.Server, []uint32) {
 	handles := make([]uint32, n)
 	for i := 0; i < n; i++ {
 		name := fmt.Sprintf("CONC.s%d", i)
-		sym, err := tbl.Add(name, ads.DTBigType, make([]byte, size), true)
+		sym, err := tbl.Add(name, ads.BIGTYPE, make([]byte, size), true)
 		if err != nil {
 			t.Fatalf("add %s: %v", name, err)
 		}

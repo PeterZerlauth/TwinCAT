@@ -88,7 +88,7 @@ func TestReadErrorPaths(t *testing.T) {
 		t.Error("ReadByName with a short response should fail")
 	}
 
-	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt)
+	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT)
 
 	// The info fetch fails.
 	iErr := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {

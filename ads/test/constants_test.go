@@ -55,21 +55,21 @@ func TestDataTypesMatchADSDATATYPEID(t *testing.T) {
 		got  uint32
 		want uint32
 	}{
-		{"ads.DTVoid", ads.DTVoid, 0x00},
-		{"ads.DTInt", ads.DTInt, 0x02},
-		{"ads.DTDInt", ads.DTDInt, 0x03},
-		{"ads.DTReal", ads.DTReal, 0x04},
-		{"ads.DTLReal", ads.DTLReal, 0x05},
-		{"ads.DTSInt", ads.DTSInt, 0x10},
-		{"ads.DTByte", ads.DTByte, 0x11},
-		{"ads.DTWord", ads.DTWord, 0x12},
-		{"ads.DTDWord", ads.DTDWord, 0x13},
-		{"ads.DTLInt", ads.DTLInt, 0x14},
-		{"ads.DTLWord", ads.DTLWord, 0x15},
-		{"ads.DTString", ads.DTString, 0x1E},
-		{"ads.DTWString", ads.DTWString, 0x1F},
-		{"ads.DTBool", ads.DTBool, 0x21},
-		{"ads.DTBigType", ads.DTBigType, 0x41},
+		{"ads.VOID", ads.VOID, 0x00},
+		{"ads.INT", ads.INT, 0x02},
+		{"ads.DINT", ads.DINT, 0x03},
+		{"ads.REAL", ads.REAL, 0x04},
+		{"ads.LREAL", ads.LREAL, 0x05},
+		{"ads.SINT", ads.SINT, 0x10},
+		{"ads.BYTE", ads.BYTE, 0x11},
+		{"ads.WORD", ads.WORD, 0x12},
+		{"ads.DWORD", ads.DWORD, 0x13},
+		{"ads.LINT", ads.LINT, 0x14},
+		{"ads.LWORD", ads.LWORD, 0x15},
+		{"ads.STRING", ads.STRING, 0x1E},
+		{"ads.WSTRING", ads.WSTRING, 0x1F},
+		{"ads.BOOL", ads.BOOL, 0x21},
+		{"ads.BIGTYPE", ads.BIGTYPE, 0x41},
 	}
 	for _, c := range consts {
 		if c.got != c.want {

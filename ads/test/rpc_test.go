@@ -13,12 +13,12 @@ func TestRpcEncodeParamFixedTypes(t *testing.T) {
 		v    any
 		want []byte
 	}{
-		{ads.DTBool, true, []byte{1}},
-		{ads.DTSInt, -2, []byte{0xFE}},
-		{ads.DTWord, 0x0201, []byte{0x01, 0x02}},
-		{ads.DTDInt, 42, []byte{42, 0, 0, 0}},
-		{ads.DTLInt, int64(1 << 40), []byte{0, 0, 0, 0, 0, 1, 0, 0}},
-		{ads.DTReal, float32(1.5), []byte{0x00, 0x00, 0xC0, 0x3F}},
+		{ads.BOOL, true, []byte{1}},
+		{ads.SINT, -2, []byte{0xFE}},
+		{ads.WORD, 0x0201, []byte{0x01, 0x02}},
+		{ads.DINT, 42, []byte{42, 0, 0, 0}},
+		{ads.LINT, int64(1 << 40), []byte{0, 0, 0, 0, 0, 1, 0, 0}},
+		{ads.REAL, float32(1.5), []byte{0x00, 0x00, 0xC0, 0x3F}},
 	}
 	for _, c := range cases {
 		got, err := ads.RpcEncodeParam(c.dt, 0, c.v)
@@ -33,7 +33,7 @@ func TestRpcEncodeParamFixedTypes(t *testing.T) {
 }
 
 func TestRpcEncodeParamStrings(t *testing.T) {
-	got, err := ads.RpcEncodeParam(ads.DTString, 8, "hi")
+	got, err := ads.RpcEncodeParam(ads.STRING, 8, "hi")
 	if err != nil {
 		t.Fatalf("ads.RpcEncodeParam STRING: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestRpcEncodeParamStrings(t *testing.T) {
 		t.Errorf("STRING encoded = %x, want %x", got, want)
 	}
 
-	got, err = ads.RpcEncodeParam(ads.DTWString, 8, "hi")
+	got, err = ads.RpcEncodeParam(ads.WSTRING, 8, "hi")
 	if err != nil {
 		t.Fatalf("ads.RpcEncodeParam WSTRING: %v", err)
 	}
@@ -52,18 +52,18 @@ func TestRpcEncodeParamStrings(t *testing.T) {
 	}
 
 	// Text that does not fit the declared buffer is an error.
-	if _, err := ads.RpcEncodeParam(ads.DTString, 3, "toolong"); err == nil {
+	if _, err := ads.RpcEncodeParam(ads.STRING, 3, "toolong"); err == nil {
 		t.Errorf("ads.RpcEncodeParam STRING overflow: want error")
 	}
 	// Wrong Go types are rejected.
-	if _, err := ads.RpcEncodeParam(ads.DTString, 8, 42); err == nil {
+	if _, err := ads.RpcEncodeParam(ads.STRING, 8, 42); err == nil {
 		t.Errorf("ads.RpcEncodeParam STRING(int): want error")
 	}
-	if _, err := ads.RpcEncodeParam(ads.DTWString, 8, []byte("x")); err == nil {
+	if _, err := ads.RpcEncodeParam(ads.WSTRING, 8, []byte("x")); err == nil {
 		t.Errorf("ads.RpcEncodeParam WSTRING([]byte): want error")
 	}
 	// VOID has no encoding.
-	if _, err := ads.RpcEncodeParam(ads.DTVoid, 0, nil); err == nil {
+	if _, err := ads.RpcEncodeParam(ads.VOID, 0, nil); err == nil {
 		t.Errorf("ads.RpcEncodeParam VOID: want error")
 	}
 	// Unknown types fail in ads.EncodeValue.
@@ -74,7 +74,7 @@ func TestRpcEncodeParamStrings(t *testing.T) {
 
 func TestRpcEncodeParamBigType(t *testing.T) {
 	src := []byte{1, 2, 3, 4}
-	got, err := ads.RpcEncodeParam(ads.DTBigType, 4, src)
+	got, err := ads.RpcEncodeParam(ads.BIGTYPE, 4, src)
 	if err != nil {
 		t.Fatalf("ads.RpcEncodeParam BIGTYPE: %v", err)
 	}
@@ -86,7 +86,7 @@ func TestRpcEncodeParamBigType(t *testing.T) {
 	if bytes.Equal(got, src) {
 		t.Errorf("BIGTYPE encoded shares memory with the source")
 	}
-	if _, err := ads.RpcEncodeParam(ads.DTBigType, 4, "not bytes"); err == nil {
+	if _, err := ads.RpcEncodeParam(ads.BIGTYPE, 4, "not bytes"); err == nil {
 		t.Errorf("ads.RpcEncodeParam BIGTYPE(string): want error")
 	}
 }
@@ -97,15 +97,15 @@ func TestRpcDecodeParamRoundTrip(t *testing.T) {
 		size int
 		v    any
 	}{
-		{ads.DTBool, 0, true},
-		{ads.DTSInt, 0, int8(-2)},
-		{ads.DTWord, 0, uint16(0x0201)},
-		{ads.DTDInt, 0, int32(42)},
-		{ads.DTLInt, 0, int64(1 << 40)},
-		{ads.DTReal, 0, float32(1.5)},
-		{ads.DTLReal, 0, float64(2.5)},
-		{ads.DTString, 8, "hi"},
-		{ads.DTWString, 8, "hi"},
+		{ads.BOOL, 0, true},
+		{ads.SINT, 0, int8(-2)},
+		{ads.WORD, 0, uint16(0x0201)},
+		{ads.DINT, 0, int32(42)},
+		{ads.LINT, 0, int64(1 << 40)},
+		{ads.REAL, 0, float32(1.5)},
+		{ads.LREAL, 0, float64(2.5)},
+		{ads.STRING, 8, "hi"},
+		{ads.WSTRING, 8, "hi"},
 	}
 	for _, c := range cases {
 		enc, err := ads.RpcEncodeParam(c.dt, c.size, c.v)
@@ -138,7 +138,7 @@ func TestRpcDecodeParamRoundTrip(t *testing.T) {
 
 func TestRpcDecodeParamBigType(t *testing.T) {
 	enc := []byte{1, 2, 3, 4}
-	dec, err := ads.RpcDecodeParam(ads.DTBigType, enc)
+	dec, err := ads.RpcDecodeParam(ads.BIGTYPE, enc)
 	if err != nil {
 		t.Fatalf("ads.RpcDecodeParam BIGTYPE: %v", err)
 	}
@@ -154,14 +154,14 @@ func TestRpcDecodeParamBigType(t *testing.T) {
 	if enc[0] != 1 {
 		t.Errorf("BIGTYPE decode shares memory with the input")
 	}
-	if _, err := ads.RpcDecodeParam(ads.DTVoid, nil); err == nil {
+	if _, err := ads.RpcDecodeParam(ads.VOID, nil); err == nil {
 		t.Errorf("ads.RpcDecodeParam VOID: want error")
 	}
 }
 
 func TestRpcDecodeParamStringTruncatesAtNUL(t *testing.T) {
 	// A buffer padded past the text decodes to the text only.
-	got, err := ads.RpcDecodeParam(ads.DTString, []byte{'h', 'i', 0, 'x', 0, 0})
+	got, err := ads.RpcDecodeParam(ads.STRING, []byte{'h', 'i', 0, 'x', 0, 0})
 	if err != nil {
 		t.Fatalf("decode: %v", err)
 	}

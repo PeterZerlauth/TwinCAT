@@ -12,7 +12,7 @@ import (
 func rpcTestServer(t *testing.T) *Server {
 	t.Helper()
 	s := testServer(t)
-	if _, err := s.Table().Add("MAIN.calc", ads.DTBigType, make([]byte, 8), true); err != nil {
+	if _, err := s.Table().Add("MAIN.calc", ads.BIGTYPE, make([]byte, 8), true); err != nil {
 		t.Fatalf("Add MAIN.calc: %v", err)
 	}
 	return s
@@ -60,7 +60,7 @@ func TestRegisterRpcMethodValidation(t *testing.T) {
 	ok := rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "M",
-		Ret:        rpcParam{DataType: ads.DTDInt},
+		Ret:        rpcParam{DataType: ads.DINT},
 		Invoke:     func(in []any) (any, []any, error) { return int32(0), nil, nil },
 	}
 	cases := []struct {
@@ -74,22 +74,22 @@ func TestRegisterRpcMethodValidation(t *testing.T) {
 		{"missing symbol", func() rpcMethod { m := ok; m.SymbolPath = "MAIN.nope"; return m }(), ads.ErrSymbolNotFound.Code},
 		{"void input", func() rpcMethod {
 			m := ok
-			m.In = []rpcParam{{Name: "x", DataType: ads.DTVoid}}
+			m.In = []rpcParam{{Name: "x", DataType: ads.VOID}}
 			return m
 		}(), ads.ErrDeviceInvalidParam.Code},
 		{"string without size", func() rpcMethod {
 			m := ok
-			m.In = []rpcParam{{Name: "s", DataType: ads.DTString, Size: 0}}
+			m.In = []rpcParam{{Name: "s", DataType: ads.STRING, Size: 0}}
 			return m
 		}(), ads.ErrDeviceInvalidParam.Code},
 		{"wstring odd size", func() rpcMethod {
 			m := ok
-			m.In = []rpcParam{{Name: "s", DataType: ads.DTWString, Size: 7}}
+			m.In = []rpcParam{{Name: "s", DataType: ads.WSTRING, Size: 7}}
 			return m
 		}(), ads.ErrDeviceInvalidParam.Code},
 		{"fixed size mismatch", func() rpcMethod {
 			m := ok
-			m.In = []rpcParam{{Name: "x", DataType: ads.DTDInt, Size: 8}}
+			m.In = []rpcParam{{Name: "x", DataType: ads.DINT, Size: 8}}
 			return m
 		}(), ads.ErrDeviceInvalidParam.Code},
 		{"unsupported type", func() rpcMethod {
@@ -122,10 +122,10 @@ func TestRpcCallSum(t *testing.T) {
 		SymbolPath: "MAIN.calc",
 		MethodName: "Sum",
 		In: []rpcParam{
-			{Name: "a", DataType: ads.DTDInt},
-			{Name: "b", DataType: ads.DTDInt},
+			{Name: "a", DataType: ads.DINT},
+			{Name: "b", DataType: ads.DINT},
 		},
-		Ret: rpcParam{DataType: ads.DTDInt},
+		Ret: rpcParam{DataType: ads.DINT},
 		Invoke: func(in []any) (any, []any, error) {
 			a, ok1 := in[0].(int32)
 			b, ok2 := in[1].(int32)
@@ -138,8 +138,8 @@ func TestRpcCallSum(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 
-	argA, _ := ads.RpcEncodeParam(ads.DTDInt, 0, int32(3))
-	argB, _ := ads.RpcEncodeParam(ads.DTDInt, 0, int32(4))
+	argA, _ := ads.RpcEncodeParam(ads.DINT, 0, int32(3))
+	argB, _ := ads.RpcEncodeParam(ads.DINT, 0, int32(4))
 	_, resp := call(t, s, ads.CmdReadWrite,
 		rwPayload(ads.IGrpRpcCall, 0, 1<<16, rpcCallData("MAIN.calc", "Sum", argA, argB)...))
 
@@ -165,13 +165,13 @@ func TestRpcCallStringsBigTypeOuts(t *testing.T) {
 		SymbolPath: "MAIN.calc",
 		MethodName: "Format",
 		In: []rpcParam{
-			{Name: "label", DataType: ads.DTString, Size: 8},
-			{Name: "data", DataType: ads.DTBigType, Size: 4},
+			{Name: "label", DataType: ads.STRING, Size: 8},
+			{Name: "data", DataType: ads.BIGTYPE, Size: 4},
 		},
-		Ret: rpcParam{DataType: ads.DTWString, Size: 16},
+		Ret: rpcParam{DataType: ads.WSTRING, Size: 16},
 		Out: []rpcParam{
-			{Name: "count", DataType: ads.DTWord},
-			{Name: "flag", DataType: ads.DTBool},
+			{Name: "count", DataType: ads.WORD},
+			{Name: "flag", DataType: ads.BOOL},
 		},
 		Invoke: func(in []any) (any, []any, error) {
 			label, ok1 := in[0].(string)
@@ -189,8 +189,8 @@ func TestRpcCallStringsBigTypeOuts(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 
-	argLabel, _ := ads.RpcEncodeParam(ads.DTString, 8, "ab")
-	argData, _ := ads.RpcEncodeParam(ads.DTBigType, 4, []byte{1, 2, 3, 4})
+	argLabel, _ := ads.RpcEncodeParam(ads.STRING, 8, "ab")
+	argData, _ := ads.RpcEncodeParam(ads.BIGTYPE, 4, []byte{1, 2, 3, 4})
 	_, resp := call(t, s, ads.CmdReadWrite,
 		rwPayload(ads.IGrpRpcCall, 0, 1<<16, rpcCallData("MAIN.calc", "Format", argLabel, argData)...))
 
@@ -203,7 +203,7 @@ func TestRpcCallStringsBigTypeOuts(t *testing.T) {
 	if n := u32At(data, 0); n != 16 {
 		t.Fatalf("retLen = %d, want 16", n)
 	}
-	ret, err := ads.RpcDecodeParam(ads.DTWString, data[4:20])
+	ret, err := ads.RpcDecodeParam(ads.WSTRING, data[4:20])
 	if err != nil {
 		t.Fatalf("decode ret: %v", err)
 	}
@@ -216,7 +216,7 @@ func TestRpcCallStringsBigTypeOuts(t *testing.T) {
 	if n := u32At(data, 24); n != 2 {
 		t.Fatalf("out0 length = %d, want 2", n)
 	}
-	out0, err := ads.RpcDecodeParam(ads.DTWord, data[28:30])
+	out0, err := ads.RpcDecodeParam(ads.WORD, data[28:30])
 	if err != nil {
 		t.Fatalf("decode out0: %v", err)
 	}
@@ -226,7 +226,7 @@ func TestRpcCallStringsBigTypeOuts(t *testing.T) {
 	if n := u32At(data, 30); n != 1 {
 		t.Fatalf("out1 length = %d, want 1", n)
 	}
-	out1, err := ads.RpcDecodeParam(ads.DTBool, data[34:35])
+	out1, err := ads.RpcDecodeParam(ads.BOOL, data[34:35])
 	if err != nil {
 		t.Fatalf("decode out1: %v", err)
 	}
@@ -241,7 +241,7 @@ func TestRpcCallVoidReturn(t *testing.T) {
 	if err := s.registerRpcMethod(rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "Ping",
-		Ret:        rpcParam{DataType: ads.DTVoid},
+		Ret:        rpcParam{DataType: ads.VOID},
 		Invoke: func(in []any) (any, []any, error) {
 			called = true
 			return nil, nil, nil
@@ -269,13 +269,13 @@ func TestRpcCallErrors(t *testing.T) {
 	if err := s.registerRpcMethod(rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "Sum",
-		In:         []rpcParam{{Name: "a", DataType: ads.DTDInt}, {Name: "b", DataType: ads.DTDInt}},
-		Ret:        rpcParam{DataType: ads.DTDInt},
+		In:         []rpcParam{{Name: "a", DataType: ads.DINT}, {Name: "b", DataType: ads.DINT}},
+		Ret:        rpcParam{DataType: ads.DINT},
 		Invoke:     func(in []any) (any, []any, error) { return int32(0), nil, nil },
 	}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	arg, _ := ads.RpcEncodeParam(ads.DTDInt, 0, int32(1))
+	arg, _ := ads.RpcEncodeParam(ads.DINT, 0, int32(1))
 	// A truncated argument's length no longer fits.
 	truncArg := rpcCallData("MAIN.calc", "Sum", arg)
 	truncArg = truncArg[:len(truncArg)-3]
@@ -309,7 +309,7 @@ func TestRpcCallMethodErrorPropagation(t *testing.T) {
 	if err := s.registerRpcMethod(rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "Boom",
-		Ret:        rpcParam{DataType: ads.DTVoid},
+		Ret:        rpcParam{DataType: ads.VOID},
 		Invoke:     func(in []any) (any, []any, error) { return nil, nil, errors.New("boom") },
 	}); err != nil {
 		t.Fatalf("register: %v", err)
@@ -324,7 +324,7 @@ func TestRpcCallMethodErrorPropagation(t *testing.T) {
 	if err := s.registerRpcMethod(rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "Busy",
-		Ret:        rpcParam{DataType: ads.DTVoid},
+		Ret:        rpcParam{DataType: ads.VOID},
 		Invoke: func(in []any) (any, []any, error) {
 			return nil, nil, &ads.Error{Code: ads.ErrDeviceBusy.Code}
 		},
@@ -343,8 +343,8 @@ func TestRpcCallOutCountMismatch(t *testing.T) {
 	if err := s.registerRpcMethod(rpcMethod{
 		SymbolPath: "MAIN.calc",
 		MethodName: "Two",
-		Ret:        rpcParam{DataType: ads.DTVoid},
-		Out:        []rpcParam{{Name: "a", DataType: ads.DTWord}, {Name: "b", DataType: ads.DTWord}},
+		Ret:        rpcParam{DataType: ads.VOID},
+		Out:        []rpcParam{{Name: "a", DataType: ads.WORD}, {Name: "b", DataType: ads.WORD}},
 		Invoke:     func(in []any) (any, []any, error) { return nil, []any{uint16(1)}, nil },
 	}); err != nil {
 		t.Fatalf("register: %v", err)
@@ -362,10 +362,10 @@ func TestRpcMethodInfo(t *testing.T) {
 		SymbolPath: "MAIN.calc",
 		MethodName: "Sum",
 		In: []rpcParam{
-			{Name: "a", DataType: ads.DTDInt},
-			{Name: "b", DataType: ads.DTDInt},
+			{Name: "a", DataType: ads.DINT},
+			{Name: "b", DataType: ads.DINT},
 		},
-		Ret: rpcParam{DataType: ads.DTDInt},
+		Ret: rpcParam{DataType: ads.DINT},
 		Invoke: func(in []any) (any, []any, error) {
 			a, ok1 := in[0].(int32)
 			b, ok2 := in[1].(int32)
@@ -386,12 +386,12 @@ func TestRpcMethodInfo(t *testing.T) {
 	data := rpcRespData(t, resp)
 	// {retDT, retSize, inCount, outs..., outCount}
 	want := []byte{}
-	want = appendU32(want, ads.DTDInt)
+	want = appendU32(want, ads.DINT)
 	want = appendU32(want, 4)
 	want = appendU32(want, 2)
-	want = appendU32(want, ads.DTDInt)
+	want = appendU32(want, ads.DINT)
 	want = appendU32(want, 4)
-	want = appendU32(want, ads.DTDInt)
+	want = appendU32(want, ads.DINT)
 	want = appendU32(want, 4)
 	want = appendU32(want, 0)
 	if len(data) != len(want) {
