@@ -1,11 +1,15 @@
 package router
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // TLS config modes (TlsConfig.Mode).
@@ -136,8 +140,10 @@ func (tc *TlsConfig) TLSPolicy() (*tls.Config, error) {
 
 	switch tc.Mode {
 	case modeSelfSigned:
-		// Verified via fingerprint post-handshake.
+		// A self-signed cert has no CA chain; pin it by
+		// SHA-256 fingerprint during the handshake instead.
 		cfg.InsecureSkipVerify = true
+		cfg.VerifyPeerCertificate = verifyPeerFingerprint(tc.Fingerprint)
 
 	case modeSharedCA:
 		// Verify against the CA pool.
@@ -148,7 +154,10 @@ func (tc *TlsConfig) TLSPolicy() (*tls.Config, error) {
 		cfg.RootCAs = pool
 
 		if tc.IgnoreCn {
+			// Skip the hostname check only; the chain is
+			// still verified against the CA pool.
 			cfg.InsecureSkipVerify = true
+			cfg.VerifyPeerCertificate = verifyPeerChain(cfg.RootCAs)
 		}
 
 		// Load client cert if provided.
@@ -162,4 +171,55 @@ func (tc *TlsConfig) TLSPolicy() (*tls.Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// verifyPeerFingerprint pins the peer certificate
+// by SHA-256 fingerprint, during the handshake.
+func verifyPeerFingerprint(want string) func([][]byte, [][]*x509.Certificate) error {
+	return func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+		if len(rawCerts) == 0 {
+			return errors.New("tls: no peer certificate")
+		}
+		sum := sha256.Sum256(rawCerts[0])
+		match, err := ads.FingerprintMatches(sum[:], want)
+		if err != nil {
+			return fmt.Errorf("tls: fingerprint comparison: %w", err)
+		}
+		if !match {
+			return fmt.Errorf("tls: fingerprint mismatch: got %s, want %s",
+				hex.EncodeToString(sum[:]), want)
+		}
+		return nil
+	}
+}
+
+// verifyPeerChain verifies the peer certificate
+// chain against roots, skipping the hostname check.
+func verifyPeerChain(roots *x509.CertPool) func([][]byte, [][]*x509.Certificate) error {
+	return func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+		if len(rawCerts) == 0 {
+			return errors.New("tls: no peer certificate")
+		}
+		leaf, err := x509.ParseCertificate(rawCerts[0])
+		if err != nil {
+			return fmt.Errorf("tls: parse peer certificate: %w", err)
+		}
+		opts := x509.VerifyOptions{Roots: roots}
+		if len(rawCerts) > 1 {
+			inter := x509.NewCertPool()
+			for _, raw := range rawCerts[1:] {
+				c, err := x509.ParseCertificate(raw)
+				if err != nil {
+					return fmt.Errorf("tls: parse peer intermediate: %w", err)
+				}
+				inter.AddCert(c)
+			}
+			opts.Intermediates = inter
+		}
+		// DNSName is left unset: the hostname check is skipped.
+		if _, err := leaf.Verify(opts); err != nil {
+			return fmt.Errorf("tls: peer certificate not trusted by CA: %w", err)
+		}
+		return nil
+	}
 }

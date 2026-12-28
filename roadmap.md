@@ -815,38 +815,47 @@ reuse buffer would corrupt retained results without an API change
 (e.g. read-into-buffer). Not worth it under the sweep's ±0.15 run-to-run
 swing. Documented, not pursued.
 
-## Code scanning — alert #1, disabled certificate check (2026-12-28)
+## Code scanning — alert #1, disabled certificate check (resolved 2026-12-28)
 
 GitHub code-scanning alert #1 (`go/disabled-certificate-check`, CWE-295,
-security severity high, state open) flags `InsecureSkipVerify = true` in
+security severity high) flagged `InsecureSkipVerify = true` in
 `router/tls.go` `TLSPolicy` — two sites: SelfSigned mode and
 SharedCA + `IgnoreCn`.
 
-Analysis — both sites are intentional Secure ADS design, not bugs:
+Investigation found a **real bug**, not just a scanner false-positive: the
+SharedCA + `IgnoreCn` path set `InsecureSkipVerify = true`, which in Go
+disables **both** chain and hostname verification. The roadmap's earlier
+note that it "verifies the chain against `RootCAs`; only the hostname is
+skipped" was wrong — the `IgnoreCn` path performed **no** certificate
+verification at all (a MITM gap). `IgnoreCn` itself is spec-mandated
+(`SECURE_ADS_SPEC.md` S3) and cannot be removed; Go has no way to skip
+only the hostname check without `InsecureSkipVerify`.
 
-- **SelfSigned:** chain verification is replaced by SHA-256 fingerprint
-  pinning, enforced post-handshake in `router/route.go` `dialTLS` before
-  the TlsConnectInfo exchange and any ADS traffic (mismatch closes the
-  conn). The configured `Fingerprint` is validated as 64-hex SHA-256 at
-  config load. Covered by `TestSecureRouteWrongFingerprintRefused`
-  (`integration/router/tls_test.go`) and the router TLS unit tests.
-- **SharedCA + `IgnoreCn`:** the chain is verified against `RootCAs`;
-  only the hostname check is skipped, mirroring TwinCAT's `IgnoreCn`
-  semantics.
+Resolution (option 1 — enforce verification inside the TLS stack):
 
-CodeQL cannot see the pin because it runs outside the `tls.Config`.
-Resolution options (hardening, not a release blocker):
+- **SelfSigned:** `InsecureSkipVerify` stays (a self-signed cert can't
+  verify against a CA; only the fingerprint is known), but a custom
+  `VerifyPeerCertificate` now pins the peer cert by SHA-256 fingerprint
+  **during the handshake** (`verifyPeerFingerprint` in `router/tls.go`).
+  The redundant post-handshake pin check in `route.go` `dialTLS` was
+  removed; `dispatchRemote` still maps any dial failure to
+  `ErrMissingRoute`.
+- **SharedCA + `IgnoreCn`:** `InsecureSkipVerify` stays (to skip the
+  hostname), but a custom `VerifyPeerCertificate` (`verifyPeerChain`)
+  verifies the leaf chain against `RootCAs` (with intermediates), leaving
+  `DNSName` unset so only the hostname check is skipped — matching
+  TwinCAT `IgnoreCn` semantics and closing the MITM gap.
+- SharedCA without `IgnoreCn` keeps Go's default verification (chain +
+  hostname) unchanged.
 
-1. **Enforce inside the TLS stack:** replace `InsecureSkipVerify` with a
-   custom `VerifyConnection`/`VerifyPeerCertificate` that checks the
-   fingerprint (SelfSigned) — CodeQL-clean and removes the window between
-   handshake and pin check.
-2. **Suppress with justification:** dismiss the alert in the GitHub UI
-   (or a CodeQL exclusion) documenting the fingerprint pinning.
-3. **Keep as-is:** record the rationale in `SECURE_ADS_SPEC.md`.
+Tests: `router/tls_verify_test.go` (`TestVerifyPeerChain`,
+`TestVerifyPeerFingerprint`, `TestTLSPolicyVerifiers`) plus the existing
+`TestSecureRouteWrongFingerprintRefused` / `TestSecureRouterRouteEndToEnd`
+/ `TestSecureRouteCredentials` e2e tests, all green. The alert can now be
+dismissed as resolved in the GitHub UI.
 
-Status: open; no known exposure (pin enforced + tested). Tracked as a
-hardening item.
+Status: resolved; fingerprint pin and CA-chain verification enforced
+in-handshake and tested.
 
 ## Protocol logging — implemented (2026-12-28)
 

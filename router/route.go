@@ -1,10 +1,8 @@
 package router
 
 import (
-	"crypto/sha256"
 	"crypto/tls"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -183,35 +181,11 @@ func (rt *route) dialTLS() (*amsConn, error) {
 		return nil, fmt.Errorf("tls config: %w", err)
 	}
 
-	// Dial with TLS.
+	// Dial with TLS; the peer certificate is verified
+	// during the handshake (pin or CA chain, per mode).
 	tlsConn, err := tls.DialWithDialer(&net.Dialer{Timeout: dialTimeout}, "tcp", rt.gateway, tlsCfg)
 	if err != nil {
 		return nil, fmt.Errorf("tls dial: %w", err)
-	}
-
-	// For SelfSigned, verify the fingerprint
-	// after the handshake.
-	if rt.tls.Mode == modeSelfSigned {
-		if len(tlsConn.ConnectionState().PeerCertificates) == 0 {
-			_ = tlsConn.Close()
-			return nil, errors.New("self-signed mode: no peer certificate")
-		}
-
-		peerCert := tlsConn.ConnectionState().PeerCertificates[0]
-
-		// Compute SHA-256 fingerprint of the peer certificate.
-		fingerprint := sha256.Sum256(peerCert.Raw)
-		fingerprintHex := hex.EncodeToString(fingerprint[:])
-
-		match, err := ads.FingerprintMatches(fingerprint[:], rt.tls.Fingerprint)
-		if err != nil {
-			_ = tlsConn.Close()
-			return nil, fmt.Errorf("fingerprint comparison: %w", err)
-		}
-		if !match {
-			_ = tlsConn.Close()
-			return nil, fmt.Errorf("fingerprint mismatch: got %s, want %s", fingerprintHex, rt.tls.Fingerprint)
-		}
 	}
 
 	// Perform the TlsConnectInfo handshake
