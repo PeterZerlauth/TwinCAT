@@ -184,6 +184,33 @@ This is deliberate, not a shortcut:
   client implementations. The genuine full-stack C++ test is real TwinCAT on
   Windows, verified manually.
 
+### Benchmark topology: C# full-stack baseline
+
+The `cs` column adds a third topology alongside the shared Go router + server:
+Beckhoff's own C# stack (`AmsTcpIpRouter` + `AdsSymbolicServer` + `AdsClient`)
+runs as a full-stack baseline in one process (`benchmark/cs/`, NuGet
+`Beckhoff.TwinCAT.Ads` 8.0.123).
+
+- **Why full-stack.** The C++ side can only be a client comparison (AdsLib has
+  no router or server). The C# library ships a complete AMS stack — router,
+  symbolic server, and client — so the only way to measure Beckhoff's own
+  implementation end-to-end is to run all three together. That gives a
+  vendor-reference data point for the Go stack's router + server + client as a
+  whole, complementing the client-only C++ comparison.
+- **Not directly comparable cell-for-cell.** The C# server does not serve the
+  symbol upload/download index groups (0xF00C returns 0 bytes and the client
+  has no upload/download API), so `list`/`dtypes`/`download` are N/A. The C#
+  client caches symbol metadata — and its `CleanupSymbolTable()` throws a
+  NullReferenceException after the first `ReadSymbol` — so a per-op `syminfo`
+  (0xF009) re-resolution cannot be forced; that cell is N/A too (a client bug,
+  not a server limit).
+- **Write-path ceiling.** The C# server drops its router registration under
+  sustained concurrent 1 MiB writes (conc ≥ 16 over long windows), while reads
+  at the same load and writes at lower concurrency survive. The sweep detects
+  the drop and stops gracefully, so the cs baseline ends at the first such
+  cell. This is a property of the C# stack under pathological load, not of the
+  measurement harness.
+
 ---
 
 ## 6. What's Missing / Gaps

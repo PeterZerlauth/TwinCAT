@@ -1,8 +1,9 @@
-# ADS Benchmark Harness (Go vs C++ AdsLib)
+# ADS Benchmark Harness (Go vs C++ AdsLib vs C# full stack)
 
-Benchmarks the Go ADS stack against the vendored C++ AdsLib reference:
-full command set × payload size (1 B–1 MiB) × client concurrency (1–64).
-Opt-in — no benchmark runs in the default `go test ./...` gate.
+Benchmarks the Go ADS stack against the vendored C++ AdsLib reference and a
+C# full-stack baseline: full command set × payload size (1 B–1 MiB) × client
+concurrency (1–64). Opt-in — no benchmark runs in the default `go test ./...`
+gate.
 
 ## Which is faster?
 
@@ -45,13 +46,17 @@ the C++ large-payload cells ~1.5× too (64 KiB/1 MiB up, small/fixed flat)
 ./benchmark/run.sh           # full run: 250 ms warmup + 1 s measured per cell
 ./benchmark/run.sh -quick    # smoke run: 50 ms warmup + 200 ms measured
 ./benchmark/run.sh -go-only  # skip the C++ client side
+./benchmark/run.sh -cs-only  # run only the C# full-stack baseline
+./benchmark/run.sh -no-cs    # skip the C# full-stack side
 ```
 
 Driver flags pass through: `-out <path>` (merged CSV, default
 `results/latest.csv`) and `-maxconc <n>` (cap concurrency levels). The C++
 side needs `integration/server/build/AdsLib/libAdsLib.a` — one-time
 `./integration/server/cxx/build.sh` (requires cmake); without it `run.sh`
-warns and falls back to `-go-only`.
+warns and falls back to `-go-only`. The C# side needs the .NET 8 SDK; without
+`dotnet` on PATH `run.sh` warns and falls back to `-no-cs`. The harness builds
+on demand via `benchmark/cs/build.sh` (offline after the first NuGet restore).
 
 ## Harness
 
@@ -69,6 +74,30 @@ warns and falls back to `-go-only`.
 - **Results**: dated CSVs in `results/` (272 rows = 136 cells × 2 clients,
   columns `client,command,size,concurrency,ops_per_sec,p50_us,p99_us,errors`).
   `control` was dropped 2026-12-28 and is excluded from the graph.
+
+### C# full-stack baseline
+
+The `cs` column is a third topology: Beckhoff's own C# stack —
+`AmsTcpIpRouter` + `AdsSymbolicServer` + `AdsClient` — running as a full-stack
+baseline in one process (`benchmark/cs/`, NuGet `Beckhoff.TwinCAT.Ads` 8.0.123).
+Unlike the Go/C++ pair, which share one Go router + server, the C# side brings
+its own router and server, so it is a reference for the vendor's own
+end-to-end implementation. It is skipped automatically when `dotnet` is absent.
+
+Some cells are not applicable (N/A) to this column:
+
+- `list` / `dtypes` / `download`: the C# server returns 0 bytes for the 0xF00C
+  download index group, and the client has no symbol upload/download API.
+- `syminfo`: the C# client caches symbol metadata and its `CleanupSymbolTable()`
+  throws a NullReferenceException after the first `ReadSymbol`, so a per-op wire
+  0xF009 re-resolution cannot be forced (a client bug, not a server limit).
+
+Known server limit: the C# server drops its router registration under sustained
+concurrent 1 MiB writes (conc ≥ 16 over long windows). The sweep detects the
+drop and stops gracefully — still writing the CSV with everything measured up
+to that point — so the cs baseline ends at the first such cell. Reads,
+notifications, and all sub-1 MiB writes are captured. See
+`deep_dive_cpp_vs_go.md` §5 for the topology rationale.
 
 ## Microbenchmarks
 

@@ -1,6 +1,9 @@
 # Phase-4 benchmark build artifacts. Rebuild with benchmark/run.sh (which
-# builds the Go driver) and benchmark/cxx/build.sh (the AdsLib C++ client,
-# which needs integration/server/build/AdsLib/libAdsLib.a). The checked-in
-# results table lives in results/ and is NOT ignored.
+# builds the Go driver), benchmark/cxx/build.sh (the AdsLib C++ client,
+# which needs integration/server/build/AdsLib/libAdsLib.a) and
+# benchmark/cs/build.sh (the C# full-stack harness, which needs the .NET 8
+# SDK). The checked-in results table lives in results/ and is NOT ignored.
 bench_driver
 cxx/bench_client
+cs/bin/
+cs/obj/
