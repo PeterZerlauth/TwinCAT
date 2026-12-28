@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
 // captureStdout redirects os.Stdout for the duration
@@ -200,5 +201,23 @@ func TestPrintDataTypeNesting(t *testing.T) {
 	}
 	if !strings.Contains(file, "    - `inner` (DINT, 4 bytes, offset 4") {
 		t.Errorf("nested field must indent four spaces, got:\n%s", file)
+	}
+}
+
+// TestAutoValue: the member lookup finds decoded members
+// by name and reports absent members as nil.
+func TestAutoValue(t *testing.T) {
+	members := []client.StructMember{
+		{Name: "Counter", Value: int32(7)},
+		{Name: "Flag", Value: true},
+	}
+	if got := autoValue(members, "Counter"); got != int32(7) {
+		t.Errorf("autoValue(Counter) = %v, want 7", got)
+	}
+	if got := autoValue(members, "Flag"); got != true {
+		t.Errorf("autoValue(Flag) = %v, want true", got)
+	}
+	if got := autoValue(members, "Missing"); got != nil {
+		t.Errorf("autoValue(Missing) = %v, want nil", got)
 	}
 }

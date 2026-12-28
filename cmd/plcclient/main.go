@@ -462,7 +462,70 @@ func main() {
 		}
 	}
 
-	// 17. Write and read the remaining MAIN variables.
+	// 17. PLC-driven struct codec: the 0xF00E registry's
+	// wire offsets drive decode/encode — no field spec.
+	fmt.Fprintf(report, "\n### PLC-Driven Struct (Auto)\n\n")
+
+	members, err := c.ReadStructAuto("MAIN.stTest")
+	if !testResult(report, "ReadStructAuto MAIN.stTest", err) {
+		failed = true
+	} else {
+		reportf(report, "- Decoded members: %v\n", members)
+		if autoValue(members, "Counter") != int32(7) ||
+			autoValue(members, "Flag") != true ||
+			autoValue(members, "Scale") != float32(2.5) {
+			failed = true
+			reportf(report, "[FAIL] Verify auto struct: expected [7 true 2.5], got %v\n", members)
+		} else {
+			testResult(report, "Verify auto struct values", nil)
+		}
+	}
+
+	err = c.WriteStructAuto("MAIN.stTest", []client.StructMember{
+		{Name: "Counter", Value: int32(11)},
+		{Name: "Flag", Value: false},
+		{Name: "Scale", Value: float32(1.25)},
+	})
+	if !testResult(report, "WriteStructAuto MAIN.stTest", err) {
+		failed = true
+	} else {
+		back, readErr := c.ReadStructAuto("MAIN.stTest")
+		if !testResult(report, "ReadStructAuto after WriteStructAuto", readErr) {
+			failed = true
+		} else {
+			reportf(report, "- Read-back members: %v\n", back)
+			if autoValue(back, "Counter") != int32(11) ||
+				autoValue(back, "Flag") != false ||
+				autoValue(back, "Scale") != float32(1.25) {
+				failed = true
+				reportf(report, "[FAIL] Verify auto write: expected [11 false 1.25], got %v\n", back)
+			} else {
+				testResult(report, "Verify auto struct write", nil)
+			}
+		}
+	}
+
+	// The FB instance decodes through its 8-byte prologue:
+	// nCalls sits at wire offset 8 and must match the
+	// flattened member read in the RPC section above.
+	fbMembers, err := c.ReadStructAuto("MAIN.fbRpc")
+	if !testResult(report, "ReadStructAuto MAIN.fbRpc", err) {
+		failed = true
+	} else {
+		reportf(report, "- FB members: %v\n", fbMembers)
+		live, readErr := c.ReadAny("MAIN.fbRpc.nCalls")
+		if !testResult(report, "ReadAny MAIN.fbRpc.nCalls for cross-check", readErr) {
+			failed = true
+		} else if autoValue(fbMembers, "nCalls") != live {
+			failed = true
+			reportf(report, "[FAIL] Verify FB member: structauto nCalls %v != flattened %v\n",
+				autoValue(fbMembers, "nCalls"), live)
+		} else {
+			testResult(report, "Verify FB member skips the prologue", nil)
+		}
+	}
+
+	// 18. Write and read the remaining MAIN variables.
 	fmt.Fprintf(report, "\n### Remaining Variables\n\n")
 
 	varTests := []struct {
@@ -492,7 +555,7 @@ func main() {
 		}
 	}
 
-	// 18. Delete the symbol handle.
+	// 19. Delete the symbol handle.
 	if handleCreated {
 		err = c.DeleteHandle(handle)
 		if !testResult(report, "DeleteHandle MAIN.byByte", err) {
@@ -500,7 +563,7 @@ func main() {
 		}
 	}
 
-	// 19. Register, receive and delete an ADS notification.
+	// 20. Register, receive and delete an ADS notification.
 	fmt.Fprintf(report, "\n### ADS Notifications\n\n")
 
 	notificationHandle, samples, err := c.AddNotification(
@@ -533,7 +596,7 @@ func main() {
 		}
 	}
 
-	// 20. Exercise WriteControl without changing the PLC
+	// 21. Exercise WriteControl without changing the PLC
 	// state: write back the state read from this PLC.
 	fmt.Fprintf(report, "\n### ADS Control\n\n")
 
@@ -575,6 +638,17 @@ func printDataType(report *os.File, dt ads.DataTypeEntry, depth int) {
 	for _, ev := range dt.EnumValues {
 		reportf(report, "%s  - enum value `%s` = %v\n", pad, ev.Name, ev.Value)
 	}
+}
+
+// autoValue returns a decoded struct member's value
+// by name, nil when the member is absent.
+func autoValue(members []client.StructMember, name string) any {
+	for _, m := range members {
+		if m.Name == name {
+			return m.Value
+		}
+	}
+	return nil
 }
 
 func testResult(report *os.File, name string, err error) bool {
