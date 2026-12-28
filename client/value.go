@@ -82,7 +82,13 @@ func readScalarValue[T any](c *Client, name string) (T, error) {
 	if err != nil {
 		return zero, err
 	}
-	data, err := c.ReadByHandle(entry.IOffset, entry.Size)
+	// The upload's IOffset is not always a handle (TC3
+	// reports addresses); resolve the real one via 0xF003.
+	handle, err := c.CreateHandle(name)
+	if err != nil {
+		return zero, err
+	}
+	data, err := c.ReadByHandle(handle, entry.Size)
 	if err != nil {
 		return zero, err
 	}
@@ -108,7 +114,13 @@ func readPlcStringValue[T any](c *Client, name string, rv reflect.Value) (T, err
 		return zero, fmt.Errorf("client: %s is %s, want STRING or WSTRING",
 			name, ads.DataTypeName(entry.DataType))
 	}
-	data, err := c.ReadByHandle(entry.IOffset, entry.Size)
+	// The upload's IOffset is not always a handle (TC3
+	// reports addresses); resolve the real one via 0xF003.
+	handle, err := c.CreateHandle(name)
+	if err != nil {
+		return zero, err
+	}
+	data, err := c.ReadByHandle(handle, entry.Size)
 	if err != nil {
 		return zero, err
 	}
@@ -143,7 +155,7 @@ func WriteValue[T any](c *Client, name string, v T) error {
 
 // writeScalarValue encodes v as a scalar and writes it.
 func writeScalarValue[T any](c *Client, name string, v T) error {
-	entry, dt, err := valueEntry[T](c, name)
+	_, dt, err := valueEntry[T](c, name)
 	if err != nil {
 		return err
 	}
@@ -151,7 +163,11 @@ func writeScalarValue[T any](c *Client, name string, v T) error {
 	if err != nil {
 		return err
 	}
-	return c.WriteByHandle(entry.IOffset, data)
+	handle, err := c.CreateHandle(name)
+	if err != nil {
+		return err
+	}
+	return c.WriteByHandle(handle, data)
 }
 
 // writePlcString encodes s as STRING/WSTRING, writes it.
@@ -173,5 +189,9 @@ func writePlcString(c *Client, name string, s string) error {
 	if err != nil {
 		return err
 	}
-	return c.WriteByHandle(entry.IOffset, data)
+	handle, err := c.CreateHandle(name)
+	if err != nil {
+		return err
+	}
+	return c.WriteByHandle(handle, data)
 }

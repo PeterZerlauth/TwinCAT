@@ -28,7 +28,8 @@ var structImage = []byte{
 
 // structInfoBlob is the struct's symbol-info blob.
 func structInfoBlob() []byte {
-	return symEntryBlob("MAIN.st", "BIGTYPE", 2, uint32(len(structImage)), ads.DTBigType)
+	// IOffset 200 is an address, not the handle.
+	return symEntryBlob("MAIN.st", "BIGTYPE", 200, uint32(len(structImage)), ads.DTBigType)
 }
 
 func TestReadStruct(t *testing.T) {

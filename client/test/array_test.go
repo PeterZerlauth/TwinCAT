@@ -15,7 +15,9 @@ var arrImage = []byte{1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0}
 
 // arrInfoBlob is the array's symbol-info blob.
 func arrInfoBlob() []byte {
-	return symEntryBlob("MAIN.arr", "BIGTYPE", 2, 12, ads.DTBigType)
+	// IOffset 200 is a process-image address, not the
+	// handle: the client must resolve it via 0xF003.
+	return symEntryBlob("MAIN.arr", "BIGTYPE", 200, 12, ads.DTBigType)
 }
 
 func TestReadArray(t *testing.T) {

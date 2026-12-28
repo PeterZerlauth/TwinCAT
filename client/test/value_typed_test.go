@@ -43,7 +43,9 @@ func TestReadValueString(t *testing.T) {
 					}
 				case ads.CmdWrite:
 					group, offset, _, data := parseReadReq(t, payload)
-					if group != ads.IGrpSymValByHnd || offset != 200 ||
+					// Writes target the 0xF003 handle (2), not
+					// the upload's IOffset (200).
+					if group != ads.IGrpSymValByHnd || offset != 2 ||
 						!bytes.Equal(data, wire) {
 						t.Errorf("write = group %#x offset %d data %v", group, offset, data)
 					}

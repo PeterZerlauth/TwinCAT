@@ -22,7 +22,13 @@ func (c *Client) ReadArray(name string, elemDT uint32) ([]any, error) {
 		return nil, fmt.Errorf("client.ReadArray: %s is %s (0x%X), not an array",
 			name, ads.DataTypeName(entry.DataType), entry.DataType)
 	}
-	data, err := c.ReadByHandle(entry.IOffset, entry.Size)
+	// The upload's IOffset is not always a handle (TC3
+	// reports addresses); resolve the real one via 0xF003.
+	handle, err := c.CreateHandle(name)
+	if err != nil {
+		return nil, err
+	}
+	data, err := c.ReadByHandle(handle, entry.Size)
 	if err != nil {
 		return nil, err
 	}
@@ -55,5 +61,9 @@ func (c *Client) WriteArray(name string, elemDT uint32, values []any) error {
 		return fmt.Errorf("client.WriteArray: %s is a %d-byte array, got %d bytes of elements",
 			name, entry.Size, len(data))
 	}
-	return c.WriteByHandle(entry.IOffset, data)
+	handle, err := c.CreateHandle(name)
+	if err != nil {
+		return err
+	}
+	return c.WriteByHandle(handle, data)
 }

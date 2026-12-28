@@ -11,7 +11,8 @@ import (
 )
 
 func TestReadValueWriteValue(t *testing.T) {
-	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt)
+	blob := symEntryBlob("MAIN.n", "DINT", 200, 4, ads.DTDInt)
+	// IOffset 200 is an address, not the handle (2).
 	value := []byte{42, 0, 0, 0}
 
 	var writeHits int32

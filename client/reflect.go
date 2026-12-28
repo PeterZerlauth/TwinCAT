@@ -33,7 +33,13 @@ func (c *Client) ReadReflect(name string, ptr any) error {
 	if err := reflectDrift(name, entry, dt, size); err != nil {
 		return err
 	}
-	data, err := c.ReadByHandle(entry.IOffset, entry.Size)
+	// The upload's IOffset is not always a handle (TC3
+	// reports addresses); resolve the real one via 0xF003.
+	handle, err := c.CreateHandle(name)
+	if err != nil {
+		return err
+	}
+	data, err := c.ReadByHandle(handle, entry.Size)
 	if err != nil {
 		return err
 	}
@@ -63,7 +69,11 @@ func (c *Client) WriteReflect(name string, value any) error {
 	if err != nil {
 		return fmt.Errorf("client.WriteReflect: %s: %w", name, err)
 	}
-	return c.WriteByHandle(entry.IOffset, data)
+	handle, err := c.CreateHandle(name)
+	if err != nil {
+		return err
+	}
+	return c.WriteByHandle(handle, data)
 }
 
 // reflectDrift rejects symbols whose wire type or size

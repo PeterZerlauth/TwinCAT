@@ -21,7 +21,8 @@ var rfPointImage = []byte{7, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF}
 
 // rfPointBlob is the struct symbol's info blob.
 func rfPointBlob() []byte {
-	return symEntryBlob("MAIN.pt", "BIGTYPE", 2, 8, ads.DTBigType)
+	// IOffset 200 is an address, not the handle.
+	return symEntryBlob("MAIN.pt", "BIGTYPE", 200, 8, ads.DTBigType)
 }
 
 func TestReadReflect(t *testing.T) {
