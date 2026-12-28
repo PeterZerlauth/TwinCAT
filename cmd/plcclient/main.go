@@ -32,6 +32,8 @@ func main() {
 	fmt.Fprintf(report, "> **Note:** This suite writes to `MAIN.byByte`, `MAIN.arrDint`, `MAIN.stTest`,\n")
 	fmt.Fprintf(report, "> `MAIN.sText`, `MAIN.sWText`, `MAIN.byWord`, `MAIN.rReal`, `MAIN.bBool`\n")
 	fmt.Fprintf(report, "> and calls methods on `MAIN.fbRpc`.\n")
+	fmt.Fprintf(report, "> Attribute checks expect `plc/MAIN.TcPOU` imported\n")
+	fmt.Fprintf(report, "> into the project and built.\n")
 	fmt.Fprintf(report, "> Run it only against a PLC where these writes are safe.\n\n")
 	fmt.Fprintf(report, "## Test Results\n\n")
 
@@ -100,7 +102,59 @@ func main() {
 		reportf(report, "\nTotal symbols: %d (%d with attributes)\n", len(symbols), withAttrs)
 	}
 
-	// 4. Read device information.
+	// 4. Verify the symbol attribute upload.
+	fmt.Fprintf(report, "\n### Symbol Attributes\n\n")
+
+	if len(symbols) == 0 {
+		failed = true
+		reportf(report, "[FAIL] Attribute checks skipped: no symbols listed\n")
+	} else {
+		total, taskAttrs, constAttrs := 0, 0, 0
+		for _, symbol := range symbols {
+			for _, a := range symbol.Attributes {
+				total++
+				reportf(report, "- `%s` — %s: %s\n", symbol.Name, a.Name, a.Value)
+				switch a.Name {
+				case "TcContextName":
+					taskAttrs++
+				case "const_runtime_replaced":
+					constAttrs++
+				}
+			}
+		}
+		if total == 0 {
+			failed = true
+			reportf(report, "[FAIL] No attributes in the upload: re-import "+
+				"plc/MAIN.TcPOU, rebuild and re-activate the PLC project\n")
+		} else {
+			testResult(report, "Symbol upload carries attributes", nil)
+			reportf(report, "- Total: %d (TcContextName: %d, const_runtime_replaced: %d)\n",
+				total, taskAttrs, constAttrs)
+		}
+
+		// The upload must carry a user-declared attribute
+		// somewhere; plc/MAIN.TcPOU declares OPC.UA.DA on
+		// MAIN.byWord. Any symbol carrying it proves the
+		// attribute round-trip works.
+		found := false
+		for _, symbol := range symbols {
+			for _, a := range symbol.Attributes {
+				if a.Name == "OPC.UA.DA" && a.Value == "1" {
+					found = true
+				}
+			}
+		}
+		if !found {
+			failed = true
+			reportf(report, "[FAIL] No symbol carries OPC.UA.DA: re-import "+
+				"plc/MAIN.TcPOU (declares {attribute 'OPC.UA.DA' := '1'} "+
+				"on MAIN.byWord), rebuild and re-activate\n")
+		} else {
+			testResult(report, "OPC.UA.DA attribute round-trips", nil)
+		}
+	}
+
+	// 5. Read device information.
 	fmt.Fprintf(report, "\n### Device Information\n\n")
 
 	info, err := c.ReadDeviceInfo()
@@ -111,7 +165,7 @@ func main() {
 			info.Name, info.Version, info.Revision, info.Build)
 	}
 
-	// 5. Read symbol information for MAIN.byByte.
+	// 6. Read symbol information for MAIN.byByte.
 	fmt.Fprintf(report, "\n### Symbol Information\n\n")
 
 	sym, err := c.ReadSymbol("MAIN.byByte")
@@ -122,7 +176,7 @@ func main() {
 			sym.Name, sym.Type, sym.Size)
 	}
 
-	// 6. Read and write a typed symbol value.
+	// 7. Read and write a typed symbol value.
 	fmt.Fprintf(report, "\n### Typed Symbol Read/Write\n\n")
 
 	value, err := c.ReadAny("MAIN.byByte")
@@ -150,7 +204,7 @@ func main() {
 		}
 	}
 
-	// 7. Query supported ADS data types.
+	// 8. Query supported ADS data types.
 	fmt.Fprintf(report, "\n### ADS Data Types\n\n")
 
 	dataTypes, err := c.DataTypes()
@@ -161,7 +215,7 @@ func main() {
 		reportf(report, "- Number of data types: %d\n", len(dataTypes))
 	}
 
-	// 8. List the PLC's named data types (0xF00E upload).
+	// 9. List the PLC's named data types (0xF00E upload).
 	fmt.Fprintf(report, "\n### PLC Data Types\n\n")
 
 	types, err := c.ListDataTypes()
@@ -182,7 +236,7 @@ func main() {
 		reportf(report, "\nTotal data types: %d\n", len(types))
 	}
 
-	// 9. Read and write an array.
+	// 10. Read and write an array.
 	fmt.Fprintf(report, "\n### Array Read/Write\n\n")
 
 	// MAIN.arrDint is ARRAY[0..3] OF DINT: 16 bytes.
@@ -206,7 +260,7 @@ func main() {
 		}
 	}
 
-	// 10. Create a symbol handle and test handle-based reads/writes.
+	// 11. Create a symbol handle and test handle-based reads/writes.
 	fmt.Fprintf(report, "\n### Handle-Based Read/Write\n\n")
 
 	handle, err := c.CreateHandle("MAIN.byByte")
@@ -251,7 +305,7 @@ func main() {
 		}
 	}
 
-	// 11. Atomic handle resolution: CmdReadWrite on
+	// 12. Atomic handle resolution: CmdReadWrite on
 	// 0xF003 (the C++ AdsLib pattern).
 	fmt.Fprintf(report, "\n### Atomic Handle Resolution\n\n")
 	reportf(report, "- TC3 serves atomic RW on 0xF003 (name to handle); "+
@@ -274,7 +328,7 @@ func main() {
 		}
 	}
 
-	// 12. Read and write directly by symbol name.
+	// 13. Read and write directly by symbol name.
 	fmt.Fprintf(report, "\n### Name-Based Raw Read/Write\n\n")
 
 	if sym.Size == 0 {
@@ -307,7 +361,7 @@ func main() {
 		}
 	}
 
-	// 13. String and WSTRING round-trips.
+	// 14. String and WSTRING round-trips.
 	fmt.Fprintf(report, "\n### String Read/Write\n\n")
 
 	stringTests := []struct{ name, text string }{
@@ -352,7 +406,7 @@ func main() {
 		}
 	}
 
-	// 14. Struct read/write (MAIN.stTest).
+	// 15. Struct read/write (MAIN.stTest).
 	fmt.Fprintf(report, "\n### Struct Read/Write\n\n")
 
 	stFields := []ads.StructField{
@@ -377,7 +431,7 @@ func main() {
 		}
 	}
 
-	// 15. PLC method calls (TC3 RPC via 0xF005 handles).
+	// 16. PLC method calls (TC3 RPC via 0xF005 handles).
 	fmt.Fprintf(report, "\n### PLC Method Calls\n\n")
 
 	if err := c.InvokeRpcMethod("MAIN.fbRpc", "NoOp", nil, nil); !testResult(report, "InvokeRpcMethod NoOp", err) {
@@ -413,7 +467,7 @@ func main() {
 		}
 	}
 
-	// 16. Write and read the remaining MAIN variables.
+	// 17. Write and read the remaining MAIN variables.
 	fmt.Fprintf(report, "\n### Remaining Variables\n\n")
 
 	varTests := []struct {
@@ -443,7 +497,7 @@ func main() {
 		}
 	}
 
-	// 17. Delete the symbol handle.
+	// 18. Delete the symbol handle.
 	if handleCreated {
 		err = c.DeleteHandle(handle)
 		if !testResult(report, "DeleteHandle MAIN.byByte", err) {
@@ -451,7 +505,7 @@ func main() {
 		}
 	}
 
-	// 18. Register, receive and delete an ADS notification.
+	// 19. Register, receive and delete an ADS notification.
 	fmt.Fprintf(report, "\n### ADS Notifications\n\n")
 
 	notificationHandle, samples, err := c.AddNotification(
@@ -484,7 +538,7 @@ func main() {
 		}
 	}
 
-	// 19. Exercise WriteControl without changing the PLC
+	// 20. Exercise WriteControl without changing the PLC
 	// state: write back the state read from this PLC.
 	fmt.Fprintf(report, "\n### ADS Control\n\n")
 

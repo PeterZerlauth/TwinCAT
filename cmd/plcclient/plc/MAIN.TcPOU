@@ -4,7 +4,9 @@
     <Declaration><![CDATA[PROGRAM MAIN
 VAR
     byByte  : BYTE;                 (* REALTC_SYMBOL default; size 1 *)
+    {attribute 'OPC.UA.DA' := '1'}
     byWord  : WORD;                 (* manual unsigned-write checks  *)
+                                    (* + attribute upload test       *)
     rReal   : REAL;                 (* manual float-write checks     *)
     bBool   : BOOL;                 (* manual bool-write checks      *)
     arrDint : ARRAY[0..3] OF DINT;  (* REALTC_ARRAY=MAIN.arrDint     *)

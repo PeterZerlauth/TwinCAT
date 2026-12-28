@@ -5,6 +5,7 @@ package realtc
 import (
 	"fmt"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -283,6 +284,40 @@ func TestStructIO(t *testing.T) {
 	}
 	if err := c.WriteStruct(name, fields...); err != nil {
 		t.Fatalf("WriteStruct: %v", err)
+	}
+}
+
+// TestStTestStruct: MAIN.stTest layout regression — TC3
+// aligns DINT/BOOL/REAL to a 12-byte image (fix d09613d).
+// Read runs unguarded; the write half needs REALTC_ALLOW_WRITE.
+func TestStTestStruct(t *testing.T) {
+	c := connect(t)
+	name := env("REALTC_STTEST", "MAIN.stTest")
+	fields := []ads.StructField{
+		ads.Field("Counter", ads.DTDInt, int32(7)),
+		ads.Field("Flag", ads.DTBool, true),
+		ads.Field("Scale", ads.DTReal, float32(2.5)),
+	}
+	vals, err := c.ReadStruct(name, fields...)
+	if err != nil {
+		t.Fatalf("ReadStruct(%s): %v", name, err)
+	}
+	if len(vals) != 3 {
+		t.Fatalf("ReadStruct: got %d values, want 3", len(vals))
+	}
+	t.Logf("%s: Counter=%v Flag=%v Scale=%v", name, vals[0], vals[1], vals[2])
+
+	writeGuard(t)
+	if err := c.WriteStruct(name, fields...); err != nil {
+		t.Fatalf("WriteStruct(%s): %v", name, err)
+	}
+	back, err := c.ReadStruct(name, fields...)
+	if err != nil {
+		t.Fatalf("ReadStruct after write: %v", err)
+	}
+	want := []any{int32(7), true, float32(2.5)}
+	if !reflect.DeepEqual(back, want) {
+		t.Fatalf("struct round-trip: got %v, want %v", back, want)
 	}
 }
 

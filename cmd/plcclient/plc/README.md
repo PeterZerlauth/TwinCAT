@@ -19,11 +19,16 @@ out of safety-relevant run mode while testing.
 | Variable | Type | Used by |
 |---|---|---|
 | `MAIN.byByte` | BYTE | base read/write tests (`REALTC_SYMBOL`) |
-| `MAIN.byWord` | WORD | unsigned-write checks |
+| `MAIN.byWord` | WORD | unsigned-write checks; declares `{attribute 'OPC.UA.DA' := '1'}` for the attribute-upload test |
 | `MAIN.rReal` | REAL | float-write checks |
 | `MAIN.bBool` | BOOL | bool-write checks |
 | `MAIN.arrDint` | ARRAY[0..3] OF DINT | array tests (`REALTC_ARRAY`) |
-| `MAIN.stTest` | ST_RealtcTest | struct tests (`REALTC_STRUCT`, fields `Counter:3:4,Flag:33:1,Scale:4:4`) |
+| `MAIN.stTest` | ST_RealtcTest | struct tests (`REALTC_STRUCT`, fields `Counter:3:4,Flag:33:1,Scale:4:4`); TC3 aligns it to 12 bytes — Counter @0, Flag @4, Scale @8 |
 | `MAIN.sText` | STRING(31) | string round-trip (`REALTC_STRING`; 32 B on the wire) |
 | `MAIN.sWText` | WSTRING(15) | wide-string round-trip (`REALTC_WSTRING`; 32 B on the wire) |
 | `MAIN.fbRpc.nCalls` | DINT | RPC proof counter (`REALTC_RPC_COUNTER`) |
+
+`plcclient` requires the 0xF00C upload to carry the `OPC.UA.DA` attribute on
+some symbol (`plc/MAIN.TcPOU` declares it on `MAIN.byWord`), and the realtc
+suite requires at least one attributed symbol — if either check fails,
+re-import `MAIN.TcPOU`, rebuild and re-activate the project.

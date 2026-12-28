@@ -300,3 +300,23 @@ func TestAtomicReadWrite(t *testing.T) {
 	}
 	t.Logf("atomic RW on 0xF003 resolved handle %d (0x%08X)", h, h)
 }
+
+// TestAtomicReadWriteInto: the Into variant decodes the
+// read-back (handle image) straight into the caller buffer.
+func TestAtomicReadWriteInto(t *testing.T) {
+	c := connect(t)
+	buf := make([]byte, 4)
+	_, err := c.ReadWriteInto(ads.IGrpSymHndByName, 0,
+		append([]byte(testSymbol()), 0), buf)
+	if err != nil {
+		t.Fatalf("ReadWriteInto 0xF003: %v", err)
+	}
+	h := binary.LittleEndian.Uint32(buf)
+	if h == 0 {
+		t.Fatal("zero handle from atomic RW Into")
+	}
+	if err := c.DeleteHandle(h); err != nil {
+		t.Fatalf("DeleteHandle: %v", err)
+	}
+	t.Logf("atomic RW Into resolved handle %d (0x%08X)", h, h)
+}

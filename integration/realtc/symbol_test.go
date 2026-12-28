@@ -78,3 +78,51 @@ func TestDownloadSymbols(t *testing.T) {
 		t.Fatalf("DownloadSymbols: %v", err)
 	}
 }
+
+// TestSymbolAttributes: the 0xF00C attribute section.
+// The plc/ XML declares OPC.UA.DA on MAIN.byWord; the PLC
+// itself adds TcContextName / const_runtime_replaced.
+func TestSymbolAttributes(t *testing.T) {
+	c := connect(t)
+	entries, err := c.ListSymbols()
+	if err != nil {
+		t.Fatalf("ListSymbols: %v", err)
+	}
+	var total int
+	for _, e := range entries {
+		for _, a := range e.Attributes {
+			total++
+			t.Logf("%s: %s = %q", e.Name, a.Name, a.Value)
+		}
+	}
+	if total == 0 {
+		t.Fatal("no attributes in the upload; re-import " +
+			"cmd/plcclient/plc and rebuild the PLC project")
+	}
+}
+
+// TestListDataTypes: the 0xF00E named-type upload must
+// carry the plc/ project's own types.
+func TestListDataTypes(t *testing.T) {
+	c := connect(t)
+	types, err := c.ListDataTypes()
+	if err != nil {
+		t.Fatalf("ListDataTypes: %v", err)
+	}
+	if len(types) == 0 {
+		t.Fatal("no data types uploaded")
+	}
+	want := map[string]bool{"ST_RealtcTest": false, "FB_RealtcRpc": false}
+	for _, dt := range types {
+		t.Logf("%s (%s, %d bytes)", dt.Name, dt.TypeName, dt.Size)
+		if _, ok := want[dt.Name]; ok {
+			want[dt.Name] = true
+		}
+	}
+	for name, found := range want {
+		if !found {
+			t.Errorf("data type %s missing from the upload; "+
+				"re-import cmd/plcclient/plc and rebuild", name)
+		}
+	}
+}
