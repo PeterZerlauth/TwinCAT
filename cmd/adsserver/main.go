@@ -11,6 +11,12 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/server"
 )
 
+// demoPose is the live-bound reflect symbol's Go type.
+type demoPose struct {
+	X int32
+	Y int32
+}
+
 func main() {
 	port := flag.Int("port", 26000, "AMS port")
 	name := flag.String("name", "GoAdsServer", "device name")
@@ -28,7 +34,11 @@ func main() {
 
 	// MAIN.gear is an enum-typed symbol; the wire carries the
 	// base type (DINT) plus the enum type name.
-	_ = s.AddSymbolWithTypeName("MAIN.gear", ads.DTDInt, "E_Gear", []byte{1, 0, 0, 0})
+	_ = s.AddEnumSymbol("MAIN.gear", "E_Gear", ads.DTDInt, int32(1))
+
+	// MAIN.pose is a reflect symbol bound to a live Go value:
+	// reads re-encode from the struct, writes decode into it.
+	_ = s.AddReflectSymbol("MAIN.pose", &demoPose{X: 1, Y: 2})
 
 	// MAIN.player is one BIGTYPE struct symbol. Fields are
 	// packed little-endian in declaration order, no padding.

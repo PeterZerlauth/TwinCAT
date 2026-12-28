@@ -20,12 +20,17 @@ type Symbol struct {
 	Writable bool
 	Flags    uint32
 	Handle   uint32
+	// live, when set, backs Value with a Go value:
+	// reads encode from it, writes decode into it.
+	live *liveSym
 }
 
-// clone returns a deep copy of the symbol.
+// clone returns a deep copy of the symbol. Live bindings
+// stay with the table; clones are byte snapshots.
 func (s *Symbol) clone() *Symbol {
 	c := *s
 	c.Value = append(make([]byte, 0, len(s.Value)), s.Value...)
+	c.live = nil
 	return &c
 }
 
@@ -48,8 +53,10 @@ func symError(code uint32, op string) error {
 }
 
 // Add registers a new symbol, rejecting duplicates.
-// Fixed-size values must match their wire size.
-func (t *SymbolTable) Add(name string, dataType uint32, value []byte, writable bool) (*Symbol, error) {
+// A []byte value is the raw wire image; anything else
+// encodes via the data type. Fixed-size values must
+// match their wire size.
+func (t *SymbolTable) Add(name string, dataType uint32, value any, writable bool) (*Symbol, error) {
 	return t.AddWithTypeName(name, dataType, "", value, writable)
 }
 
@@ -57,7 +64,7 @@ func (t *SymbolTable) Add(name string, dataType uint32, value []byte, writable b
 // An empty name derives the wire name from dataType.
 func (t *SymbolTable) AddWithTypeName(
 	name string, dataType uint32, typeName string,
-	value []byte, writable bool,
+	value any, writable bool,
 ) (*Symbol, error) {
 	if name == "" {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code, "add symbol: empty name")
@@ -65,17 +72,22 @@ func (t *SymbolTable) AddWithTypeName(
 	if len(name) > 65535 { // entry name length is a u16 on the wire
 		return nil, symError(ads.ErrDeviceInvalidParam.Code, "add symbol: name too long")
 	}
+	image, err := wireValue(dataType, value)
+	if err != nil {
+		return nil, symError(ads.ErrDeviceInvalidParam.Code,
+			"add symbol "+strconv.Quote(name)+": "+err.Error())
+	}
 	size, ok := typeSize(dataType)
 	if !ok {
-		size, ok = variableSize(dataType, len(value))
+		size, ok = variableSize(dataType, len(image))
 	}
 	if !ok {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
 			fmt.Sprintf("add symbol %s: unsupported data type 0x%X", strconv.Quote(name), dataType))
 	}
-	if len(value) != size {
+	if len(image) != size {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
-			fmt.Sprintf("add symbol %s: data type needs %d bytes, got %d", strconv.Quote(name), size, len(value)))
+			fmt.Sprintf("add symbol %s: data type needs %d bytes, got %d", strconv.Quote(name), size, len(image)))
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -90,7 +102,7 @@ func (t *SymbolTable) AddWithTypeName(
 		Name:     name,
 		DataType: dataType,
 		TypeName: typeName,
-		Value:    append(make([]byte, 0, len(value)), value...),
+		Value:    append(make([]byte, 0, len(image)), image...),
 		Writable: writable,
 		Flags:    flags,
 		Handle:   uint32(len(t.order) + 1),
@@ -140,10 +152,11 @@ func (t *SymbolTable) GetByHandle(h uint32) (*Symbol, error) {
 func (t *SymbolTable) valueByHandle(h uint32) ([]byte, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if h == 0 || int(h) > len(t.order) || t.order[h-1].Handle != h {
-		return nil, symError(ads.ErrSymbolNotFound.Code, fmt.Sprintf("get handle %d", h))
+	s, err := t.lookupHandle(h)
+	if err != nil {
+		return nil, err
 	}
-	return t.order[h-1].Value, nil
+	return s.readValue()
 }
 
 // valueByName returns the live value for name.
@@ -155,7 +168,7 @@ func (t *SymbolTable) valueByName(name string) ([]byte, error) {
 	if !ok {
 		return nil, symError(ads.ErrSymbolNotFound.Code, "get symbol "+strconv.Quote(name))
 	}
-	return s.Value, nil
+	return s.readValue()
 }
 
 // lookupHandle resolves handle h to its symbol.
@@ -223,6 +236,11 @@ func (t *SymbolTable) Download(blob []byte) error {
 	// Validate all entries first: a bad blob is
 	// a no-op, not a partial registration.
 	for _, e := range entries {
+		if s, ok := t.symbols[e.Name]; ok && s.live != nil {
+			return symError(ads.ErrDeviceInvalidParam.Code,
+				"download symbol: "+strconv.Quote(e.Name)+" is live-bound; "+
+					"redeclaring it would orphan its Go value")
+		}
 		if e.Name == "" {
 			return symError(ads.ErrDeviceInvalidParam.Code, "download symbol: empty name")
 		}

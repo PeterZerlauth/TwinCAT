@@ -18,6 +18,17 @@ func setSizeErr(verb, name string, want, got int) error {
 		fmt.Sprintf("%s symbol %s: needs %d bytes, got %d", verb, strconv.Quote(name), want, got))
 }
 
+// livePublish decodes value into s's live Go value and
+// returns its canonical image, so Value stays equal to
+// encode(live). Caller holds t.mu; size is validated.
+func livePublish(verb, name string, s *Symbol, value []byte) ([]byte, error) {
+	if err := s.live.decode(value); err != nil {
+		return nil, symError(ads.ErrDeviceInvalidParam.Code,
+			verb+" symbol "+strconv.Quote(name)+": "+err.Error())
+	}
+	return s.live.encode()
+}
+
 // lookupWritable resolves name for a value write,
 // checking existence and writability. Caller holds t.mu.
 func (t *SymbolTable) lookupWritable(verb, name string) (*Symbol, error) {
@@ -75,9 +86,19 @@ func (t *SymbolTable) setOneHold(verb, name string, value []byte) (old, fresh []
 	if len(value) != len(s.Value) {
 		return nil, nil, setSizeErr(verb, name, len(s.Value), len(value))
 	}
+	old = s.Value
+	if s.live != nil {
+		// Live: decode into the Go value and publish
+		// its canonical encoding (Value == encode(live)).
+		fresh, err := livePublish(verb, name, s, value)
+		if err != nil {
+			return nil, nil, err
+		}
+		s.Value = fresh
+		return old, fresh, nil
+	}
 	// COW: publish a fresh array; the old one is
 	// orphaned, so readers holding it stay race-free.
-	old = s.Value
 	s.Value = append(make([]byte, 0, len(value)), value...)
 	return old, s.Value, nil
 }
@@ -113,6 +134,14 @@ func (t *SymbolTable) setTwoPhase(verb, name string, value []byte) (old, fresh [
 		return nil, nil, setSizeErr(verb, name, len(s.Value), len(value))
 	}
 	old = s.Value
+	if s.live != nil {
+		canon, err := livePublish(verb, name, s, value)
+		if err != nil {
+			return nil, nil, err
+		}
+		s.Value = canon
+		return old, canon, nil
+	}
 	s.Value = fresh
 	return old, fresh, nil
 }
@@ -155,6 +184,14 @@ func (t *SymbolTable) setHandleOneHold(verb string, h uint32, value []byte) (str
 	if len(value) != len(s.Value) {
 		return "", nil, setSizeErr(verb, s.Name, len(s.Value), len(value))
 	}
+	if s.live != nil {
+		fresh, err := livePublish(verb, s.Name, s, value)
+		if err != nil {
+			return "", nil, err
+		}
+		s.Value = fresh
+		return s.Name, fresh, nil
+	}
 	s.Value = append(make([]byte, 0, len(value)), value...)
 	return s.Name, s.Value, nil
 }
@@ -191,6 +228,14 @@ func (t *SymbolTable) setHandleTwoPhase(verb string, h uint32, value []byte) (st
 	}
 	if len(value) != len(s.Value) {
 		return "", nil, setSizeErr(verb, s.Name, len(s.Value), len(value))
+	}
+	if s.live != nil {
+		canon, err := livePublish(verb, s.Name, s, value)
+		if err != nil {
+			return "", nil, err
+		}
+		s.Value = canon
+		return s.Name, canon, nil
 	}
 	s.Value = fresh
 	return s.Name, fresh, nil

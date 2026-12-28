@@ -109,21 +109,23 @@ func (s *Server) Name() string { return s.name }
 // Table returns the server's symbol table.
 func (s *Server) Table() *SymbolTable { return s.table }
 
-// AddSymbol adds a writable symbol to the table.
-func (s *Server) AddSymbol(name string, dataType uint32, value []byte) error {
+// AddSymbol adds a writable symbol to the table. A
+// []byte value is the raw wire image; else it encodes
+// via the data type.
+func (s *Server) AddSymbol(name string, dataType uint32, value any) error {
 	_, err := s.table.Add(name, dataType, value, true)
 	return err
 }
 
 // AddSymbolWithTypeName adds a writable symbol.
 // An explicit PLC type name; empty derives it.
-func (s *Server) AddSymbolWithTypeName(name string, dataType uint32, typeName string, value []byte) error {
+func (s *Server) AddSymbolWithTypeName(name string, dataType uint32, typeName string, value any) error {
 	_, err := s.table.AddWithTypeName(name, dataType, typeName, value, true)
 	return err
 }
 
 // AddReadOnlySymbol adds a write-protected symbol.
-func (s *Server) AddReadOnlySymbol(name string, dataType uint32, value []byte) error {
+func (s *Server) AddReadOnlySymbol(name string, dataType uint32, value any) error {
 	_, err := s.table.Add(name, dataType, value, false)
 	return err
 }

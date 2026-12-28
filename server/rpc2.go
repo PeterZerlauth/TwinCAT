@@ -111,36 +111,6 @@ func RegisterRpc2(s *Server, symbolPath, methodName string, fn any) error {
 	return s.registerRpcMethod(m)
 }
 
-// goTypeToRpcDT maps a Go type to the ADS data type its
-// wire image uses; only fixed-size types map.
-func goTypeToRpcDT(t reflect.Type) (uint32, bool) {
-	switch t.Kind() {
-	case reflect.Bool:
-		return ads.DTBool, true
-	case reflect.Int8:
-		return ads.DTSInt, true
-	case reflect.Int16:
-		return ads.DTInt, true
-	case reflect.Int32:
-		return ads.DTDInt, true
-	case reflect.Int64:
-		return ads.DTLInt, true
-	case reflect.Uint8:
-		return ads.DTByte, true
-	case reflect.Uint16:
-		return ads.DTWord, true
-	case reflect.Uint32:
-		return ads.DTDWord, true
-	case reflect.Uint64:
-		return ads.DTLWord, true
-	case reflect.Float32:
-		return ads.DTReal, true
-	case reflect.Float64:
-		return ads.DTLReal, true
-	}
-	return 0, false
-}
-
 // rpcBaseGoType returns the base Go type the ads codec
 // uses for a data type's values, or nil if none.
 func rpcBaseGoType(dt uint32) reflect.Type {
@@ -181,7 +151,7 @@ func rpcParamForType(t reflect.Type) (rpcParam, bool) {
 		}
 		return rpcParam{DataType: dt, Size: t.Len() * elemBytes}, true
 	}
-	dt, ok := goTypeToRpcDT(t)
+	dt, ok := ads.ScalarDT(t)
 	if !ok {
 		return rpcParam{}, false
 	}
