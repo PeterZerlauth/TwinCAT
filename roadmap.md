@@ -514,6 +514,11 @@ Replaced the server's pooled arena allocator with the standard Go allocator.
   the `Serve` path (payload now `make()`d instead of arena'd), no speed change.
 - Why: the arena forced a `make(out)` copy on `HandleFrame` plus pool overhead;
   `make`+GC for small short-lived payloads is leaner and faster.
+- Follow-up (2026-12-28): the `allocator.Allocator` seam turned out to be an
+  empty struct whose only method was `make([]byte, n)` — no pooling was ever
+  added on top — so the package was deleted and handlers call `make` directly.
+  Pure simplification: no wire/behavior/perf change; full gates green
+  (race suite, staticcheck, 55/0/0 cxx harness).
 
 ## macOS support — investigation (2026-12-27)
 

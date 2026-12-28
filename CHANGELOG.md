@@ -3,6 +3,12 @@
 ## [Unreleased — 2026-12-28]
 
 ### Changed
+- **Empty `allocator` package removed**: the server's `allocator.Allocator`
+  seam — an empty struct whose only method was `make([]byte, n)`, introduced by
+  the allocator rework below — is deleted; handlers call `make` directly. No
+  buffer pooling was ever added on top of it, so this is pure simplification:
+  no wire, behavior, or measurable performance change. Supersedes the
+  `allocator`-package clause of the "Server allocator rework" entry below.
 - **Breaking client handle-API rename**: `client.CreateVariableHandle` →
   `client.CreateHandle` and `client.DeleteVariableHandle` →
   `client.DeleteHandle` — shorter, and consistent with the

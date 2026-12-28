@@ -52,7 +52,7 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		if err != nil {
 			return nil, err
 		}
-		h := s.alloc.Alloc(4)
+		h := make([]byte, 4)
 		binary.LittleEndian.PutUint32(h, sym.Handle)
 		return h, nil
 	case ads.IGrpSymValByName:
@@ -93,7 +93,7 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		}
 		// Value length is the wire size; typeSize would
 		// report 0 for variable-length types.
-		b := s.alloc.Alloc(8)
+		b := make([]byte, 8)
 		binary.LittleEndian.PutUint32(b[0:4], sym.DataType)
 		binary.LittleEndian.PutUint32(b[4:8], uint32(len(sym.Value)))
 		return clampRead(b, size), nil
@@ -106,7 +106,7 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		if _, err := s.table.Get(name); err != nil {
 			return nil, err
 		}
-		b := s.alloc.Alloc(4)
+		b := make([]byte, 4)
 		binary.LittleEndian.PutUint32(b, 1)
 		return clampRead(b, size), nil
 	case ads.IGrpSymUpload:
@@ -117,7 +117,7 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		return clampRead(blob, size), nil
 	case ads.IGrpSymUploadInfo:
 		count, blobSize := s.table.UploadInfo()
-		b := s.alloc.Alloc(8)
+		b := make([]byte, 8)
 		binary.LittleEndian.PutUint32(b[0:4], count)
 		binary.LittleEndian.PutUint32(b[4:8], blobSize)
 		return clampRead(b, size), nil
@@ -146,7 +146,7 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 			return nil, symError(ads.ErrDeviceInvalidParam.Code,
 				fmt.Sprintf("read devdata offset 0x%X", iOffset))
 		}
-		b := s.alloc.Alloc(2)
+		b := make([]byte, 2)
 		binary.LittleEndian.PutUint16(b, v)
 		return clampRead(b, size), nil
 	default:
@@ -235,7 +235,7 @@ func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 // The client enforces the exact 8-byte size.
 func (s *Server) handleReadState() []byte {
 	st := s.State()
-	b := s.alloc.Alloc(8)
+	b := make([]byte, 8)
 	binary.LittleEndian.PutUint32(b[0:4], 0)
 	binary.LittleEndian.PutUint16(b[4:6], st.AdsState)
 	binary.LittleEndian.PutUint16(b[6:8], st.DevState)
@@ -304,7 +304,7 @@ func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		h := s.alloc.Alloc(4)
+		h := make([]byte, 4)
 		binary.LittleEndian.PutUint32(h, sym.Handle)
 		return h, nil
 	case ads.IGrpSymValByName:
