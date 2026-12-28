@@ -262,21 +262,9 @@ surrounding bugs:
     `./integration/{router,server,client}/cxx/build.sh` then
     `go test -tags cxx -race -count=1 ./integration/...`.
 
-18. **Re-verify against real TwinCAT (cannot be done from the sandbox).** The synchronous
-    `request` is exactly what the rewrite replaced because "it was not working on windows."
-    The working theory is that the failure was the **OpenPort handshake**, not the async
-    transport itself — but confirm once this lands: re-run `Connect` + `CreateVariableHandle` +
-    Read/Write + a notification subscription against the real router. If the channel-based
-    `request` regresses on Windows, the fallback is the inline push-demux variant (keep
-    `request` synchronous but skip/serve `CmdDevNote` frames until the matching response
-    arrives).
-
-    The conformance suite now lives in `integration/realtc/` (build tag `realtc`). On the
-    Windows machine: `go test -tags realtc ./integration/realtc/` with `REALTC_NETID`
-    set — it covers DEVICE_INFO, STATE/WRITE_CONTROL, reads/writes (name, handle, raw,
-    typed, atomic ReadWrite), symbol info/upload/download, notifications (cycle +
-    on-change), RPC, file service, and process spawning; invasive tests are env-gated
-    (REALTC_ALLOW_WRITE/STATE/FILE/PROC/DOWNLOAD, REALTC_RPC/STRUCT/ARRAY).
+18. **Re-verify against real TwinCAT** — moved to the end of this roadmap
+    (final open item in the First release checklist); a manual Windows task
+    the user runs, not doable from the sandbox.
 
 ## CI / release pipeline (2026-12-22)
 
@@ -852,4 +840,19 @@ Everything needed before tagging a first (1.0.0) release:
       the same way, check Settings → Billing → Actions for exhausted
       minutes (a 0s/zero-job startup_failure on a valid file is the classic
       billing fingerprint).
-- [ ] Final real-TwinCAT re-verify by user (`-tags realtc`).
+- [ ] **Final real-TwinCAT re-verify by user** (`-tags realtc`; cannot be
+      done from the sandbox) — the last step before tagging v1.0.0. On the
+      Windows machine: `go test -tags realtc ./integration/realtc/` with
+      `REALTC_NETID` set. Covers DEVICE_INFO, STATE/WRITE_CONTROL,
+      reads/writes (name, handle, raw, typed, atomic ReadWrite), symbol
+      info/upload/download, notifications (cycle + on-change), RPC, file
+      service, and process spawning; invasive tests are env-gated
+      (REALTC_ALLOW_WRITE/STATE/FILE/PROC/DOWNLOAD, REALTC_RPC/STRUCT/ARRAY).
+      Background (from the client transport rework): the synchronous
+      `request` replaced the async transport after a Windows failure; the
+      working theory is the OpenPort handshake was at fault, not the async
+      transport — confirm here with Connect + CreateVariableHandle +
+      Read/Write + a notification subscription against the real router. If
+      the channel-based `request` regresses on Windows, the fallback is the
+      inline push-demux variant (keep `request` synchronous but skip/serve
+      `CmdDevNote` frames until the matching response arrives).
