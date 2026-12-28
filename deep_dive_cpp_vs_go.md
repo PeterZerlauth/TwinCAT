@@ -160,6 +160,30 @@
 
 **Difference**: The Go router's per-worker `AmsRouter` matches the C++ model of one-in-flight-request-per-port, but distributes it across workers rather than sharing one connection. This is the key enabler for the benchmark's push-throughput results matching within a few percent.
 
+### Benchmark topology: one shared Go router + server
+
+The sweep runs both the Go client and the C++ AdsLib client against a
+**single in-process Go router + Go server** (sequentially, not interleaved).
+This is deliberate, not a shortcut:
+
+- **AdsLib is client-only.** The vendored `third_party/ADS` has no router
+  daemon and no AMS server. `AdsLib/standalone/AmsRouter.cpp` is *not* a
+  router despite its name — it is the client-side route/connection manager:
+  `AddRoute` opens an *outbound* `AmsConnection` to a gateway (48898/8016),
+  `AdsRequest` picks that one connection and returns `GLOBALERR_MISSING_ROUTE`
+  when there is no route, and there is no `listen`/`accept`/frame-forwarding.
+  The real router is a system daemon AdsLib dials.
+- **A full C++ stack would mean writing a C++ router + server** (~2–3k lines
+  minimum for the benchmark's command set; the Go router+server is ~10.9k).
+  No official C++ reference exists to compare against, so it would measure our
+  C++ against our Go, not against Beckhoff's library.
+- **The shared topology is production-faithful.** In reality every AMS client
+  on a machine (C++ AdsLib, Go, OPC UA) connects to the one TwinCAT system
+  router, which fronts the one PLC-runtime server. Holding router+server
+  constant and varying only the client is the standard way to compare two
+  client implementations. The genuine full-stack C++ test is real TwinCAT on
+  Windows, verified manually.
+
 ---
 
 ## 6. What's Missing / Gaps
