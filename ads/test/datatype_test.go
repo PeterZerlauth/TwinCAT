@@ -133,6 +133,45 @@ func TestDataTypeEntryAttributes(t *testing.T) {
 	}
 }
 
+// TestDataTypeEntryGUIDAndAttributes is a regression test for
+// the section-walk bug: a GUID section followed by an
+// attributes section must each be consumed exactly once. The
+// old loop re-walked the flag bits and over-consumed the
+// entry ("sections end at N, entry length M").
+func TestDataTypeEntryGUIDAndAttributes(t *testing.T) {
+	e := sampleStructType()
+	e.Flags |= ads.DTFlagGUID | ads.DTFlagAttributes
+	e.Attributes = []ads.DataTypeAttribute{
+		{Name: "PouType", Value: "DUT"},
+		{Name: "TcContextName", Value: "PlcTask"},
+	}
+	blob := ads.EncodeDataTypeEntry(e)
+	out, err := ads.ParseDataTypeEntries(blob)
+	if err != nil {
+		t.Fatalf("ParseDataTypeEntries: %v", err)
+	}
+	if len(out) != 1 {
+		t.Fatalf("entries = %d, want 1", len(out))
+	}
+	if out[0].Flags&ads.DTFlagGUID == 0 {
+		t.Errorf("GUID flag lost: flags = %#x", out[0].Flags)
+	}
+	if len(out[0].Attributes) != 2 {
+		t.Fatalf("attributes = %+v, want 2", out[0].Attributes)
+	}
+	if out[0].Attributes[0].Name != "PouType" ||
+		out[0].Attributes[0].Value != "DUT" {
+		t.Errorf("attr 0 = %+v", out[0].Attributes[0])
+	}
+	if out[0].Attributes[1].Name != "TcContextName" ||
+		out[0].Attributes[1].Value != "PlcTask" {
+		t.Errorf("attr 1 = %+v", out[0].Attributes[1])
+	}
+	if len(out[0].SubEntries) != 3 {
+		t.Errorf("subEntries = %d, want 3", len(out[0].SubEntries))
+	}
+}
+
 func TestDataTypeEntryNestedSubEntries(t *testing.T) {
 	inner := ads.DataTypeEntry{
 		Name: "inner", TypeName: "ST_Inner", Size: 4,

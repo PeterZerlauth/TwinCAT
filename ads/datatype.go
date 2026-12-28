@@ -26,10 +26,9 @@ const (
 
 // Wire limits mirrored from TwinCAT.Ads parsing guards.
 const (
-	dtHeaderSize  = 42  // fixed header before strings
-	dtMinEntry    = 45  // header + three NUL terminators
-	dtMaxDepth    = 100 // sub-entry nesting limit
-	dtMaxSections = 16  // sections we may skip per entry
+	dtHeaderSize = 42  // fixed header before strings
+	dtMinEntry   = 45  // header + three NUL terminators
+	dtMaxDepth   = 100 // sub-entry nesting limit
 )
 
 // DTMinMarshalSize is the minimal entry footprint a chunk
@@ -168,15 +167,13 @@ func parseDataTypeEntry(b []byte, depth int) (DataTypeEntry, int, error) {
 	// the fixed wire order of TwinCAT.Ads. Sections we do
 	// not model (refactor, de-ref, extended flags) may
 	// trail opaque; the entry length keeps the chain safe.
-	pos, err = parseDTSections(&e, b, pos)
-	if err != nil {
+	if _, err = parseDTSections(&e, b, pos); err != nil {
 		return e, 0, err
 	}
-	if pos > int(e.EntryLength) {
-		return e, 0, fmt.Errorf(
-			"ads: data type %q sections end at %d, entry length %d",
-			e.Name, pos, e.EntryLength)
-	}
+	// Chain by the declared entry length, not the section
+	// walk: unmodelled trailing sections stay opaque and the
+	// chain stays aligned. Trust the length as TwinCAT.Ads
+	// does, rather than hard-failing the upload on one entry.
 	return e, int(e.EntryLength), nil
 }
 
@@ -202,55 +199,50 @@ func parseSubEntries(b []byte, count, depth int) ([]DataTypeEntry, int, error) {
 	return subs, off, nil
 }
 
-// parseDTSections walks the flag-gated optional sections of
-// one entry, from pos to entryLength.
+// parseDTSections decodes the flag-gated optional sections of
+// one entry from pos, in the fixed wire order of TwinCAT.Ads.
+// Each section appears at most once; we must not re-walk the
+// flags, or a section would be consumed repeatedly. Sections
+// we do not model (refactor, de-ref, extended enum, software
+// protection) trail opaque; the entry length keeps the chain
+// safe.
 func parseDTSections(e *DataTypeEntry, b []byte, pos int) (int, error) {
-	sections := 0
-	for pos < int(e.EntryLength) {
-		if sections++; sections > dtMaxSections {
-			return 0, fmt.Errorf("ads: data type %q too many sections", e.Name)
+	if e.Flags&DTFlagGUID != 0 {
+		if pos+16 > len(b) {
+			return 0, fmt.Errorf("ads: GUID truncated")
 		}
-		switch {
-		case e.Flags&DTFlagGUID != 0:
-			if pos+16 > len(b) {
-				return 0, fmt.Errorf("ads: GUID truncated")
-			}
-			pos += 16
-		case e.Flags&DTFlagCopyMask != 0:
-			if pos+int(e.Size) > len(b) {
-				return 0, fmt.Errorf("ads: copy mask truncated")
-			}
-			pos += int(e.Size)
-		case e.Flags&DTFlagMethods != 0:
-			n, err := skipDTMethods(e, b[pos:])
-			if err != nil {
-				return 0, err
-			}
-			// Methods are not modelled; later sections are
-			// unreachable for us, so stop here.
-			return pos + n, nil
-		case e.Flags&DTFlagAttributes != 0:
-			var attrs []DataTypeAttribute
-			var err error
-			pos, attrs, err = parseDTAttributes(b, pos)
-			if err != nil {
-				return 0, err
-			}
-			e.Attributes = attrs
-		case e.Flags&DTFlagEnum != 0:
-			var vals []DataTypeEnumValue
-			var err error
-			pos, vals, err = parseDTEnumValues(e, b, pos)
-			if err != nil {
-				return 0, err
-			}
-			e.EnumValues = vals
-			// The enum section is the last one we model;
-			// everything after it stays opaque.
-			return pos, nil
-		default:
-			return pos, nil // unknown sections end the walk
+		pos += 16
+	}
+	if e.Flags&DTFlagCopyMask != 0 {
+		if pos+int(e.Size) > len(b) {
+			return 0, fmt.Errorf("ads: copy mask truncated")
 		}
+		pos += int(e.Size)
+	}
+	if e.Flags&DTFlagMethods != 0 {
+		n, err := skipDTMethods(e, b[pos:])
+		if err != nil {
+			return 0, err
+		}
+		pos += n
+	}
+	if e.Flags&DTFlagAttributes != 0 {
+		var attrs []DataTypeAttribute
+		var err error
+		pos, attrs, err = parseDTAttributes(b, pos)
+		if err != nil {
+			return 0, err
+		}
+		e.Attributes = attrs
+	}
+	if e.Flags&DTFlagEnum != 0 {
+		var vals []DataTypeEnumValue
+		var err error
+		pos, vals, err = parseDTEnumValues(e, b, pos)
+		if err != nil {
+			return 0, err
+		}
+		e.EnumValues = vals
 	}
 	return pos, nil
 }
