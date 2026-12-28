@@ -3,6 +3,13 @@
 ## [Unreleased — 2026-12-28]
 
 ### Changed
+- **`CmdReadWrite` split-send**: `ReadWrite`/`ReadWriteByHandle` now send
+  the 16-byte request header and the write data as two parts in one frame
+  copy (`requestSplit` + new `ads.ReadWriteRequest.EncodeHeader`), instead
+  of copying the write data into an intermediate payload buffer that
+  `requestSplit` then copied into the frame again. Wire bytes unchanged;
+  a 64 KiB round trip drops from 20 to 19 allocs and ~803 KB to ~729 KB
+  per op. `WriteRaw`/`WriteByHandle` already used the split path.
 - **Empty `allocator` package removed**: the server's `allocator.Allocator`
   seam — an empty struct whose only method was `make([]byte, n)`, introduced by
   the allocator rework below — is deleted; handlers call `make` directly. No

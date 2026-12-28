@@ -791,6 +791,32 @@ worst 0.65–0.69× do not reproduce exactly — these cells swing ±0.15
 run-to-run. READMEs refreshed against this run (`5017b45`); the main
 README later slimmed to an overview (`470e047`).
 
+### Weak-cell pass: the `CmdReadWrite` double copy (2026-12-28)
+
+Full performance-aware pass on the 0.64–0.94× large write/read-write
+cells. Client per-op survey: `write_hnd`/`write_name` already single-copy
+via `requestSplit(EncodeHeader(), data)`; the read paths send only tiny
+request payloads and parse responses as subslices (no copy). One real
+waste found: **`rw_hnd`** — `ReadWriteRequest.Encode()` copied the write
+data into an intermediate payload buffer, which `requestSplit` then
+copied again into the wire frame (~2× payload memory traffic per op;
+C++ `AmsRequest` builds one payload-sized `Frame`). Fix: new
+`ads.ReadWriteRequest.EncodeHeader` + `client.ReadWrite` routed through
+`requestSplit` — wire-identical bytes, one copy. Measured in-process
+(`BenchmarkRouterDispatchReadWriteLarge`, new, 64 KiB round trip, 5
+samples each side): **803 KB → 729 KB per op, 20 → 19 allocs**, ns/op
+~218 → ~200 µs avg (round-trip noise, trending down). All gates green
+(race, staticcheck, cxx 55/0/0).
+
+Stop verdict for the rest of the gap: the remaining per-op costs are the
+frame `make` zero-init and syscalls, which C++ pays symmetrically on its
+write path (per-request `Frame` construction). The one C++ advantage —
+reused `readBuf` scratch on the read path — has no safe Go equivalent:
+`ReadByHandle`/`ReadByName` return caller-owned slices, so an internal
+reuse buffer would corrupt retained results without an API change
+(e.g. read-into-buffer). Not worth it under the sweep's ±0.15 run-to-run
+swing. Documented, not pursued.
+
 ## Code scanning — alert #1, disabled certificate check (2026-12-28)
 
 GitHub code-scanning alert #1 (`go/disabled-certificate-check`, CWE-295,

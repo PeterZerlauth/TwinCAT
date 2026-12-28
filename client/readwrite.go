@@ -14,12 +14,11 @@ func (c *Client) ReadWrite(group, offset, readSize uint32, writeData []byte) ([]
 		IOffset:   offset,
 		ReadSize:  readSize,
 		WriteSize: uint32(len(writeData)),
-		WriteData: writeData,
 	}
 
-	payload := req.Encode()
-
-	_, respPayload, err := c.request(ads.CmdReadWrite, payload)
+	// Split-send: header + data land in one frame copy,
+	// skipping Encode()'s intermediate payload buffer.
+	_, respPayload, err := c.requestSplit(ads.CmdReadWrite, req.EncodeHeader(), writeData)
 	if err != nil {
 		if group == ads.IGrpSymValByHnd && errors.Is(err, ads.ErrSymbolNotFound) {
 			c.invalidateHandle(offset)
