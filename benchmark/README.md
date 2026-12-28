@@ -16,15 +16,10 @@ Opt-in — no benchmark runs in the default `go test ./...` gate.
 | Large payloads (64 KiB–1 MiB) | **0.84× — the gap** (worst cell 0.67×: 1 MiB writes) |
 | Notification push rate | parity (0.98×) |
 
-Size-swept throughput, Go as % of C++ at conc=64 (the harshest cells):
+Throughput ratio per workload (Go ÷ C++, geomean per group; green = Go
+faster, red = C++ faster, dashed line = even):
 
-| Size | read_hnd | read_name | write_hnd | write_name | rw_hnd |
-|---|---|---|---|---|---|
-| 1 B | 244% | 250% | 250% | 266% | 249% |
-| 64 B | 251% | 257% | 247% | 244% | 247% |
-| 1 KiB | 202% | 197% | 214% | 240% | 190% |
-| 64 KiB | 89% | 95% | 85% | 89% | 81% |
-| 1 MiB | 79% | 78% | 72% | 71% | 81% |
+![Go versus C++ AdsLib throughput ratio per workload - green bars are workloads where the Go client is faster, red bars where C++ is faster](results/parity.svg)
 
 Seven-run trend (throughput panels + parity geomean):
 
