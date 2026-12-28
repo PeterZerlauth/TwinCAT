@@ -72,3 +72,16 @@ func BenchmarkHandleFrameReadState(b *testing.B) {
 		_ = s
 	}
 }
+
+// BenchmarkHandleFrameWriteControl measures CmdWriteControl.
+func BenchmarkHandleFrameWriteControl(b *testing.B) {
+	wr := ads.WriteControlRequest{AdsState: ads.StateRun, DevState: 0}.Encode()
+	for i := 0; i < b.N; i++ {
+		s := server.NewServer("BENCHMARK", 851)
+		_, _, err := s.HandleFrame(ads.Addr{}, reqHeader(ads.CmdWriteControl), wr)
+		if err != nil {
+			b.Fatalf("HandleFrame: %v", err)
+		}
+		_ = s
+	}
+}
