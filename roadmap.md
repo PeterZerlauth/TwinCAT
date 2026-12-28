@@ -1106,11 +1106,13 @@ Everything needed before tagging a first (1.0.0) release:
 - [ ] **Final real-TwinCAT re-verify by user** (`-tags realtc`; cannot be
       done from the sandbox) — the last step before tagging v1.0.0. On the
       Windows machine: `go test -tags realtc ./integration/realtc/` with
-      `REALTC_NETID` set. Covers DEVICE_INFO, STATE/WRITE_CONTROL,
+      `REALTC_NETID` set. Covers DEVICE_INFO, state read,
       reads/writes (name, handle, raw, typed, atomic ReadWrite), symbol
       info/upload/download, notifications (cycle + on-change), RPC, file
       service, and process spawning; invasive tests are env-gated
-      (REALTC_ALLOW_WRITE/STATE/FILE/PROC/DOWNLOAD, REALTC_RPC/STRUCT/ARRAY).
+      (REALTC_ALLOW_WRITE/FILE/PROC/DOWNLOAD, REALTC_RPC/STRUCT/ARRAY; the
+      on-change notification test is write-gated — it needs a write to
+      trigger a change).
       Background (from the client transport rework): the synchronous
       `request` replaced the async transport after a Windows failure; the
       working theory is the OpenPort handshake was at fault, not the async
