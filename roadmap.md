@@ -1167,6 +1167,48 @@ entries (`const_runtime_replaced` on the `LREAL_CONST.*` constants,
   `const_runtime_replaced`); plcclient section 3 prints an Attributes
   column — end-to-end 68 PASS / 0 FAIL against plcsim.
 
+## SUMUP batch access — planned (2026-12-28)
+
+Goal: read/write **many symbols in one ADS round-trip** via the SUMUP
+index groups — the Go counterpart of the C# `TwinCAT.Ads.SumCommand`
+batch API. Raised after the symbol-attribute work; **not scheduled**, a
+candidate for a dedicated batch-access milestone.
+
+- **State today**: the index-group constants are already stubbed in
+  `ads/cmd.go` (`IGrpSumupRead` 0xF080, `IGrpSumupWrite` 0xF081,
+  `IGrpSumupReadWrite` 0xF082, `IGrpSumupReadEx2` 0xF084) but
+  **unreferenced** — no client or server logic uses them. The stubs
+  omit `ReadEx` 0xF083, `AddDevNote` 0xF085 and `DelDevNote` 0xF086.
+- **References**: the vendored C++ `AdsDef.h` defines all seven groups
+  (0xF080–0xF086) but AdsLib never wraps them (header constants only).
+  C# `TwinCAT.Ads` wraps them heavily (`TwinCAT.Ads.SumCommand`,
+  ~8900 lines): `SumRead`/`SumWrite`/`SumReadWrite`/`SumReadEx`/
+  `SumReadEx2`, batch `SumCreateHandles`/`SumReleaseHandles`, batch
+  notifications, `SumCoERead`/`SumCoEWrite`. Wire: a list of entries,
+  each `{IGrp, IOffs, Length}` (or a handle / instance path); the
+  response is one u32 result code per entry, then one data block per
+  entry. C# falls back to running each entry as a discrete command when
+  the device lacks SUMUP.
+- **Structs are NOT SUMUP symbols** (investigated 2026-12-28): SUMUP
+  entries address `(IGrp, IOffs)` pairs or handles; a struct is one
+  BIGTYPE symbol — a single memory image with no individually
+  addressable fields — so SUMUP cannot decompose it. Structs stay blob
+  reads with size-based packed/aligned layout detection (fix
+  `d09613d`); the 0xF00E type upload carries exact field offsets
+  (`DataTypeEntry.Offset` / `SubEntries`) if field-precise decode is
+  ever needed.
+- **Real value**: multi-symbol batching in one round-trip — e.g. read
+  `MAIN.byByte` + `MAIN.byWord` + `MAIN.rReal` together, or batch
+  create-handles-then-read. That is the genuine gap SUMUP fills.
+- **Planned surface** (client): `SumUpRead` / `SumUpWrite` /
+  `SumUpReadWrite` (+ `SumUpReadEx2`) over a list of `{Group, Offset,
+  …}` or name-based entries, returning per-entry results so one failed
+  entry does not fail the batch. Server-side SUMUP handling (answering
+  SUMUP requests) is a separate, optional piece.
+- **Probe before building**: C#'s fallback mode implies some devices
+  lack SUMUP — probe TC3 3.1.2144 via the realtc suite first, then pin
+  the wire format against the decompiled `SumRead`/`SumWrite`.
+
 ## First release checklist
 
 Everything needed before tagging a first (1.0.0) release:

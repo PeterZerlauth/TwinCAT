@@ -106,7 +106,7 @@ const (
 )
 // index groups (subset in scope first)
 const (
-    IGrpSysServ      uint32 = 0xF080 // file access etc. (defer)
+    IGrpSumupRead    uint32 = 0xF080 // SUMUP batch access (planned — master roadmap)
     IGrpSymTab       uint32 = 0xF000
     IGrpSymName      uint32 = 0xF001
     IGrpSymVal       uint32 = 0xF002
