@@ -100,10 +100,13 @@ go test -tags cxx ./integration/...
 ## Performance
 
 The Go stack is benchmarked against AdsLib C++ across the full command set,
-payload sizes 1 B → 1 MiB, and client concurrency 1 → 64: 280 measured cells,
-zero errors. Go sustains roughly 90% of AdsLib throughput on average; the one
-systematic gap is large (64 KiB–1 MiB) writes at high concurrency. Method and
-full results: [benchmark/README.md](benchmark/README.md) and
+payload sizes 1 B → 1 MiB, and client concurrency 1 → 64: 136 measured cells
+per client, zero errors. Go now leads overall (parity geomean 1.27 on the
+2026-12-28 run): small-payload ops run ~1.5x AdsLib, and the remaining gap is
+large (64 KiB–1 MiB) writes and read/writes under concurrency (~0.86x geomean,
+worst cell 0.65x). That run is the first under the 4-core measurement cap, so
+read the concurrency column with care. Method and full results:
+[benchmark/README.md](benchmark/README.md) and
 [benchmark/results/latest.csv](benchmark/results/latest.csv).
 
 ## Testing

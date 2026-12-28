@@ -13,6 +13,13 @@ Benchmarks the Go ADS stack against the vendored C++ AdsLib reference across the
 ./benchmark/run.sh -cxx-only # skip Go client side
 ```
 
+Extra driver flags pass through: `-out <path>` (merged CSV, default
+`benchmark/results/latest.csv`) and `-maxconc <n>` (cap concurrency levels,
+e.g. `16` drops the 64-worker cells). The C++ side needs the AdsLib archive
+`integration/server/build/AdsLib/libAdsLib.a` — one-time
+`./integration/server/cxx/build.sh` (requires cmake). Without it `run.sh`
+warns and falls back to `-go-only`.
+
 ## Fixture
 
 One shared symbol table + one Go server on AMS port 851 under router NetId `192.168.100.10.1.1`.
@@ -39,12 +46,16 @@ Both clients walk this exact sequence for comparable results. Output:
 |---|---|
 | `deviceinfo` | READ_DEVICE_INFO |
 | `state` | READ_STATE |
-| `control` | WRITE_CONTROL (RUN) |
 | `hnd_by_name` | READ_WRITE 0xF003 (name → handle) |
 | `syminfo` | READ 0xF009 with name tail (raw, no cache) |
 | `list` | READ 0xF00C `{count, blobSize}` + READ 0xF00B blob |
 | `dtypes` | `list` + client-side DataType dedup |
 | `download` | WRITE 0xF00A (idempotent, handles stay stable) |
+
+`control` (WRITE_CONTROL RUN) was dropped on 2026-12-28 as redundant with
+`state`; the dated 12-23…12-27b CSVs still carry its rows, and the
+development graph excludes it from every column so the parity trend stays
+comparable.
 
 ### Size-swept (once per size × concurrency)
 
@@ -83,23 +94,39 @@ C++ client (`cxx/bench_client.cpp`) builds custom `AmsRequest` frames byte-for-b
 
 ## Results
 
-280 rows (140 Go + 140 C++), zero errors. Go sustains ~88% of AdsLib C++ throughput (geomean over 140 cells; range 70–122%). Push rate matches within a few percent (notify_push geomean 97%).
+272 rows (136 cells × 2 clients), zero errors. **Parity geomean 1.27**
+(2026-12-28): Go leads AdsLib C++ overall — small payloads (1 B–1 KiB) run at
+~1.5x, while large (64 KiB–1 MiB) writes and read/writes remain the gap
+(~0.86x geomean; worst cells 0.65–0.69x: `write_name` 1 MiB c4, `rw_hnd`
+64 KiB c1). Push rate matches within a few percent (notify_push geomean
+0.98).
 
-**Full-run summary** (2026-12-27, post write-path fusion + TCP_NODELAY): the old systematic gap — 64 KiB–1 MiB writes at conc=64 (~67–76%) — lifted: worst large-write cell now 74%, write_hnd 1 MiB at 97%, most cells ≥80%. A controlled back-to-back comparison put the fusion at +12.9% geomean on large-write cells (17/18 up). Remaining weak spot: small-payload ops at conc=1 (~70–73% — fixed per-request cost, not payload copy). Go leads on large single-client reads (up to 122% at conc=1).
+**Environment caveat**: 2026-12-28 is the first run under the 4-core thermal
+cap (`GOMAXPROCS=4`). The in-process Go sweep shares one runtime, so its
+conc=64 cells run ~3x the pre-cap runs while the GOMAXPROCS-immune C++ client
+stays flat; the 1 MiB read cells also dipped 7–26% vs 2026-12-27b with no
+code explanation (the intervening server changes were write-path only).
+Re-measure on a cool machine before acting on 1 MiB numbers.
+
+History: 2026-12-27 geomean 0.88. The shipped server work (copy-on-write
+values, copy-outside-lock large values, fused handle writes) lifted the write
+cells — in cap-controlled A/B probes, +41–67% at 64 B and +5–21% at 1 KiB —
+while the overall flip to 1.27 also carries the cap effect above. The trend
+is charted in `results/development.svg`.
 
 ### Size-swept throughput (Go % of C++ at conc=64)
 
 | Size | read_hnd | read_name | write_hnd | write_name | rw_hnd |
 |---|---|---|---|---|---|
-| 1 B | 94% | 99% | 99% | 101% | 100% |
-| 64 B | 96% | 101% | 100% | 97% | 100% |
-| 1 KiB | 96% | 104% | 90% | 89% | 96% |
-| 64 KiB | 85% | 83% | 82% | 80% | 84% |
-| 1 MiB | 93% | 90% | 97% | 78% | 74% |
+| 1 B | 260% | 255% | 272% | 266% | 275% |
+| 64 B | 287% | 282% | 249% | 256% | 264% |
+| 1 KiB | 194% | 187% | 185% | 188% | 175% |
+| 64 KiB | 122% | 91% | 98% | 73% | 78% |
+| 1 MiB | 110% | 78% | 84% | 77% | 69% |
 
-Fixed-size commands at conc=64: control 99%, deviceinfo 92%, download 94%, dtypes 99%, hnd_by_name 101%, list 98%, notify 95%, notify_push 95%, state 98%, syminfo 100%.
-
-Roadmap improvement points tracked in `benchmark/README.md` under "Roadmap Improvement Points".
+Fixed-size commands at conc=64: deviceinfo 273%, state 268%, hnd_by_name
+271%, syminfo 262%, list 273%, dtypes 267%, download 230%, notify 244%,
+notify_push 95%.
 
 ## Microbenchmarks
 

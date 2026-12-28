@@ -51,6 +51,7 @@ embed the server in your own listener.
 | `AddStructSymbol(name string, fields ...ads.StructField) error` | Struct BIGTYPE (+ read-only variant). |
 | `AddArraySymbol(name string, dataType uint32, values []any) error` | Fixed-size array BIGTYPE (+ read-only variant). |
 | `Table() *SymbolTable` | The backing table: `Add`, `Get`, `Set`, `ReadWrite`, `UploadInfo`, `UploadBlob`, `Download`, `InfoByName`. |
+| `Symbols() map[string]Symbol` | Deep-cloned snapshot of the table (name → symbol). |
 
 Duplicates are rejected. `Set`/`Get` access values by name; `Set` on a
 symbol with live notifications pushes the new value to ONCHA subscribers.
@@ -96,6 +97,7 @@ ticker. Teardown on `Stop`/serve exit.
 |---|---|
 | `SetFileRoot(dir string) error` | Jail the file service (groups 120–133) to `dir`; disabled until set. Paths escaping the root are rejected. |
 | `SetProcessSpawning(enabled bool)` | Gate for STARTPROCESS (500) / SETNUMPROC (1200); default off. |
+| `SharedCores() uint32` | Shared-core count currently set for SETNUMPROC. |
 
 ## Command coverage
 

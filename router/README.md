@@ -96,6 +96,10 @@ TLS is opt-in, configured via `AmsRouter.Tls` (inbound) and
 | `SelfSigned` | `Fingerprint`, `CertFile`, `KeyFile` | Pin the peer's SHA-256 certificate fingerprint (hex). |
 | `SharedCA` | `CaFile`, `CertFile`, `KeyFile`, optional `Username`/`Password`, `AllowedUsers` | Verify against a shared CA; optional credential checks. |
 
+`Mode` selects the scheme (required). Both modes also accept `IgnoreCn`
+(skip hostname verification) and `Hostname` (override the sent SNI
+hostname).
+
 The server TLS policy (certificate, SharedCA client verification) is loaded
 once at router startup. The full S1–S4 secure-ADS design lives in
 [../SECURE_ADS_SPEC.md](../SECURE_ADS_SPEC.md) and
