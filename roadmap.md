@@ -284,7 +284,7 @@ Added `.github/workflows/ci.yml` and `.github/workflows/release.yml`:
   the GitHub release with generated notes (`gh release create`). First
   release: `git tag v0.1.0 && git push origin v0.1.0`. Superseded
   2026-12-27: both workflows are manual-dispatch only (`eacc4ea`); the
-  first-release target is v1.0.0 (see First release checklist).
+  project stays in pre-release (see First release checklist).
 
 ## Design decisions (RESOLVED 2026-12-21, amended 2026-12-22)
 1. **Port registration** (router R6 / server S5): **statically declared.**
@@ -1072,30 +1072,6 @@ Everything needed before tagging a first (1.0.0) release:
       the channel-based `request` regresses on Windows, the fallback is the
       inline push-demux variant (keep `request` synchronous but skip/serve
       `CmdDevNote` frames until the matching response arrives).
-
-### v1.0.0 release procedure (prepared 2026-12-28)
-
-The exact sequence to run once the real-TwinCAT re-verify above is green.
-The module is already downloadable via proxy.golang.org as a pseudo-version
-(`v0.0.0-<date>-<commit>`); tagging v1.0.0 replaces that with a real version.
-
-1. **Version marker:** `printf '1.0.0\n' > VERSION`; rename the CHANGELOG
-   heading `## [Unreleased — ...]` to `## [1.0.0 — <release date>]`.
-   VERSION is a pure marker — no Go code or workflow reads it.
-2. **Final gate:** gofmt, `go vet ./...`, `go test -race -count=1 ./...`,
-   staticcheck (cxx harness only if wire-level code changed since the last
-   55 PASS / 0 FAIL / 0 SKIP run).
-3. **Commit + annotated tag on the release commit:**
-   `git add -A && git commit -m "release: v1.0.0"` then
-   `git tag -a v1.0.0 -m "v1.0.0"`.
-4. **Push:** `git push origin main && git push origin v1.0.0`.
-5. **Release workflow:** Actions → Release → Run workflow with input
-   `tag=v1.0.0`. A `startup_failure` with 0 jobs means check
-   Settings → Billing → Actions for exhausted minutes.
-6. **Verify Go distribution:**
-   `GOPROXY=https://proxy.golang.org go list -m github.com/PeterZerlauth/TwinCAT@v1.0.0`
-   must print `v1.0.0`. pkg.go.dev indexes within minutes-to-hours; the
-   sum.golang.org entry appears automatically on first verified fetch.
 
 Tag hygiene (2026-12-28): the old `0.0.0.1` tag was deleted (local +
 remote). It is not valid Go semver (no `v` prefix, four components), so Go
