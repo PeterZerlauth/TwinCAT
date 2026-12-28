@@ -42,6 +42,21 @@
   regenerated (`parity.svg`, nine-run `development.svg`).
 
 ### Changed
+- **Benchmark baseline 2026-12-28g promoted + chart rework**: `rw_hnd` now
+  sweeps through `ReadWriteByHandleInto` (see the Added entry above),
+  completing caller-buffer parity across the sweep. Overall parity geomean
+  1.41 over the 136 go/cxx cells; the large-payload group stays at 0.96× —
+  the remaining gap is the shared client/router/server payload-copy ceiling,
+  documented not chased (the in-process A/B confirms the one-copy saving the
+  sweep cannot resolve within its ±15% swing). The C# baseline is a separate
+  `-cs-only` re-run; one `write_hnd` 1 MiB cell carries 16 transient errors
+  from the known registration drop and is excluded from the ratio table.
+  Charts reworked: `parity.svg` derives its groups from the data — all 14
+  commands with cells on both sides, restoring `syminfo`/`list`/`dtypes`/
+  `download`, which a hardcoded ten-group list had silently dropped — and
+  `development.svg` uses linear axes starting at 0 with 5000-step gridlines;
+  every value axis starts at 0.0. Dated copy `results/2026-12-28g.csv`,
+  eleven-run trend.
 - **Benchmark read-path parity + baseline 2026-12-28f promoted**: the sweep's
   `read_name`/`read_hnd` ops now use the zero-alloc `ReadByNameInto`/
   `ReadByHandleInto` variants with per-worker reused buffers — mirroring

@@ -15,37 +15,38 @@ the default `go test ./...` gate.
 
 ## Results
 
-Run **2026-12-28f** — 387 cells (136 go + 140 cxx + 111 cs), zero go/cxx
-errors:
+Run **2026-12-28g** — 387 cells (136 go + 140 cxx + 111 cs), zero go/cxx
+errors (one transient C# cell carries 16 errors — see below):
 
 | Comparison | What it measures | Result |
 |---|---|---|
-| **Go vs C++ AdsLib** | client-vs-client — both driven through one shared Go router + server | **Go 1.42× faster** (geomean, 136 cells) |
-| **Go vs C# full stack** | stack-vs-stack — each stack brings its own router + server | **Go 3.1–23.6× faster** per command |
+| **Go vs C++ AdsLib** | client-vs-client — both driven through one shared Go router + server | **Go 1.41× faster** (geomean, 136 cells) |
+| **Go vs C# full stack** | stack-vs-stack — each stack brings its own router + server | **Go 3.0–21× faster** per command |
 
 ### Go vs C++ AdsLib
 
 | Workload | Go vs C++ |
 |---|---|
-| Small payloads (1 B–1 KiB) | **1.71× geomean, up to 2.65×** |
-| Fixed commands (state, deviceinfo, syminfo, list, …) | **1.62–1.78×** (per-command geomeans) |
-| Large payloads (64 KiB–1 MiB) | **0.97× — the gap** (worst cell 0.78×: rw_hnd 1 MiB, conc 4) |
-| Notification push rate | parity (0.98×) |
+| Small payloads (1 B–1 KiB) | **1.70× geomean, up to 2.60×** |
+| Fixed commands (state, deviceinfo, syminfo, list, …) | **1.51–1.77×** (per-command geomeans) |
+| Large payloads (64 KiB–1 MiB) | **0.96× — the gap** (worst cell 0.76×: read_name 1 MiB, conc 4) |
+| Notification push rate | parity (0.97×) |
 
-Throughput ratio per workload (Go ÷ C++, geomean per group; green = Go faster,
-red = C++ faster, dashed line = even):
+Throughput ratio per workload (Go ÷ C++, geomean per group — all 14 commands
+with cells on both sides; green = Go faster, red = C++ faster):
 
 ![Go versus C++ AdsLib throughput ratio per workload - green bars are workloads where the Go client is faster, red bars where C++ is faster](results/parity.svg)
 
-Ten-run trend (2026-12-23 → 2026-12-28f; throughput panels + parity geomean):
+Eleven-run trend (2026-12-23 → 2026-12-28g; throughput panels + parity
+geomean):
 
-![Go vs C++ AdsLib throughput and parity geomean trend across ten benchmark runs](results/development.svg)
+![Go vs C++ AdsLib throughput and parity geomean trend across eleven benchmark runs](results/development.svg)
 
 The four pre-2026-12-28 runs bracketed **0.88–0.92×** — Go was the slower
 stack overall. Two server optimizations flipped it: copy-on-write values with
 no-copy read views (`acb8d39`) and copying large values outside the table lock
-(`e2cad61`). The six 2026-12-28 runs bracket **1.27 / 1.40 / 1.35 / 1.40 /
-1.41 / 1.42**. The 12-28d run adds client/router frame-buffer reuse on the write path
+(`e2cad61`). The seven 2026-12-28 runs bracket **1.27 / 1.40 / 1.35 / 1.40 /
+1.41 / 1.42 / 1.41**. The 12-28d run adds client/router frame-buffer reuse on the write path
 (`b22a5ca`): pure-write large-payload parity (write_hnd/write_name, ≥ 64 KiB)
 rose from 0.83× to 0.97× with no small-payload regression. That reuse is
 router-side, so it lifted the C++ large-payload cells ~1.5× too — the
@@ -54,8 +55,18 @@ restores caller-buffer parity on the read path: the sweep now uses the
 zero-alloc `ReadByNameInto`/`ReadByHandleInto` variants with per-worker reused
 buffers (AdsLib decodes into a reused caller buffer), and the server skips its
 second name extraction when no hook is set. The large-payload group rises from
-0.92× to 0.97× (worst cell 0.66× → 0.78×); rw_hnd is the remaining holdout —
-it has no Into variant yet, so it still allocates the read-back buffer per op.
+0.92× to 0.97× (worst cell 0.66× → 0.78×). The 12-28g run completes the
+Into family: `rw_hnd` now sweeps through `ReadWriteByHandleInto` (`70ddd43`).
+The in-process A/B confirms the expected one-copy saving (−74 KB at 64 KiB,
+−1.06 MB at 1 MiB per op), but the sweep-level large-payload group stays at
+0.96× within the run swing — the remaining absolute ceiling (~4–5 payload
+copies across client, router, and server) is shared by both clients, so it is
+documented, not chased. The worst large cells are now read_name 1 MiB
+(0.76–0.80×). The charts were reworked with 28g: `parity.svg` derives its
+groups from the data — all 14 commands with cells on both sides, restoring
+`syminfo`/`list`/`dtypes`/`download`, which the previous hardcoded ten-group
+list had dropped — and `development.svg`'s throughput panels are linear from
+0 with 5000-step gridlines; every value axis starts at 0.0.
 
 ### Go vs C# full stack
 
@@ -66,25 +77,25 @@ router + server, the C# side brings its own router and server, so this is
 stack-vs-stack, not client-vs-client. The Go column runs the same shared
 fixture the C++ column uses.
 
-Measured per command (geomean over each command's measured cells):
+Measured per command (geomean over the error-free cells both sides measured):
 
 | Command | C# full stack | Go stack | Go ÷ C# |
 |---|---|---|---|
-| deviceinfo | 14.7k ops/s | 86.0k ops/s | 5.8× |
-| state | 21.1k | 82.7k | 3.9× |
-| hnd_by_name | 19.7k | 82.5k | 4.2× |
-| notify | 5.19k | 26.8k | 5.2× |
-| notify_push | 800 pushes/s | 7.58k | 9.5× |
-| read_hnd | 8.00k | 27.3k | 3.4× |
-| read_name | 1.22k | 28.6k | 23.6× |
-| write_hnd | 12.0k | 36.6k | 3.1× |
-| write_name | 5.05k | 57.6k | 11.4× |
-| rw_hnd | 13.8k | 48.1k | 3.5× |
+| deviceinfo | 15.8k ops/s | 85.0k ops/s | 5.4× |
+| state | 20.8k | 82.9k | 4.0× |
+| hnd_by_name | 19.3k | 81.4k | 4.2× |
+| notify | 4.64k | 25.8k | 5.6× |
+| notify_push | 800 pushes/s | 7.46k | 9.3× |
+| read_hnd | 8.10k | 27.5k | 3.4× |
+| read_name | 1.28k | 26.9k | 21.0× |
+| write_hnd | 12.1k | 36.7k | 3.0× |
+| write_name | 5.07k | 55.5k | 11.0× |
+| rw_hnd | 13.9k | 46.4k | 3.3× |
 
 ![Go versus C# full-stack throughput ratio per command - green bars are commands where the Go stack is faster](results/go_vs_cs.svg)
 
-The vendor stack runs 3–6× behind on ordinary commands and 11–24× behind on
-name-based operations. Some cells are N/A or truncated for C#:
+The vendor stack runs 3.0–5.6× behind on ordinary commands and 11–21× behind
+on name-based operations. Some cells are N/A or truncated for C#:
 
 - `list` / `dtypes` / `download`: the C# server returns 0 bytes for the 0xF00C
   download index group, and the client has no symbol upload/download API.
@@ -94,7 +105,9 @@ name-based operations. Some cells are N/A or truncated for C#:
 - The C# server drops its router registration under sustained concurrent 1 MiB
   writes (conc ≥ 16 over long windows). The sweep detects the drop and stops
   gracefully, so `rw_hnd` and `write_name` carry no 1 MiB cells and `write_hnd`
-  is missing one. Reads, notifications, and all sub-1 MiB writes are captured.
+  carries three of its four; in the 28g run the drop landed mid-cell, leaving
+  one `write_hnd` 1 MiB cell (conc 16) with 16 transient errors — excluded from
+  the table above. Reads, notifications, and all sub-1 MiB writes are captured.
 
 ### Measurement notes
 
@@ -105,6 +118,15 @@ name-based operations. Some cells are N/A or truncated for C#:
   Go side's conc=64 cells while the cap-immune C++ client stays flat — a
   fairness caveat, not a regression. Both clients share the one Go router, so
   router-side changes move both sides.
+- The `notify_push` residual (0.97×) was investigated and closed: no library
+  defect — ring-drop policy and state-lock contention were ruled out by
+  measurement, and both clients are server-limited at the ~1 ms/notification
+  floor. The residual is delivery-path handoff under the 4-core cap (Go drains
+  through a channel, C++ counts in the dispatcher-thread callback) plus the
+  server ticker's synchronous-write tick drops. Documented, not chased.
+- The 28g C# baseline comes from a separate `-cs-only` re-run on the same
+  machine (the in-sweep C# pass failed transiently); it runs its own router +
+  server on loopback, so it does not touch the go/cxx fixture.
 
 ## What the harness measures
 
@@ -215,13 +237,14 @@ prerequisites degrade with a notice: no `libAdsLib.a` → runs `-go-only`; no
 
 ### Microbenchmarks
 
-In-process `testing.B` benchmarks (build tag `benchmark`), 16 in
+In-process `testing.B` benchmarks (build tag `benchmark`), 17 in
 `micro_test.go`:
 
 - Frame encode/decode (2)
 - Symbol lookups: by name, by handle, info-by-name, upload blob (4)
 - Server handler paths: read-by-handle, read-write, read-state (3)
-- Router-dispatch round trips: read, read-into, read/write large payloads (5)
+- Router-dispatch round trips: read, read-into, read-write-into, read/write
+  large payloads (6)
 - Payload reads: fresh vs reused buffers (2)
 
 ```bash
@@ -246,8 +269,8 @@ client,command,size,concurrency,ops_per_sec,p50_us,p99_us,errors
 
 - `client`: `go` / `cxx` / `cs`; `size` 0 = fixed command, else payload bytes;
   `errors` counts failed ops inside the window.
-- Dated runs (`results/2026-12-28f.csv`, …) are manual copies of `latest.csv`
-  kept as the historical record — ten runs are checked in, from 2026-12-23.
+- Dated runs (`results/2026-12-28g.csv`, …) are manual copies of `latest.csv`
+  kept as the historical record — eleven runs are checked in, from 2026-12-23.
 - The three SVGs (`parity.svg`, `go_vs_cs.svg`, `development.svg`) are
   checked-in artifacts; the repo carries no chart generator.
 
@@ -271,7 +294,7 @@ comparison beyond its documented topology (stack-vs-stack by design).
 | `sweep_ops.go` | Go client op closures (one per command) + push probe |
 | `sweep_report.go` | CSV fields, percentiles, deterministic payload |
 | `doc.go` | package doc |
-| `micro_test.go` | the 16 in-process benchmarks (tag `benchmark`) |
+| `micro_test.go` | the 17 in-process benchmarks (tag `benchmark`) |
 | `concurrent_test.go` | write-scaling probe (tag `benchmark`) |
 | `cxx/bench_client.cpp` | AdsLib C++ client, hand-built frames |
 | `cxx/build.sh` | compiles the C++ client against `libAdsLib.a` |

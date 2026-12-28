@@ -86,7 +86,7 @@ The integration harness drives the Go stack with the vendored C++ AdsLib and
 Beckhoff's AdsTool CLI — byte-level wire parity (`integration/...`; one-time
 C++ build via `integration/*/cxx/build.sh`). The benchmark sweep (136 cells
 per client, 1 B–1 MiB, concurrency 1–64, plus a C# full-stack baseline
-column) has Go leading overall: parity geomean 1.42 on the 2026-12-28f run.
+column) has Go leading overall: parity geomean 1.41 on the 2026-12-28g run.
 Method and results: [benchmark/README.md](benchmark/README.md).
 
 ## Testing
