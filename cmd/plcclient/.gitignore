@@ -1,5 +1,5 @@
-# plcclient build artifact. Rebuild with cmd/plcclient/run.sh (which runs
-# go build) or manually with: go build -o plcclient ./cmd/plcclient/
+# plcclient build artifact. Rebuild with cmd/plcclient/run.ps1 (which
+# runs go build) or manually with: go build -o plcclient ./cmd/plcclient/
 plcclient
 
 # go build artifact of the nested module (module name "test").

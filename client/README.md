@@ -161,6 +161,20 @@ their base), `string` for STRING/WSTRING (or exact-size `[N]byte` /
 before any wire traffic, so shape errors cost no round trips. Server side
 pairs with `server.RegisterRpc`.
 
+### TwinCAT 3 PLC method calls
+
+`InvokeRpcMethod(symbolPath, methodName string, in, out any) error` calls a
+method on a **real TwinCAT 3 PLC** — the mechanism TC3 actually exposes.
+(`InvokeRpc`'s 0xF00D/0xF00E pair is this stack's Go-server convention;
+TC3 assigns those index groups to symbol download and DT upload.) The
+method handle comes from `CreateHandle("<symbolPath>#<methodName>")`, the
+call is one CmdReadWrite on 0xF005 carrying the raw concatenated IN
+parameter images, and the response carries the return-value image; the
+handle is released automatically. Methods must carry
+`{attribute 'TcRpcEnable'}` in the PLC project. Same struct-field rules as
+`InvokeRpc`; `[N]byte` / `[N]uint16` fields carry STRING/WSTRING
+parameters (NUL-terminated).
+
 ## File service
 
 | Method | Description |

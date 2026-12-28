@@ -13,8 +13,8 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
-// TestRpcMethod: 0xF00D/0xF00E; opt-in via REALTC_RPC.
-// Exercises a parameterless method; pass nil structs.
+// TestRpcMethod: TC3 method call via InvokeRpcMethod;
+// opt-in via REALTC_RPC (+ REALTC_RPC_METHOD).
 func TestRpcMethod(t *testing.T) {
 	if !envSet("REALTC_RPC") {
 		t.Skip("set REALTC_RPC + REALTC_RPC_METHOD to run")
@@ -24,10 +24,87 @@ func TestRpcMethod(t *testing.T) {
 		t.Skip("set REALTC_RPC_METHOD to run")
 	}
 	c := connect(t)
-	if err := c.InvokeRpc(testSymbol(), method, nil, nil); err != nil {
-		t.Fatalf("InvokeRpc: %v", err)
+	if err := c.InvokeRpcMethod(testSymbol(), method, nil, nil); err != nil {
+		t.Fatalf("InvokeRpcMethod: %v", err)
 	}
-	t.Logf("RPC %s.%s ok", testSymbol(), method)
+	rpcCounter(t, c)
+	t.Logf("RPC %s#%s ok", testSymbol(), method)
+}
+
+// rpcCounter reads REALTC_RPC_COUNTER (a DINT the method
+// bumps) to prove the call actually ran.
+func rpcCounter(t *testing.T, c *client.Client) {
+	t.Helper()
+	name := os.Getenv("REALTC_RPC_COUNTER")
+	if name == "" {
+		return
+	}
+	v, err := c.ReadAny(name)
+	if err != nil {
+		t.Fatalf("ReadAny(%s): %v", name, err)
+	}
+	n, ok := v.(int32)
+	if !ok || n == 0 {
+		t.Fatalf("%s: got %v (%T), want a non-zero DINT", name, v, v)
+	}
+	t.Logf("%s = %d after the call", name, n)
+}
+
+// addIn/addOut mirror FB_RealtcRpc.Add's declaration.
+type addIn struct{ A, B int32 }
+type addOut struct{ Sum int32 }
+
+// TestRpcMethodAdd: Add(20,22) must return 42; opt-in via
+// REALTC_RPC_ADD (instance: REALTC_RPC_ADD_SYM).
+func TestRpcMethodAdd(t *testing.T) {
+	if !envSet("REALTC_RPC_ADD") {
+		t.Skip("set REALTC_RPC_ADD=1 to run")
+	}
+	c := connect(t)
+	fb := env("REALTC_RPC_ADD_SYM", "MAIN.fbRpc")
+	in := addIn{A: 20, B: 22}
+	var out addOut
+	if err := c.InvokeRpcMethod(fb, "Add", &in, &out); err != nil {
+		t.Fatalf("InvokeRpcMethod Add: %v", err)
+	}
+	if out.Sum != 42 {
+		t.Fatalf("Add(20, 22): got %d, want 42", out.Sum)
+	}
+}
+
+// TestStringIO: STRING round-trip via WriteAny/ReadAny;
+// write-gated, symbol: REALTC_STRING (default MAIN.sText).
+func TestStringIO(t *testing.T) {
+	writeGuard(t)
+	c := connect(t)
+	stringRoundTrip(t, c, env("REALTC_STRING", "MAIN.sText"), "plcclient")
+}
+
+// TestWStringIO: WSTRING round-trip via WriteAny/ReadAny;
+// write-gated, symbol: REALTC_WSTRING (default MAIN.sWText).
+func TestWStringIO(t *testing.T) {
+	writeGuard(t)
+	c := connect(t)
+	stringRoundTrip(t, c, env("REALTC_WSTRING", "MAIN.sWText"), "wide text")
+}
+
+// stringRoundTrip writes a string and reads it back.
+func stringRoundTrip(t *testing.T, c *client.Client, name, want string) {
+	t.Helper()
+	if err := c.WriteAny(name, want); err != nil {
+		t.Fatalf("WriteAny(%s): %v", name, err)
+	}
+	got, err := c.ReadAny(name)
+	if err != nil {
+		t.Fatalf("ReadAny(%s): %v", name, err)
+	}
+	s, ok := got.(string)
+	if !ok {
+		t.Fatalf("%s: got %T, want string", name, got)
+	}
+	if s != want {
+		t.Fatalf("%s round-trip: got %q want %q", name, s, want)
+	}
 }
 
 // TestFileService: open/write/read/close/delete; opt-in.

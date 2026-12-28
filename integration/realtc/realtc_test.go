@@ -4,6 +4,7 @@ package realtc
 
 import (
 	"bytes"
+	"encoding/binary"
 	"os"
 	"strconv"
 	"testing"
@@ -278,64 +279,24 @@ func TestWriteTyped(t *testing.T) {
 	}
 }
 
-// TestReadWrite: atomic read+write (0x09) + restore.
-func TestReadWrite(t *testing.T) {
-	writeGuard(t)
+// TestAtomicReadWrite: CmdReadWrite on 0xF003 — the only
+// atomic RW TC3 serves for symbols (AdsLib pattern).
+func TestAtomicReadWrite(t *testing.T) {
 	c := connect(t)
-	e := symInfo(t, c)
-	h := symHandle(t, c)
-	size := readSize(e)
-	orig, err := c.ReadByHandle(h, size)
+	data, err := c.ReadWrite(ads.IGrpSymHndByName, 0, 4,
+		append([]byte(testSymbol()), 0))
 	if err != nil {
-		t.Fatalf("ReadByHandle: %v", err)
+		t.Fatalf("ReadWrite 0xF003: %v", err)
 	}
-	mod := flip(orig)
-	got, err := c.ReadWrite(ads.IGrpSymValByHnd, h, size, mod)
-	if err != nil {
-		t.Fatalf("ReadWrite: %v", err)
+	if len(data) != 4 {
+		t.Fatalf("handle image: got %d bytes, want 4", len(data))
 	}
-	if !bytes.Equal(got, orig) {
-		t.Fatalf("ReadWrite returned % X, want original % X", got, orig)
+	h := binary.LittleEndian.Uint32(data)
+	if h == 0 {
+		t.Fatal("zero handle from atomic RW")
 	}
-	back, err := c.ReadByHandle(h, size)
-	if err != nil {
-		t.Fatalf("read back: %v", err)
+	if err := c.DeleteHandle(h); err != nil {
+		t.Fatalf("DeleteHandle: %v", err)
 	}
-	if !bytes.Equal(back, mod) {
-		t.Fatalf("ReadWrite write: got % X want % X", back, mod)
-	}
-	if _, err := c.ReadWrite(ads.IGrpSymValByHnd, h, size, orig); err != nil {
-		t.Fatalf("restore: %v", err)
-	}
-}
-
-// TestReadWriteByHandle: ReadWriteByHandle + restore.
-func TestReadWriteByHandle(t *testing.T) {
-	writeGuard(t)
-	c := connect(t)
-	e := symInfo(t, c)
-	h := symHandle(t, c)
-	size := readSize(e)
-	orig, err := c.ReadByHandle(h, size)
-	if err != nil {
-		t.Fatalf("ReadByHandle: %v", err)
-	}
-	mod := flip(orig)
-	got, err := c.ReadWriteByHandle(h, size, mod)
-	if err != nil {
-		t.Fatalf("ReadWriteByHandle: %v", err)
-	}
-	if !bytes.Equal(got, orig) {
-		t.Fatalf("got % X, want original % X", got, orig)
-	}
-	back, err := c.ReadByHandle(h, size)
-	if err != nil {
-		t.Fatalf("read back: %v", err)
-	}
-	if !bytes.Equal(back, mod) {
-		t.Fatalf("write: got % X want % X", back, mod)
-	}
-	if _, err := c.ReadWriteByHandle(h, size, orig); err != nil {
-		t.Fatalf("restore: %v", err)
-	}
+	t.Logf("atomic RW on 0xF003 resolved handle %d (0x%08X)", h, h)
 }

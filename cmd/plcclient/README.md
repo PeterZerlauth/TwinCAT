@@ -32,16 +32,15 @@ git clone https://github.com/PeterZerlauth/TwinCAT.git
 cd TwinCAT
 ```
 
-`run.sh` (Linux) / `run.ps1` (Windows) fetch the ADS library with
-`go get github.com/PeterZerlauth/TwinCAT@main`, run the full test
-suite against the PLC, and write the report plus wire trace to
+`run.ps1` (Windows PowerShell) fetches the ADS library with
+`go get github.com/PeterZerlauth/TwinCAT@main`, runs the full test
+suite against the PLC, and writes the report plus wire trace to
 `output.md` next to the script.
 
 ### Executing program
 
-```bash
-./cmd/plcclient/run.sh        # Linux
-.\run.ps1                     # Windows PowerShell
+```powershell
+.\run.ps1
 ```
 
 Then inspect `cmd/plcclient/output.md` — every check is logged as
@@ -57,9 +56,18 @@ every check as `[PASS]`/`[FAIL]`:
 3. Symbol info, typed read/write of `MAIN.byByte`.
 4. Data-type query, array read/write of `MAIN.arrDint`.
 5. Handle create/read/write/delete (0xF003/0xF005/0xF006).
-6. Name-based raw read/write (0xF004) and atomic ReadWrite.
-7. Cycle notifications: register, receive samples, delete.
-8. WriteControl without changing the PLC state.
+6. Atomic ReadWrite on 0xF003 (name → handle) — the only atomic
+   read-write TC3 serves for symbols; value RW on 0xF005 stays
+   separate (Read + Write).
+7. Name-based read/write (0xF004).
+8. STRING/WSTRING round-trips of `MAIN.sText`/`MAIN.sWText`
+   (typed API + generic `ReadValue`/`WriteValue`).
+9. Struct read/write of `MAIN.stTest`.
+10. RPC method calls on `MAIN.fbRpc`: `NoOp` (with an `nCalls`
+    read-back proving it ran) and `Add(20, 22) == 42`.
+11. Typed read/write of every remaining `MAIN` variable.
+12. Cycle notifications: register, receive samples, delete.
+13. WriteControl without changing the PLC state.
 
 The Markdown summary lands in `result.md`; the console log and wire trace
 in `output.md`.
@@ -69,7 +77,7 @@ in `output.md`.
 The integration suite ([`integration/realtc`](../../integration/README.md))
 and the manual checks expect a small set of writable symbols on the PLC:
 
-- [`realtc_test_symbols.st`](realtc_test_symbols.st) — the declarations in
+- [`realtc_test_symbols.st`](../../integration/realtc/plc/realtc_test_symbols.st) — the declarations in
   Structured Text, for hand-typing into a PLC project.
 - [`plc/`](plc/) — the same objects as importable TwinCAT XML files
   (`.TcPOU`/`.TcDUT`, one per POU/DUT), with an import-order README.

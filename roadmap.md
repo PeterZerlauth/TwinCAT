@@ -1052,6 +1052,33 @@ counterpart). `development.svg`'s throughput panels are now linear from 0
 with 5000-step gridlines, and every value axis in all three charts starts at
 0.0.
 
+## realtc suite alignment to TC3 (2026-12-28)
+
+The live-PLC suite (`integration/realtc/`) carried the same two protocol
+mismatches plcclient hit on the real PLC, plus coverage gaps. Fixed after
+the 53bdccb client work (TC3 RPC method calls + strings):
+
+- **Atomic RW on 0xF005 removed:** TestReadWrite/TestReadWriteByHandle
+  issued CmdReadWrite on 0xF005 with a symbol handle — TC3 answers
+  0x0710 (verified on the live PLC; the AdsLib test never does it
+  either). Replaced by TestAtomicReadWrite: the AdsLib
+  testAdsReadWriteReqEx2 pattern — one atomic CmdReadWrite on 0xF003
+  (NUL-terminated name → 4-byte handle), then release.
+- **RPC test switched to the TC3 mechanism:** TestRpcMethod used
+  InvokeRpc (0xF00D — ADSIGRP_SYM_DOWNLOAD2 on TC3; a Go-server-only
+  convention). It now uses client.InvokeRpcMethod (method handle from
+  "path#method" + CmdReadWrite on 0xF005) and reads back
+  REALTC_RPC_COUNTER (MAIN.fbRpc.nCalls, DINT) to prove the method
+  ran. New TestRpcMethodAdd covers a parameterised method:
+  Add(20,22) must return 42 (REALTC_RPC_ADD).
+- **STRING/WSTRING coverage:** TestStringIO/TestWStringIO round-trip
+  MAIN.sText/MAIN.sWText via WriteAny/ReadAny (write-gated;
+  REALTC_STRING/REALTC_WSTRING).
+- **Docs:** client/README.md documents InvokeRpcMethod beside
+  InvokeRpc; plcclient README refreshed (run.ps1 only — run.sh was
+  deleted — fixed the realtc_test_symbols.st link, 13-point suite
+  list); .gitignore comment fixed; the .st env-var mapping updated.
+
 ## First release checklist
 
 Everything needed before tagging a first (1.0.0) release:

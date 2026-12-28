@@ -20,6 +20,13 @@
      REALTC_STRUCT_FIELDS     Counter:3:4,Flag:33:1,Scale:4:4
      REALTC_RPC / _METHOD     MAIN.fbRpc / NoOp
                              (set REALTC_SYMBOL=MAIN.fbRpc for it)
+     REALTC_RPC_COUNTER      MAIN.fbRpc.nCalls — optional; proves
+                             the RPC ran (must be DINT)
+     REALTC_RPC_ADD          1 = run Add(20,22)==42 (instance:
+                             REALTC_RPC_ADD_SYM, default MAIN.fbRpc)
+     REALTC_STRING           MAIN.sText  (STRING round-trip)
+     REALTC_WSTRING          MAIN.sWText (WSTRING round-trip)
+                             (both write-gated: REALTC_ALLOW_WRITE)
    DT codes in REALTC_STRUCT_FIELDS are decimal ADS type codes:
    2=INT 3=DINT 4=REAL 5=LREAL 16=SINT 17=BYTE 18=WORD 19=DWORD
    20=LINT 21=LWORD 33=BOOL; the third part is the byte size.
