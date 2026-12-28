@@ -3,6 +3,7 @@
 package client
 
 import (
+	"encoding/binary"
 	"fmt"
 	"io"
 	"net"
@@ -61,10 +62,11 @@ type Client struct {
 
 	// Symbol caches under stateMu; cleared when the
 	// port closes (handles are port-scoped).
-	handles    map[string]uint32
-	handleName map[uint32]string
-	symInfo    map[uint32]*ads.SymbolEntry
-	rpcInfo    map[rpcKey]*rpcMethodInfo
+	handles       map[string]uint32
+	handleName    map[uint32]string
+	symInfo       map[uint32]*ads.SymbolEntry
+	symInfoByName map[string]*ads.SymbolEntry
+	rpcInfo       map[rpcKey]*rpcMethodInfo
 
 	// Notification registry under stateMu.
 	notifies map[uint32]chan ads.Sample
@@ -92,15 +94,16 @@ type Client struct {
 // dials the router lazily; Dial connects up front.
 func NewClient() *Client {
 	return &Client{
-		log:        logging.New(),
-		timeout:    ads.DefaultTimeout,
-		resp:       make(chan respFrame, 16),
-		closedCh:   make(chan struct{}),
-		handles:    make(map[string]uint32),
-		handleName: make(map[uint32]string),
-		symInfo:    make(map[uint32]*ads.SymbolEntry),
-		rpcInfo:    make(map[rpcKey]*rpcMethodInfo),
-		notifies:   make(map[uint32]chan ads.Sample),
+		log:           logging.New(),
+		timeout:       ads.DefaultTimeout,
+		resp:          make(chan respFrame, 16),
+		closedCh:      make(chan struct{}),
+		handles:       make(map[string]uint32),
+		handleName:    make(map[uint32]string),
+		symInfo:       make(map[uint32]*ads.SymbolEntry),
+		symInfoByName: make(map[string]*ads.SymbolEntry),
+		rpcInfo:       make(map[rpcKey]*rpcMethodInfo),
+		notifies:      make(map[uint32]chan ads.Sample),
 	}
 }
 
@@ -293,7 +296,15 @@ func (c *Client) roundTrip(
 		return respFrame{}, io.ErrShortWrite
 	}
 	if c.log.Enabled() {
-		c.log.Logf("-> cmd=0x%04X len=%d invokeId=%d", cmd, hdr.Length, hdr.InvokeId)
+		if len(pre) >= 8 && logHasAddr(cmd) {
+			c.log.Logf("-> cmd=0x%04X grp=0x%04X off=%d len=%d invokeId=%d",
+				cmd, binary.LittleEndian.Uint32(pre),
+				binary.LittleEndian.Uint32(pre[4:8]),
+				hdr.Length, hdr.InvokeId)
+		} else {
+			c.log.Logf("-> cmd=0x%04X len=%d invokeId=%d",
+				cmd, hdr.Length, hdr.InvokeId)
+		}
 	}
 
 	c.armRespTimer(timeout)
@@ -307,6 +318,13 @@ func (c *Client) roundTrip(
 			if c.log.Enabled() {
 				c.log.Logf("<- invokeId=%d flags=0x%X err=0x%X len=%d",
 					f.hdr.InvokeId, f.hdr.StateFlags, f.hdr.ErrorCode, len(f.payload))
+				payload := f.payload
+				if len(payload) > 12 {
+					payload = payload[:12]
+				}
+				if len(payload) > 0 {
+					c.log.Logf("   resp[0:%d]=% X", len(payload), payload)
+				}
 			}
 			if f.hdr.StateFlags != ads.StateFlagResponse {
 				return respFrame{}, ads.Check(
@@ -323,6 +341,12 @@ func (c *Client) roundTrip(
 			return respFrame{}, ads.ErrClosed
 		}
 	}
+}
+
+// logHasAddr reports whether this command's payload
+// prefix starts with IGroup/IOffset (read/write cmds).
+func logHasAddr(cmd uint16) bool {
+	return cmd == ads.CmdRead || cmd == ads.CmdWrite || cmd == ads.CmdReadWrite
 }
 
 // armDecode readies dst as the decode target for the

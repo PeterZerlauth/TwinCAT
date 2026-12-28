@@ -128,6 +128,7 @@ func (c *Client) ListSymbols() ([]ads.SymbolEntry, error) {
 		c.handleName[e.IOffset] = e.Name
 		entry := e
 		c.symInfo[e.IOffset] = &entry
+		c.symInfoByName[e.Name] = &entry
 	}
 	c.stateMu.Unlock()
 	return entries, nil
@@ -156,12 +157,20 @@ func (c *Client) DataTypes() ([]uint32, error) {
 // Checks cache first (populated by ListSymbols), then
 // falls back to 0xF009 if not cached.
 func (c *Client) ReadSymbol(name string) (ads.SymbolEntry, error) {
+	// Check cache by name first (populated by ListSymbols).
+	c.stateMu.Lock()
+	if entry, ok := c.symInfoByName[name]; ok {
+		c.stateMu.Unlock()
+		return *entry, nil
+	}
+	c.stateMu.Unlock()
+
 	handle, err := c.CreateHandle(name)
 	if err != nil {
 		return ads.SymbolEntry{}, err
 	}
 
-	// Check cache first (populated by ListSymbols).
+	// Check cache by handle.
 	c.stateMu.Lock()
 	if entry, ok := c.symInfo[handle]; ok {
 		c.stateMu.Unlock()
@@ -195,6 +204,7 @@ func (c *Client) ReadSymbol(name string) (ads.SymbolEntry, error) {
 	entry := entries[0]
 	c.stateMu.Lock()
 	c.symInfo[handle] = &entry
+	c.symInfoByName[name] = &entry
 	c.handleName[handle] = name
 	c.stateMu.Unlock()
 	return entry, nil
@@ -223,6 +233,15 @@ func (c *Client) DownloadSymbols(entries []ads.SymbolEntry) error {
 // symInfoFor returns the symbol info for name,
 // fetching it via ReadSymbol when not cached.
 func (c *Client) symInfoFor(name string) (ads.SymbolEntry, error) {
+	// Name cache first: avoids a CreateHandle round-trip
+	// when ListSymbols already uploaded this symbol.
+	c.stateMu.Lock()
+	if e, ok := c.symInfoByName[name]; ok {
+		c.stateMu.Unlock()
+		return *e, nil
+	}
+	c.stateMu.Unlock()
+
 	handle, err := c.CreateHandle(name)
 	if err != nil {
 		return ads.SymbolEntry{}, err
@@ -249,6 +268,7 @@ func (c *Client) cachePut(name string, handle uint32) {
 func (c *Client) invalidateName(name string) {
 	c.stateMu.Lock()
 	delete(c.handles, name)
+	delete(c.symInfoByName, name)
 	for h, n := range c.handleName {
 		if n == name {
 			delete(c.handleName, h)
@@ -265,6 +285,7 @@ func (c *Client) invalidateHandle(handle uint32) {
 	if name, ok := c.handleName[handle]; ok {
 		delete(c.handles, name)
 		delete(c.handleName, handle)
+		delete(c.symInfoByName, name)
 	}
 	delete(c.symInfo, handle)
 	c.stateMu.Unlock()

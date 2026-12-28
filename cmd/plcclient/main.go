@@ -65,6 +65,7 @@ func main() {
 	fmt.Printf("===================\n\n")
 
 	c := client.NewClient()
+	c.Logging(true) // protocol trace on stderr for diagnosis
 	defer c.Close()
 
 	// 1. Connect to PLC.
@@ -79,9 +80,11 @@ func main() {
 	fmt.Fprintf(report, "\n### ADS and Device State\n\n")
 
 	state, err := c.ReadState()
+	stateOK := false
 	if !testResult(report, "Read ADS/device state", err) {
 		failed = true
 	} else {
+		stateOK = true
 		reportf(report, "- ADS State: %d\n- Device State: %d\n",
 			state.AdsState, state.DevState)
 	}
@@ -206,7 +209,14 @@ func main() {
 
 	if handleCreated {
 		reportf(report, "- Handle: %d\n", handle)
+	}
 
+	if handleCreated && sym.Size == 0 {
+		failed = true
+		reportf(report, "[FAIL] Handle-based ops skipped: symbol size unknown\n")
+	}
+
+	if handleCreated && sym.Size > 0 {
 		rawValue, readErr := c.ReadByHandle(handle, sym.Size)
 		if !testResult(report, "ReadByHandle MAIN.byByte", readErr) {
 			failed = true
@@ -244,7 +254,10 @@ func main() {
 	// 11. Read and write directly by symbol name.
 	fmt.Fprintf(report, "\n### Name-Based Raw Read/Write\n\n")
 
-	if sym.Size > 0 {
+	if sym.Size == 0 {
+		failed = true
+		reportf(report, "[FAIL] Name-based ops skipped: symbol size unknown\n")
+	} else {
 		rawValue, readErr := c.ReadByName("MAIN.byByte", sym.Size)
 		if !testResult(report, "ReadByName MAIN.byByte", readErr) {
 			failed = true
@@ -274,7 +287,10 @@ func main() {
 	// 12. Atomic raw read/write using the symbol's index group and offset.
 	fmt.Fprintf(report, "\n### Raw ReadWrite\n\n")
 
-	if sym.Size > 0 {
+	if sym.Size == 0 {
+		failed = true
+		reportf(report, "[FAIL] Raw ReadWrite skipped: symbol size unknown\n")
+	} else {
 		rwData, rwErr := c.ReadWrite(sym.IGroup, sym.IOffset, sym.Size, []byte{45})
 		if !testResult(report, "ReadWrite MAIN.byByte", rwErr) {
 			failed = true
@@ -328,7 +344,7 @@ func main() {
 	// write back the state pair read from this same PLC.
 	fmt.Fprintf(report, "\n### ADS Control\n\n")
 
-	if err == nil {
+	if stateOK {
 		err = c.WriteControl(state.AdsState, state.DevState, nil)
 		if !testResult(report, "WriteControl using current state", err) {
 			failed = true
