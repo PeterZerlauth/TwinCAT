@@ -1,37 +1,22 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 #
-# run.sh — build and run the plcclient manual ADS CLI.
-#
-# plcclient talks to a live TwinCAT router + PLC (client-only; the router
-# and PLC must already be running). It builds the Go binary into this
-# folder, then invokes it with whatever arguments you pass.
+# run.sh — fetch the ADS library and run the plcclient test suite
+# against a live PLC. The router and PLC must already be running.
+# The full report and wire trace are written to output.md next to
+# this script (it grows while the run is in flight).
 #
 # Usage:
-#   ./cmd/plcclient/run.sh [flags] <command> [args]
-#
-# -netid defaults to the local machine (127.0.0.1.1.1; the word
-# "localhost" also works) and -port defaults to 851 (TwinCAT 3 PLC), so
-# the common local case needs no flags at all:
-#
-# Examples:
-#   ./cmd/plcclient/run.sh state
-#   ./cmd/plcclient/run.sh -symbol MAIN.x read
-#   ./cmd/plcclient/run.sh -symbol MAIN.x write 42
-#   ./cmd/plcclient/run.sh -netid 192.168.1.10.1.1 state   # remote PLC
-#
-# Commands: state, deviceinfo, info, list, read, write, watch, notify.
-# Run with no arguments to print full usage.
+#   ./cmd/plcclient/run.sh
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # .../cmd/plcclient
-REPO="$(cd "$HERE/../.." && pwd)"                      # repository root
-BIN="$HERE/plcclient"                                  # built in-folder, gitignored
+cd "$HERE"
 
-cd "$REPO"
+echo "== go get github.com/PeterZerlauth/TwinCAT@main =="
+go get github.com/PeterZerlauth/TwinCAT@main
 
-echo "== building plcclient =="
-go build -o "$BIN" ./cmd/plcclient/
+echo "== go run . > output.md =="
+go run . > output.md 2>&1
 
-echo "== running plcclient =="
-exec "$BIN" "$@"
+echo "== done: $HERE/output.md =="

@@ -32,53 +32,37 @@ git clone https://github.com/PeterZerlauth/TwinCAT.git
 cd TwinCAT
 ```
 
-`run.sh` builds the binary into `cmd/plcclient/` (gitignored) and passes
-every argument through — no separate install step.
+`run.sh` (Linux) / `run.ps1` (Windows) fetch the ADS library with
+`go get github.com/PeterZerlauth/TwinCAT@main`, run the full test
+suite against the PLC, and write the report plus wire trace to
+`output.md` next to the script.
 
 ### Executing program
 
 ```bash
-./cmd/plcclient/run.sh state                    # PLC state — the "is it up?" check
-./cmd/plcclient/run.sh -symbol MAIN.x read      # typed read
-./cmd/plcclient/run.sh -symbol MAIN.x write 42  # typed write
-./cmd/plcclient/run.sh -netid 192.168.1.10.1.1 state   # a PLC on another machine
+./cmd/plcclient/run.sh        # Linux
+.\run.ps1                     # Windows PowerShell
 ```
 
-Or build and run directly:
+Then inspect `cmd/plcclient/output.md` — every check is logged as
+`[PASS]`/`[FAIL]` with the raw ADS frames around it.
 
-```bash
-go build -o plcclient ./cmd/plcclient/
-./plcclient list
-```
+## What the suite covers
 
-With no arguments the tool prints its full usage.
+The run drives the full client API against `127.0.0.1.1.1:851` and logs
+every check as `[PASS]`/`[FAIL]`:
 
-## Flags
+1. Connect, ADS state, device state, device information.
+2. Symbol listing; typed read of every symbol on the PLC.
+3. Symbol info, typed read/write of `MAIN.byByte`.
+4. Data-type query, array read/write of `MAIN.arrDint`.
+5. Handle create/read/write/delete (0xF003/0xF005/0xF006).
+6. Name-based raw read/write (0xF004) and atomic ReadWrite.
+7. Cycle notifications: register, receive samples, delete.
+8. WriteControl without changing the PLC state.
 
-Flags may appear **before or after** the command word — `plcclient watch
--for 5s` works the same as `plcclient -for 5s watch`.
-
-| Flag | Default | Meaning |
-|---|---|---|
-| `-netid` | `127.0.0.1.1.1` | The PLC's AMS NetId (six-dot decimal). The word `localhost` (any case) is an alias for the local machine. |
-| `-router` | `127.0.0.1:48898` | TCP address of the TwinCAT router. |
-| `-port` | `851` | Target AMS port. `851` is the TwinCAT 3 PLC runtime; a TwinCAT 2 runtime uses `801`. |
-| `-symbol` | `MAIN.byByte` | Symbol to operate on. |
-| `-cycle` | `200ms` | Poll interval for `watch`, notification cycle for `notify`. |
-| `-for` | run until Ctrl-C | Stop after this long. |
-
-## Commands
-
-| Command | What it does |
-|---|---|
-| `state` | ADS state + device state of the target (the quickest "is the PLC running?" check). |
-| `deviceinfo` | Device identity: name, version, revision, build. |
-| `info` | Type, size, and handle of `-symbol`. |
-| `list` | The PLC's whole symbol table. |
-| `read` | Typed read of `-symbol` — the value comes back decoded (bool/int/float/string). |
-| `write <value>` | Typed write. Accepts `true`/`false`, integers, floats, quoted strings, or `0x…` hex bytes. |
-| `watch` | Poll-read `-symbol` on the `-cycle` interval — a live value monitor. |
-| `notify` | Subscribe to cycle notifications and print samples as they arrive. |
+The Markdown summary lands in `result.md`; the console log and wire trace
+in `output.md`.
 
 ## Test symbols
 
