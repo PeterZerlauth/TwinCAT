@@ -55,6 +55,8 @@ timeout `ads.DefaultTimeout` (5 s).
 float32/64) plus `string` (mapped to NUL-terminated STRING/WSTRING buffers);
 the symbol's ADS type and wire size are verified to match `T` before any
 traffic. Structs are not supported there — use `ReadStruct`/`WriteStruct`.
+They are package-level functions rather than methods because Go does not
+allow type parameters on methods (same shape as `binary.Read`).
 
 ## Raw and handle-based I/O
 

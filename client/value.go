@@ -62,6 +62,9 @@ func valueEntry[T any](c *Client, name string) (ads.SymbolEntry, uint32, error) 
 
 // ReadValue reads name and decodes the value as T. T
 // may be a scalar or a string.
+//
+// Package-level, not a method: Go forbids type
+// parameters on methods (like binary.Read).
 func ReadValue[T any](c *Client, name string) (T, error) {
 	var zero T
 	rv := reflect.ValueOf(&zero).Elem()
@@ -126,6 +129,9 @@ func readPlcStringValue[T any](c *Client, name string, rv reflect.Value) (T, err
 
 // WriteValue encodes v and writes it to name. T may
 // be a scalar or a string.
+//
+// Package-level, not a method: Go forbids type
+// parameters on methods (like binary.Read).
 func WriteValue[T any](c *Client, name string, v T) error {
 	rv := reflect.ValueOf(v)
 	switch rv.Kind() {
