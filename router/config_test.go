@@ -58,7 +58,6 @@ func TestParseConfigInvalid(t *testing.T) {
 		json string
 		want string // substring of the expected error
 	}{
-		{"missing NetId", `{"AmsRouter": {}}`, "NetId is required"},
 		{"malformed NetId", `{"AmsRouter": {"NetId": "1.2.3"}}`, "invalid net id"},
 		{"bad segment", `{"AmsRouter": {"NetId": "1.2.3.4.5.256.1"}}`, "invalid net id"},
 		{"bad type", `{"AmsRouter": {"NetId": "1.2.3.4.5.6", "RemoteConnections": [{"Name":"x","Address":"h","NetId":"1.2.3.4.5.7","Type":"UDP"}]}}`, "unsupported Type"},

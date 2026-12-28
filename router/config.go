@@ -2,7 +2,6 @@ package router
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 
@@ -106,11 +105,12 @@ func ParseConfig(data []byte) (*RouterConfig, error) {
 
 // validate checks the config invariants.
 func (c *RouterConfig) validate() error {
-	if c.AmsRouter.NetId == "" {
-		return errors.New("router: AmsRouter.NetId is required")
-	}
-	if _, err := ads.ParseNetId(c.AmsRouter.NetId); err != nil {
-		return fmt.Errorf("router: AmsRouter.NetId: %w", err)
+	// Empty NetId is valid: bind() derives one from
+	// the host at Start (zero-config).
+	if c.AmsRouter.NetId != "" {
+		if _, err := ads.ParseNetId(c.AmsRouter.NetId); err != nil {
+			return fmt.Errorf("router: AmsRouter.NetId: %w", err)
+		}
 	}
 	if c.AmsRouter.TcpPort == 0 {
 		c.AmsRouter.TcpPort = DefaultTcpPort
@@ -154,6 +154,21 @@ func (c *RouterConfig) validate() error {
 		}
 		seen[netId] = rc.Name
 	}
+	return nil
+}
+
+// applyDefaults fills the zero-config gaps: Name falls
+// back to the local hostname. NetId stays empty; bind()
+// derives it from the host at Start.
+func (c *RouterConfig) applyDefaults() error {
+	if c.AmsRouter.Name != "" {
+		return nil
+	}
+	h, err := os.Hostname()
+	if err != nil {
+		return fmt.Errorf("router: default Name: %w", err)
+	}
+	c.AmsRouter.Name = h
 	return nil
 }
 

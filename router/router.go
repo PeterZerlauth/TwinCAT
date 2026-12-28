@@ -4,7 +4,9 @@ package router
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net"
 	"sync"
@@ -41,15 +43,31 @@ type Router struct {
 }
 
 // NewRouter loads the router from a JSON config file.
+// A missing file selects zero-config defaults.
 func NewRouter(configPath string) (*Router, error) {
 	cfg, err := LoadConfig(configPath)
 	if err != nil {
-		return nil, fmt.Errorf("load config: %w", err)
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("load config: %w", err)
+		}
+		// Zero-config: no file; empty config with the
+		// standard port defaults.
+		cfg, err = ParseConfig([]byte("{}"))
+		if err != nil {
+			return nil, fmt.Errorf("zero-config defaults: %w", err)
+		}
 	}
-	netId, err := cfg.NetId()
-	if err != nil {
-		return nil, fmt.Errorf("parse netId: %w", err)
+	if err := cfg.applyDefaults(); err != nil {
+		return nil, err
 	}
+	var netId ads.NetId
+	if cfg.AmsRouter.NetId != "" {
+		netId, err = cfg.NetId()
+		if err != nil {
+			return nil, fmt.Errorf("parse netId: %w", err)
+		}
+	}
+	// Zero NetId: bind() derives it at Start.
 	r := newRouter(cfg.AmsRouter.Name, netId, cfg.ListenAddr())
 	r.tlsPort = cfg.AmsRouter.TlsPort
 	r.tlsConfig = cfg.AmsRouter.Tls.ToRuntime()

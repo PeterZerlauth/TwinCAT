@@ -37,11 +37,18 @@ address — never the loopback `127.0.0.1.1.1` (clients reach same-host
 servers through that alias regardless). Malformed input is an error; there
 is no silent-zero fallback.
 
+**Zero-config:** a missing config file is not an error — `NewRouter` falls
+back to defaults: `Name` = local hostname, `NetId` = the host's first
+non-loopback IPv4 + `.1.1` (derived at `Start`; startup fails with a clear
+error if no such address exists), `TcpPort` 48898, `TlsPort` 8016, Secure
+ADS off. A sparse config works the same way: absent fields take defaults,
+explicit values are kept.
+
 ## API
 
 | Method | Description |
 |---|---|
-| `NewRouter(configPath string) (*Router, error)` | Load JSON config, build the router. |
+| `NewRouter(configPath string) (*Router, error)` | Load JSON config, build the router; a missing file selects zero-config defaults. |
 | `NewRouterWithNetId(netId ads.NetId, listenAddr string) *Router` | Programmatic construction (tests, embedding). |
 | `Run() error` | Start and block until `Stop`. |
 | `Start() error` / `Wait()` | Async twin of `Run`. |

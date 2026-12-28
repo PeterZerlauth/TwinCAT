@@ -21,6 +21,63 @@ func TestRouterGetName(t *testing.T) {
 	}
 }
 
+// TestNewRouterZeroConfig: a missing config file falls
+// back to defaults instead of failing.
+func TestNewRouterZeroConfig(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "no-such-config.json")
+	r, err := NewRouter(missing)
+	if err != nil {
+		t.Fatalf("NewRouter(missing): %v", err)
+	}
+	host, _ := os.Hostname()
+	if r.Name() != host {
+		t.Errorf("Name() = %q, want hostname %q", r.Name(), host)
+	}
+	if r.ListenAddr() != ":48898" {
+		t.Errorf("ListenAddr() = %q, want :48898", r.ListenAddr())
+	}
+	if r.NetId() != (ads.NetId{}) {
+		t.Errorf("NetId() = %v, want zero (derived at Start)", r.NetId())
+	}
+}
+
+// TestNewRouterSparseConfig: a config without Name gets
+// the hostname default; explicit values are kept.
+func TestNewRouterSparseConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := `{"AmsRouter":{"TcpPort":12345}}`
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewRouter(path)
+	if err != nil {
+		t.Fatalf("NewRouter: %v", err)
+	}
+	host, _ := os.Hostname()
+	if r.Name() != host {
+		t.Errorf("Name() = %q, want hostname %q", r.Name(), host)
+	}
+	if r.ListenAddr() != ":12345" {
+		t.Errorf("ListenAddr() = %q, want :12345", r.ListenAddr())
+	}
+}
+
+// TestRouterZeroNetIdDerivesAtStart: a zero NetId is
+// derived from the host when Start binds.
+func TestRouterZeroNetIdDerivesAtStart(t *testing.T) {
+	if _, err := deriveNetId(); err != nil {
+		t.Skipf("no non-loopback IPv4 interface: %v", err)
+	}
+	r := NewRouterWithNetId(ads.NetId{}, "127.0.0.1:0")
+	if err := r.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = r.Stop() }()
+	if r.NetId() == (ads.NetId{}) {
+		t.Fatal("NetId still zero after Start")
+	}
+}
+
 // TestRouterFromConfigName loads a config file and
 // checks the getters against the parsed values.
 func TestRouterFromConfigName(t *testing.T) {
