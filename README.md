@@ -26,7 +26,10 @@ opening AMS ports on it. This repository mirrors that shape:
 - **[Protocol](ads/)** — the wire format itself: AMS
   NetIds, headers, frames, symbol entries, data types, RPC codecs.
 
-Runnable services: `cmd/adsrouter`, `cmd/adsserver`, `cmd/adsclient`.
+Runnable services: `cmd/adsrouter`, `cmd/adsserver`, `cmd/adsclient`;
+`cmd/plcclient` is a manual read/write tool for a live PLC — the test
+symbols it expects live in `integration/realtc/plc/` (a copy ships in
+`cmd/plcclient/`).
 
 ## Quick start
 

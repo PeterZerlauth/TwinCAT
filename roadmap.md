@@ -1106,7 +1106,10 @@ Everything needed before tagging a first (1.0.0) release:
 - [ ] **Final real-TwinCAT re-verify by user** (`-tags realtc`; cannot be
       done from the sandbox) — the last step before tagging v1.0.0. On the
       Windows machine: `go test -tags realtc ./integration/realtc/` with
-      `REALTC_NETID` set. Covers DEVICE_INFO, state read,
+      `REALTC_NETID` set. Manual spot-checks: `cmd/plcclient` (read/write/
+      state/notify against the live router+PLC); the PLC-side test symbols
+      are declared in `integration/realtc/plc/realtc_test_symbols.st`
+      (copy: `cmd/plcclient/realtc_test_symbols.st`). Covers DEVICE_INFO, state read,
       reads/writes (name, handle, raw, typed, atomic ReadWrite), symbol
       info/upload/download, notifications (cycle + on-change), RPC, file
       service, and process spawning; invasive tests are env-gated
