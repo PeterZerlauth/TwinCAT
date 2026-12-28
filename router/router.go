@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/logging"
 )
 
 // Router is the central AMS router service.
@@ -18,6 +19,10 @@ type Router struct {
 	name       string    // log label (NewRouter); empty when built via NewRouterWithNetId
 	netId      ads.NetId // this router's AMS NetId (derived at Start when zero)
 	listenAddr string    // e.g. ":48898"
+
+	// log is this router's own protocol logger, off by
+	// default; assigned once in newRouter, never nil.
+	log *logging.Logger
 
 	mu      sync.Mutex
 	ports   map[uint16]*portEntry      // registered local AMS ports
@@ -63,6 +68,7 @@ func newRouter(name string, netId ads.NetId, listenAddr string) *Router {
 		name:       name,
 		netId:      netId,
 		listenAddr: listenAddr,
+		log:        logging.New(),
 		ports:      make(map[uint16]*portEntry),
 		routes:     make(map[ads.NetId]*route),
 		pending:    make(map[pendingKey]*pendingReq),
@@ -72,6 +78,10 @@ func newRouter(name string, netId ads.NetId, listenAddr string) *Router {
 
 // Name returns the router's log label.
 func (r *Router) Name() string { return r.name }
+
+// Logging turns this router's protocol logging on or
+// off; off by default. Console (stderr) output only.
+func (r *Router) Logging(on bool) { r.log.Enable(on) }
 
 // logf logs a router-scoped message, prefixed with
 // the router's name when set.

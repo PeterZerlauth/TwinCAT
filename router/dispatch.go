@@ -26,6 +26,10 @@ type pendingReq struct {
 // dispatch routes one request frame to a local port,
 // or to a remote route.
 func (r *Router) dispatch(src *amsConn, hdr ads.Header, payload []byte) {
+	if r.log.Enabled() {
+		r.log.Logf("req target=%s:%d cmd=0x%04X len=%d invokeId=%d",
+			hdr.TargetNetId, hdr.TargetPort, hdr.CmdId, len(payload), hdr.InvokeId)
+	}
 	target := r.resolveTarget(src, hdr.TargetNetId)
 
 	if target == r.netId {
