@@ -8,3 +8,4 @@
 *.cc  linguist-vendored
 *.cxx linguist-vendored
 *.cs  linguist-vendored
+*.sh  linguist-vendored
