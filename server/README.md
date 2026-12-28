@@ -83,7 +83,7 @@ example lives in `cmd/adsserver`.
 | `AddSymbol(name string, dataType uint32, value any) error` | Writable symbol; `[]byte` is the raw image, else encoded by type. |
 | `AddReadOnlySymbol(name string, dataType uint32, value any) error` | Rejects WRITE/WRITE_CONTROL. |
 | `AddSymbolWithTypeName(name, dataType uint32, typeName string, value any) error` | Explicit PLC type name (e.g. enums). |
-| `AddReflectSymbol(name string, value any) error` | Wire layout from the value's Go type; a pointer source binds the value live (reads encode from, writes decode into it). |
+| `AddReflectSymbol(name string, value any) error` | Wire layout from the value's Go type under the table's pack mode (captured at Add time); a pointer source binds the value live (reads encode from, writes decode into it). |
 | `AddReadOnlyReflectSymbol(name string, value any) error` | Reflect symbol, write-protected. |
 | `AddStringSymbol(name string, size int, value string) error` | STRING buffer (+ read-only variant). |
 | `AddWStringSymbol(name string, size int, value string) error` | WSTRING buffer (UTF-16, size even ≥ 2; + read-only variant). |

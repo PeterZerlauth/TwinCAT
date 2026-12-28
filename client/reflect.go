@@ -10,9 +10,9 @@ import (
 // Typed reflection support: ReadReflect/WriteReflect move
 // values across the wire using a Go type's layout.
 
-// ReadReflect reads a symbol and decodes it into ptr.
-// ptr must be a non-nil pointer to a fixed-layout value;
-// the symbol's type and size must match the target's.
+// ReadReflect reads a symbol and decodes it into ptr,
+// a non-nil pointer to a fixed-layout value; the layout
+// is the client's pack mode (SetPackMode).
 func (c *Client) ReadReflect(name string, ptr any) error {
 	rv := reflect.ValueOf(ptr)
 	if !rv.IsValid() || rv.Kind() != reflect.Ptr || rv.IsNil() {
@@ -21,8 +21,9 @@ func (c *Client) ReadReflect(name string, ptr any) error {
 	if rv.Type().Elem().Kind() == reflect.Ptr {
 		return fmt.Errorf("client.ReadReflect: %s: pointer-to-pointer not supported", name)
 	}
+	layout := c.structPackMode()
 	base := rv.Type().Elem()
-	dt, size, ok := ads.ReflectType(base)
+	dt, size, ok := ads.ReflectType(layout, base)
 	if !ok {
 		return fmt.Errorf("client.ReadReflect: %s: %s has no fixed wire layout", name, base)
 	}
@@ -43,18 +44,19 @@ func (c *Client) ReadReflect(name string, ptr any) error {
 	if err != nil {
 		return err
 	}
-	return ads.ReflectDecode(base, rv.Elem(), data)
+	return ads.ReflectDecode(layout, base, rv.Elem(), data)
 }
 
 // WriteReflect encodes value by its Go type and writes
 // it to the symbol. value may be a pointer or a plain
-// value; the symbol's type and size must match.
+// value; the layout is the client's pack mode.
 func (c *Client) WriteReflect(name string, value any) error {
 	base, src, err := ads.ReflectBase(value)
 	if err != nil {
 		return fmt.Errorf("client.WriteReflect: %s: %w", name, err)
 	}
-	dt, size, ok := ads.ReflectType(base)
+	layout := c.structPackMode()
+	dt, size, ok := ads.ReflectType(layout, base)
 	if !ok {
 		return fmt.Errorf("client.WriteReflect: %s: %s has no fixed wire layout", name, base)
 	}
@@ -65,7 +67,7 @@ func (c *Client) WriteReflect(name string, value any) error {
 	if err := reflectDrift(name, entry, dt, size); err != nil {
 		return err
 	}
-	data, err := ads.ReflectEncode(base, src)
+	data, err := ads.ReflectEncode(layout, base, src)
 	if err != nil {
 		return fmt.Errorf("client.WriteReflect: %s: %w", name, err)
 	}

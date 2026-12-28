@@ -3,6 +3,17 @@
 ## [Unreleased — 2026-12-28]
 
 ### Added
+- **Alignment-aware reflection codec**: `ads.ReflectType`/`ReflectEncode`/
+  `ReflectDecode` take an explicit `ads.StructLayout` (layout-first, like
+  `EncodeStructValue`). `LayoutAligned` (the TC3 default) pads each struct
+  field to its natural alignment — strings/char arrays align to 1, nested
+  structs to their largest member's alignment capped at 8 — and rounds the
+  image up; `LayoutPacked` keeps the old tight behavior. Server
+  `AddReflectSymbol`/`AddReadOnlyReflectSymbol` capture the table's pack
+  mode at Add time (later `SetPackMode` does not relayout existing
+  symbols, mirroring struct symbols); client `ReadReflect`/`WriteReflect`
+  follow the client's `SetPackMode`. Breaking: the three `ads.Reflect*`
+  functions gained a leading `layout` parameter.
 - **Nested STRUCT fields in the positional struct API**: `ads.StructField`
   now accepts BIGTYPE members — either a nested `[]StructField`
   (`ads.NestedStructField`) or a raw `[]byte` sub-image

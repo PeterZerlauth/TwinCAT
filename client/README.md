@@ -75,8 +75,8 @@ timeout `ads.DefaultTimeout` (5 s).
 | `ReadStructAuto(name string) ([]StructMember, error)` | Decode a struct from the server's 0xF00E data type registry — no positional field spec; nested members are `[]StructMember`. |
 | `WriteStructAuto(name string, members []StructMember) error` | Encode members onto the registry layout by name and write the whole image. |
 | `SetPackMode(layout ads.StructLayout)` | Set the layout `ReadStruct`/`WriteStruct` use; default `LayoutAligned` (TC3), `LayoutPacked` for pack_mode '0'/'1' DUTs. |
-| `ReadReflect(name string, ptr any) error` | Read into a Go value (non-nil pointer); the symbol's type and size must match the target's layout. |
-| `WriteReflect(name string, value any) error` | Write a Go value (pointer or plain); encoded by its type's layout. |
+| `ReadReflect(name string, ptr any) error` | Read into a Go value (non-nil pointer) under the client's pack mode; the symbol's type and size must match the target's layout. |
+| `WriteReflect(name string, value any) error` | Write a Go value (pointer or plain); encoded by its type's layout under the client's pack mode. |
 
 `ReadValue`/`WriteValue` accept the 11 scalar Go types (bool, int/uint 8–64,
 float32/64) plus `string` (mapped to NUL-terminated STRING/WSTRING buffers);

@@ -15,18 +15,19 @@ import (
 // serialises encode/decode; the owner guards their own
 // concurrent access to the value.
 type liveSym struct {
-	typ reflect.Type
-	val reflect.Value // settable view of the owner's value
+	typ    reflect.Type
+	val    reflect.Value // settable view of the owner's value
+	layout ads.StructLayout
 }
 
 // encode packs the live value into its wire image.
 func (l *liveSym) encode() ([]byte, error) {
-	return ads.ReflectEncode(l.typ, l.val)
+	return ads.ReflectEncode(l.layout, l.typ, l.val)
 }
 
 // decode unpacks data into the owner's Go value.
 func (l *liveSym) decode(data []byte) error {
-	return ads.ReflectDecode(l.typ, l.val, data)
+	return ads.ReflectDecode(l.layout, l.typ, l.val, data)
 }
 
 // readValue returns s.Value, re-encoding live symbols so
@@ -45,21 +46,24 @@ func (s *Symbol) readValue() ([]byte, error) {
 }
 
 // AddReflectSymbol registers a symbol whose wire layout
-// comes from value's Go type; a pointer source binds it
-// live (reads encode from, writes decode into the value).
-// A plain value is encoded once as a snapshot.
+// comes from value's Go type and the table's pack mode;
+// a pointer source binds it live. A plain value is
+// encoded once as a snapshot.
 func (t *SymbolTable) AddReflectSymbol(name string, value any, writable bool) (*Symbol, error) {
+	t.mu.Lock()
+	layout := t.packMode
+	t.mu.Unlock()
 	base, src, err := ads.ReflectBase(value)
 	if err != nil {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
 			"add symbol "+strconv.Quote(name)+": "+err.Error())
 	}
-	dt, _, ok := ads.ReflectType(base)
+	dt, _, ok := ads.ReflectType(layout, base)
 	if !ok {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
 			fmt.Sprintf("add symbol %s: %s has no fixed wire layout", strconv.Quote(name), base))
 	}
-	image, err := ads.ReflectEncode(base, src)
+	image, err := ads.ReflectEncode(layout, base, src)
 	if err != nil {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
 			"add symbol "+strconv.Quote(name)+": "+err.Error())
@@ -85,7 +89,7 @@ func (t *SymbolTable) AddReflectSymbol(name string, value any, writable bool) (*
 	// A pointer source is addressable: bind it live so
 	// reads encode from and writes decode into the value.
 	if src.CanAddr() {
-		s.live = &liveSym{typ: base, val: src}
+		s.live = &liveSym{typ: base, val: src, layout: layout}
 	}
 	t.symbols[name] = s
 	t.order = append(t.order, s)

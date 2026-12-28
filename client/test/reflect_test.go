@@ -269,3 +269,100 @@ func TestWriteReflectErrors(t *testing.T) {
 		t.Error("WriteReflect across a type mismatch should fail")
 	}
 }
+
+// rfMixed puts a bool before an int32: packed 5,
+// aligned 8 (the int32 aligns to 4).
+type rfMixed struct {
+	B bool
+	X int32
+}
+
+// rfMixedBlob is a BIGTYPE info blob of the given size.
+func rfMixedBlob(size uint32) []byte {
+	return symEntryBlob("MAIN.mx", "BIGTYPE", 200, size, ads.BIGTYPE)
+}
+
+// TestReadReflectPackMode: ReadReflect/WriteReflect move
+// values with the client's pack mode; a size mismatch
+// fails loudly instead of guessing the layout.
+func TestReadReflectPackMode(t *testing.T) {
+	// The default is aligned: B @0, pad, X @4.
+	alignedImg := []byte{1, 0, 0, 0, 7, 0, 0, 0}
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			group, _, _, _ := parseReadReq(t, payload)
+			switch group {
+			case ads.IGrpSymHndByName:
+				return &fakeResp{payload: readDataPayload(u32LE(2))}
+			case ads.IGrpSymInfoByNameEx:
+				return &fakeResp{payload: readDataPayload(rfMixedBlob(8))}
+			case ads.IGrpSymValByHnd:
+				return &fakeResp{payload: readDataPayload(alignedImg)}
+			}
+		case ads.CmdWrite:
+			_, _, _, data := parseReadReq(t, payload)
+			if !bytes.Equal(data, alignedImg) {
+				t.Errorf("write data = %x, want %x", data, alignedImg)
+			}
+			return &fakeResp{payload: okResult4()}
+		}
+		return nil
+	})
+	var m rfMixed
+	if err := c.ReadReflect("MAIN.mx", &m); err != nil {
+		t.Fatalf("ReadReflect: %v", err)
+	}
+	if m != (rfMixed{B: true, X: 7}) {
+		t.Errorf("ReadReflect = %+v, want {true 7}", m)
+	}
+	if err := c.WriteReflect("MAIN.mx", rfMixed{B: true, X: 7}); err != nil {
+		t.Fatalf("WriteReflect: %v", err)
+	}
+
+	// Packed mode reads the tight 5-byte image.
+	packedImg := []byte{1, 7, 0, 0, 0}
+	p := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		switch group {
+		case ads.IGrpSymHndByName:
+			return &fakeResp{payload: readDataPayload(u32LE(2))}
+		case ads.IGrpSymInfoByNameEx:
+			return &fakeResp{payload: readDataPayload(rfMixedBlob(5))}
+		case ads.IGrpSymValByHnd:
+			return &fakeResp{payload: readDataPayload(packedImg)}
+		}
+		return nil
+	})
+	p.SetPackMode(ads.LayoutPacked)
+	var m2 rfMixed
+	if err := p.ReadReflect("MAIN.mx", &m2); err != nil {
+		t.Fatalf("packed ReadReflect: %v", err)
+	}
+	if m2 != (rfMixed{B: true, X: 7}) {
+		t.Errorf("packed ReadReflect = %+v, want {true 7}", m2)
+	}
+
+	// Packed mode rejects the aligned 8-byte symbol.
+	drift := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		switch group {
+		case ads.IGrpSymHndByName:
+			return &fakeResp{payload: readDataPayload(u32LE(2))}
+		case ads.IGrpSymInfoByNameEx:
+			return &fakeResp{payload: readDataPayload(rfMixedBlob(8))}
+		}
+		return nil
+	})
+	drift.SetPackMode(ads.LayoutPacked)
+	var m3 rfMixed
+	if err := drift.ReadReflect("MAIN.mx", &m3); err == nil {
+		t.Error("ReadReflect packed across an aligned symbol should fail")
+	}
+}

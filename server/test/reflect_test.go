@@ -17,6 +17,13 @@ type rfPoint struct {
 	Y int32
 }
 
+// rfMixed puts a bool before an int32: packed 5,
+// aligned 8 (the int32 aligns to 4).
+type rfMixed struct {
+	B bool
+	X int32
+}
+
 // rfBig crosses cowCopyThreshold to exercise the
 // two-phase write paths.
 type rfBig struct {
@@ -357,5 +364,54 @@ func TestAddAcceptsGoValues(t *testing.T) {
 	// A string is rejected (buffer size unknown).
 	if err := s.AddSymbol("MAIN.str", ads.STRING, "hi"); err == nil {
 		t.Error("AddSymbol with a string should fail")
+	}
+}
+
+// TestReflectSymbolPackMode: reflect symbols encode with
+// the table's pack mode, captured when the symbol is
+// added; later SetPackMode calls do not relayout them.
+func TestReflectSymbolPackMode(t *testing.T) {
+	s := testServer(t)
+	// The default layout is aligned, the TC3 default.
+	p := &rfMixed{B: true, X: 7}
+	if err := s.AddReflectSymbol("MAIN.mixed", p); err != nil {
+		t.Fatalf("AddReflectSymbol: %v", err)
+	}
+	sym, err := s.Table().Get("MAIN.mixed")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	// B @0, three pad bytes, X @4.
+	want := []byte{1, 0, 0, 0, 7, 0, 0, 0}
+	if !bytes.Equal(sym.Value, want) {
+		t.Errorf("Value = %x, want %x", sym.Value, want)
+	}
+	// A wire write decodes through the aligned layout.
+	newImg := []byte{0, 0, 0, 0, 9, 0, 0, 0}
+	_, resp := call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 6, 8, newImg...))
+	if code := rpcResult(t, resp); code != 0 {
+		t.Errorf("write result = 0x%X, want 0", code)
+	}
+	if *p != (rfMixed{B: false, X: 9}) {
+		t.Errorf("live value = %+v, want {false 9}", *p)
+	}
+	// SetPackMode after the add leaves MAIN.mixed aligned.
+	s.SetPackMode(ads.LayoutPacked)
+	q := &rfMixed{B: true, X: 7}
+	if err := s.AddReflectSymbol("MAIN.mixedPacked", q); err != nil {
+		t.Fatalf("AddReflectSymbol packed: %v", err)
+	}
+	sym, err = s.Table().Get("MAIN.mixedPacked")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	// The packed image is tight: B @0, X @1.
+	if wantPacked := []byte{1, 7, 0, 0, 0}; !bytes.Equal(sym.Value, wantPacked) {
+		t.Errorf("packed Value = %x, want %x", sym.Value, wantPacked)
+	}
+	// The earlier symbol still re-encodes aligned.
+	_, resp = call(t, s, ads.CmdRead, readPayload(ads.IGrpSymValByHnd, 6, 8))
+	if data := rpcRespData(t, resp); !bytes.Equal(data, newImg) {
+		t.Errorf("read = %x, want the aligned image %x", data, newImg)
 	}
 }

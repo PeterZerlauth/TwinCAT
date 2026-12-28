@@ -55,9 +55,6 @@ func TestReflectType(t *testing.T) {
 		{reflect.TypeOf([4]uint16{}), WSTRING, 8, true},
 		{reflect.TypeOf([3]int32{}), BIGTYPE, 12, true},
 		{reflect.TypeOf([2][3]int32{}), BIGTYPE, 24, true},
-		{reflect.TypeOf(rfInner{}), BIGTYPE, 3, true},
-		{reflect.TypeOf(rfGolden{}), BIGTYPE, 13, true},
-		{reflect.TypeOf(rfRich{}), BIGTYPE, 8 + 8 + 6 + 6 + 3 + 12 + 6, true},
 		{reflect.TypeOf(rfGear(0)), INT, 2, true},
 		// Unsupported: variable-size, ambiguous, or empty.
 		{reflect.TypeOf([]int32{}), 0, 0, false},
@@ -74,25 +71,76 @@ func TestReflectType(t *testing.T) {
 		{reflect.TypeOf((chan int32)(nil)), 0, 0, false},
 		{reflect.TypeOf((*int32)(nil)), 0, 0, false},
 	}
+	// The rows above are layout-invariant: both layouts
+	// must agree on every one of them.
+	for _, layout := range []StructLayout{LayoutPacked, LayoutAligned} {
+		for _, c := range cases {
+			dt, size, ok := ReflectType(layout, c.goType)
+			if ok != c.ok {
+				t.Errorf("ReflectType(%s) ok = %v, want %v", c.goType, ok, c.ok)
+				continue
+			}
+			if !ok {
+				continue
+			}
+			if dt != c.dt || size != c.size {
+				t.Errorf("ReflectType(%s) = 0x%X/%d, want 0x%X/%d",
+					c.goType, dt, size, c.dt, c.size)
+			}
+		}
+	}
+}
+
+// rfMixed puts a bool before an int32: packed 5,
+// aligned 8 (the int32 aligns to 4).
+type rfMixed struct {
+	B bool
+	X int32
+}
+
+// rfNest pins the Beckhoff nested rule: the inner
+// struct aligns to its largest member (4), not 8.
+type rfNest struct {
+	S  int8
+	In struct {
+		A int32
+		B int32
+		C int32
+	}
+}
+
+// TestReflectTypeLayouts pins the composite wire sizes
+// under both layouts.
+func TestReflectTypeLayouts(t *testing.T) {
+	cases := []struct {
+		goType  reflect.Type
+		packed  int
+		aligned int
+	}{
+		{reflect.TypeOf(rfInner{}), 3, 4},
+		{reflect.TypeOf(rfGolden{}), 13, 16},
+		{reflect.TypeOf(rfRich{}), 49, 56},
+		{reflect.TypeOf(rfNamed{}), 10, 16},
+		{reflect.TypeOf(rfMixed{}), 5, 8},
+		{reflect.TypeOf(rfNest{}), 13, 16},
+	}
 	for _, c := range cases {
-		dt, size, ok := ReflectType(c.goType)
-		if ok != c.ok {
-			t.Errorf("ReflectType(%s) ok = %v, want %v", c.goType, ok, c.ok)
-			continue
+		_, ps, ok := ReflectType(LayoutPacked, c.goType)
+		if !ok || ps != c.packed {
+			t.Errorf("ReflectType(packed, %s) = %d bytes (%v), want %d",
+				c.goType, ps, ok, c.packed)
 		}
-		if !ok {
-			continue
-		}
-		if dt != c.dt || size != c.size {
-			t.Errorf("ReflectType(%s) = 0x%X/%d, want 0x%X/%d",
-				c.goType, dt, size, c.dt, c.size)
+		_, as, ok := ReflectType(LayoutAligned, c.goType)
+		if !ok || as != c.aligned {
+			t.Errorf("ReflectType(aligned, %s) = %d bytes (%v), want %d",
+				c.goType, as, ok, c.aligned)
 		}
 	}
 }
 
 func TestReflectEncodeGolden(t *testing.T) {
 	v := rfGolden{A: 7, B: true, C: [4]byte{'h', 'i', 0, 0}, D: 1.5}
-	got, err := ReflectEncode(reflect.TypeOf(v), reflect.ValueOf(v))
+	got, err := ReflectEncode(LayoutPacked, reflect.TypeOf(v), reflect.ValueOf(v))
 	if err != nil {
 		t.Fatalf("ReflectEncode: %v", err)
 	}
@@ -107,6 +155,67 @@ func TestReflectEncodeGolden(t *testing.T) {
 	}
 }
 
+// TestReflectEncodeGoldenAligned pins the TC3 default
+// layout: D aligns to 4, so three pad bytes follow C.
+func TestReflectEncodeGoldenAligned(t *testing.T) {
+	v := rfGolden{A: 7, B: true, C: [4]byte{'h', 'i', 0, 0}, D: 1.5}
+	got, err := ReflectEncode(LayoutAligned, reflect.TypeOf(v), reflect.ValueOf(v))
+	if err != nil {
+		t.Fatalf("ReflectEncode: %v", err)
+	}
+	want := []byte{
+		7, 0, 0, 0, // A @0
+		1,              // B @4
+		'h', 'i', 0, 0, // C @5 (strings align to 1)
+		0, 0, 0, // pad @9
+		0x00, 0x00, 0xC0, 0x3F, // D @12
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("image = %x, want %x", got, want)
+	}
+	// The padding gaps stay zero on decode too.
+	var back rfGolden
+	if err := ReflectDecode(LayoutAligned, reflect.TypeOf(back),
+		reflect.ValueOf(&back).Elem(), got); err != nil {
+		t.Fatalf("ReflectDecode: %v", err)
+	}
+	if back != v {
+		t.Errorf("round-trip = %+v, want %+v", back, v)
+	}
+}
+
+// TestReflectEncodeGoldenNested pins the Beckhoff nested
+// rule on the wire: In aligns to 4 (its largest member),
+// not min(12, 8) = 8.
+func TestReflectEncodeGoldenNested(t *testing.T) {
+	v := rfNest{S: 3, In: struct {
+		A int32
+		B int32
+		C int32
+	}{A: 1, B: 2, C: 3}}
+	got, err := ReflectEncode(LayoutAligned, reflect.TypeOf(v), reflect.ValueOf(v))
+	if err != nil {
+		t.Fatalf("ReflectEncode: %v", err)
+	}
+	want := []byte{
+		3, 0, 0, 0, // S @0, pad @1..3
+		1, 0, 0, 0, // A @4
+		2, 0, 0, 0, // B @8
+		3, 0, 0, 0, // C @12
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("image = %x, want %x", got, want)
+	}
+	packed, err := ReflectEncode(LayoutPacked, reflect.TypeOf(v), reflect.ValueOf(v))
+	if err != nil {
+		t.Fatalf("ReflectEncode packed: %v", err)
+	}
+	wantPacked := []byte{3, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0}
+	if !bytes.Equal(packed, wantPacked) {
+		t.Errorf("packed image = %x, want %x", packed, wantPacked)
+	}
+}
+
 func TestReflectRoundTrip(t *testing.T) {
 	v := rfRich{
 		I:      -1234567890123,
@@ -118,28 +227,31 @@ func TestReflectRoundTrip(t *testing.T) {
 		Nested: [2]rfInner{{X: 1, Y: 2}, {X: -3, Y: 4}},
 	}
 	typ := reflect.TypeOf(v)
-	img, err := ReflectEncode(typ, reflect.ValueOf(v))
-	if err != nil {
-		t.Fatalf("ReflectEncode: %v", err)
-	}
-	// Encoding is deterministic.
-	again, err := ReflectEncode(typ, reflect.ValueOf(v))
-	if err != nil || !bytes.Equal(img, again) {
-		t.Fatalf("re-encode differs: %v", err)
-	}
-	var back rfRich
-	if err := ReflectDecode(typ, reflect.ValueOf(&back).Elem(), img); err != nil {
-		t.Fatalf("ReflectDecode: %v", err)
-	}
-	if back != v {
-		t.Errorf("round-trip = %+v, want %+v", back, v)
+	// Both layouts round-trip; images differ, values don't.
+	for _, layout := range []StructLayout{LayoutPacked, LayoutAligned} {
+		img, err := ReflectEncode(layout, typ, reflect.ValueOf(v))
+		if err != nil {
+			t.Fatalf("ReflectEncode: %v", err)
+		}
+		// Encoding is deterministic.
+		again, err := ReflectEncode(layout, typ, reflect.ValueOf(v))
+		if err != nil || !bytes.Equal(img, again) {
+			t.Fatalf("re-encode differs: %v", err)
+		}
+		var back rfRich
+		if err := ReflectDecode(layout, typ, reflect.ValueOf(&back).Elem(), img); err != nil {
+			t.Fatalf("ReflectDecode: %v", err)
+		}
+		if back != v {
+			t.Errorf("round-trip = %+v, want %+v", back, v)
+		}
 	}
 }
 
 func TestReflectCharArrays(t *testing.T) {
 	// [N]byte passes through raw, NULs included.
 	v := rfGolden{C: [4]byte{'a', 0, 'b', 0}}
-	img, err := ReflectEncode(reflect.TypeOf(v.C), reflect.ValueOf(v.C))
+	img, err := ReflectEncode(LayoutPacked, reflect.TypeOf(v.C), reflect.ValueOf(v.C))
 	if err != nil {
 		t.Fatalf("encode [4]byte: %v", err)
 	}
@@ -148,7 +260,7 @@ func TestReflectCharArrays(t *testing.T) {
 		t.Errorf("image = %x, want %x", img, want)
 	}
 	var back [4]byte
-	if err := ReflectDecode(reflect.TypeOf(back), reflect.ValueOf(&back).Elem(), img); err != nil {
+	if err := ReflectDecode(LayoutPacked, reflect.TypeOf(back), reflect.ValueOf(&back).Elem(), img); err != nil {
 		t.Fatalf("decode [4]byte: %v", err)
 	}
 	if back != v.C {
@@ -157,7 +269,7 @@ func TestReflectCharArrays(t *testing.T) {
 
 	// [N]uint16 rides little-endian.
 	w := [3]uint16{0x0068, 0x0069, 0}
-	img, err = ReflectEncode(reflect.TypeOf(w), reflect.ValueOf(w))
+	img, err = ReflectEncode(LayoutPacked, reflect.TypeOf(w), reflect.ValueOf(w))
 	if err != nil {
 		t.Fatalf("encode [3]uint16: %v", err)
 	}
@@ -171,7 +283,7 @@ func TestReflectNamedTypeDecode(t *testing.T) {
 	// A named int16 type decodes via conversion.
 	img := []byte{0xF9, 0xFF}
 	var g rfGear
-	if err := ReflectDecode(reflect.TypeOf(g), reflect.ValueOf(&g).Elem(), img); err != nil {
+	if err := ReflectDecode(LayoutPacked, reflect.TypeOf(g), reflect.ValueOf(&g).Elem(), img); err != nil {
 		t.Fatalf("ReflectDecode: %v", err)
 	}
 	if g != rfGear(-7) {
@@ -182,33 +294,33 @@ func TestReflectNamedTypeDecode(t *testing.T) {
 func TestReflectErrors(t *testing.T) {
 	sliceT := reflect.TypeOf([]int32{})
 	rv := reflect.ValueOf([]int32{1})
-	if _, err := ReflectEncode(sliceT, rv); err == nil {
+	if _, err := ReflectEncode(LayoutPacked, sliceT, rv); err == nil {
 		t.Errorf("encode of slice should fail")
 	}
-	if err := ReflectDecode(sliceT, rv, nil); err == nil {
+	if err := ReflectDecode(LayoutPacked, sliceT, rv, nil); err == nil {
 		t.Errorf("decode of slice should fail")
 	}
 
 	// Type mismatch and invalid values.
 	gt := reflect.TypeOf(rfGolden{})
-	if _, err := ReflectEncode(gt, reflect.ValueOf(rfInner{})); err == nil {
+	if _, err := ReflectEncode(LayoutPacked, gt, reflect.ValueOf(rfInner{})); err == nil {
 		t.Errorf("encode with wrong type should fail")
 	}
-	if _, err := ReflectEncode(gt, reflect.Value{}); err == nil {
+	if _, err := ReflectEncode(LayoutPacked, gt, reflect.Value{}); err == nil {
 		t.Errorf("encode with invalid value should fail")
 	}
 
 	// Decode: wrong size, unsettable target.
-	img, err := ReflectEncode(gt, reflect.ValueOf(rfGolden{}))
+	img, err := ReflectEncode(LayoutPacked, gt, reflect.ValueOf(rfGolden{}))
 	if err != nil {
 		t.Fatalf("encode: %v", err)
 	}
 	var g rfGolden
-	if err := ReflectDecode(gt, reflect.ValueOf(&g).Elem(), img[:len(img)-1]); err == nil {
+	if err := ReflectDecode(LayoutPacked, gt, reflect.ValueOf(&g).Elem(), img[:len(img)-1]); err == nil {
 		t.Errorf("short image should fail")
 	}
 	// A non-addressable value cannot be decoded into.
-	if err := ReflectDecode(gt, reflect.ValueOf(g), img); err == nil {
+	if err := ReflectDecode(LayoutPacked, gt, reflect.ValueOf(g), img); err == nil {
 		t.Errorf("unsettable target should fail")
 	}
 }
@@ -249,7 +361,7 @@ type rfNamed struct {
 
 func TestReflectNamedEncode(t *testing.T) {
 	// A top-level named scalar encodes as its base form.
-	img, err := ReflectEncode(reflect.TypeOf(rfGear(0)), reflect.ValueOf(rfGear(-7)))
+	img, err := ReflectEncode(LayoutPacked, reflect.TypeOf(rfGear(0)), reflect.ValueOf(rfGear(-7)))
 	if err != nil {
 		t.Fatalf("encode rfGear: %v", err)
 	}
@@ -259,7 +371,7 @@ func TestReflectNamedEncode(t *testing.T) {
 
 	// Named struct fields encode as their base forms.
 	v := rfNamed{G: rfGear(-7), F: 1.5}
-	img, err = ReflectEncode(reflect.TypeOf(v), reflect.ValueOf(v))
+	img, err = ReflectEncode(LayoutPacked, reflect.TypeOf(v), reflect.ValueOf(v))
 	if err != nil {
 		t.Fatalf("encode rfNamed: %v", err)
 	}
@@ -268,7 +380,7 @@ func TestReflectNamedEncode(t *testing.T) {
 		t.Errorf("image = %x, want %x", img, want)
 	}
 	var back rfNamed
-	if err := ReflectDecode(reflect.TypeOf(back), reflect.ValueOf(&back).Elem(), img); err != nil {
+	if err := ReflectDecode(LayoutPacked, reflect.TypeOf(back), reflect.ValueOf(&back).Elem(), img); err != nil {
 		t.Fatalf("decode rfNamed: %v", err)
 	}
 	if back != v {
