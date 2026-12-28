@@ -133,22 +133,77 @@ func (c *Client) portConnect() error {
 // readLoop decodes frames until the connection dies
 // or Close is called; pushes go to dispatchPush.
 func (c *Client) readLoop(conn net.Conn) {
-	// Buffer the conn: DecodeFrame does three small
-	// reads per frame; bufio turns them into one syscall.
+	// Buffer the conn: the header and payload reads are
+	// small; bufio turns them into fewer syscalls.
 	rd := bufio.NewReader(conn)
 	for {
-		hdr, payload, err := ads.DecodeFrame(rd)
+		hdr, payloadLen, err := ads.ReadFrameHeader(rd)
 		if err != nil {
 			return
 		}
 		if hdr.CmdId == ads.CmdDevNote {
-			c.dispatchPush(payload)
+			f, err := c.recvFresh(rd, hdr, payloadLen)
+			if err != nil {
+				return
+			}
+			c.dispatchPush(f.payload)
 			continue
 		}
+		f, err := c.recvResponse(rd, hdr, payloadLen)
+		if err != nil {
+			return
+		}
 		select {
-		case c.resp <- ads.Frame{Header: hdr, Payload: payload}:
+		case c.resp <- f:
 		case <-c.closedCh:
 			return
 		}
 	}
+}
+
+// recvResponse reads one response payload, into the armed
+// decode target when the frame matches it.
+func (c *Client) recvResponse(
+	rd io.Reader,
+	hdr ads.Header,
+	payloadLen int,
+) (respFrame, error) {
+	c.decodeMu.Lock()
+	target, pfxLen, pending := c.decodeTarget, c.decodePrefixLen, c.pendingInvokeId
+	matched := pending != 0 && hdr.InvokeId == pending &&
+		payloadLen >= pfxLen && payloadLen-pfxLen <= len(target)
+	if !matched {
+		c.decodeMu.Unlock()
+		return c.recvFresh(rd, hdr, payloadLen)
+	}
+
+	f := respFrame{hdr: hdr}
+	if pfxLen > 0 {
+		if _, err := io.ReadFull(rd, f.prefix[:pfxLen]); err != nil {
+			c.decodeMu.Unlock()
+			return respFrame{}, err
+		}
+		f.pfxLen = pfxLen
+	}
+	f.payload = target[:payloadLen-pfxLen]
+	if _, err := io.ReadFull(rd, f.payload); err != nil {
+		c.decodeMu.Unlock()
+		return respFrame{}, err
+	}
+	c.decodeMu.Unlock()
+	return f, nil
+}
+
+// recvFresh reads a payload into a new buffer; used for
+// pushes and for responses that miss the decode target.
+func (c *Client) recvFresh(
+	rd io.Reader,
+	hdr ads.Header,
+	payloadLen int,
+) (respFrame, error) {
+	payload := make([]byte, payloadLen)
+	if _, err := io.ReadFull(rd, payload); err != nil {
+		return respFrame{}, err
+	}
+	return respFrame{hdr: hdr, payload: payload}, nil
 }

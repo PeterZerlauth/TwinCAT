@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net"
 	"testing"
 
@@ -358,5 +359,151 @@ func BenchmarkRouterDispatchReadWriteLarge(b *testing.B) {
 		if _, err := c.ReadWriteByHandle(sym.Handle, size, payload); err != nil {
 			b.Fatalf("readwrite: %v", err)
 		}
+	}
+}
+
+// BenchmarkRouterDispatchReadLarge measures a full
+// client->router->server->client CmdRead round trip with
+// a large payload: the read_hnd/read_name weak-cell path.
+func BenchmarkRouterDispatchReadLarge(b *testing.B) {
+	for _, size := range []int{64 << 10, 1 << 20} {
+		b.Run(fmt.Sprintf("%dKiB", size>>10), func(b *testing.B) {
+			netID := microNetID(b)
+			r := router.NewRouterWithNetId(netID, "127.0.0.1:0")
+			if err := r.Start(); err != nil {
+				b.Fatalf("start router: %v", err)
+			}
+			defer r.Stop()
+
+			s := server.NewServer("RDBIG", microServerPort)
+			sym, err := s.Table().Add("RDBIG.big", ads.DTBigType, make([]byte, size), true)
+			if err != nil {
+				b.Fatalf("add symbol: %v", err)
+			}
+			conn, err := net.Dial("tcp", r.Address())
+			if err != nil {
+				b.Fatalf("dial router: %v", err)
+			}
+			if err := s.Register(conn); err != nil {
+				b.Fatalf("register server: %v", err)
+			}
+			go func() { _ = s.Serve(conn) }()
+
+			c, err := client.Dial(r.Address())
+			if err != nil {
+				b.Fatalf("dial client: %v", err)
+			}
+			defer c.Close()
+			if err := c.Connect(microNetIDStr, microServerPort); err != nil {
+				b.Fatalf("connect client: %v", err)
+			}
+
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if _, err := c.ReadByHandle(sym.Handle, uint32(size)); err != nil {
+					b.Fatalf("read: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkRouterDispatchReadInto compares the full read
+// round trip with and without a decode target: "alloc"
+// allocates a fresh response payload, "into" decodes
+// straight into a reused buffer.
+func BenchmarkRouterDispatchReadInto(b *testing.B) {
+	for _, size := range []int{64 << 10, 1 << 20} {
+		size := size
+		b.Run(fmt.Sprintf("%dKiB", size>>10), func(b *testing.B) {
+			netID := microNetID(b)
+			r := router.NewRouterWithNetId(netID, "127.0.0.1:0")
+			if err := r.Start(); err != nil {
+				b.Fatalf("start router: %v", err)
+			}
+			defer r.Stop()
+
+			s := server.NewServer("RDINTO", microServerPort)
+			sym, err := s.Table().Add("RDINTO.big", ads.DTBigType, make([]byte, size), true)
+			if err != nil {
+				b.Fatalf("add symbol: %v", err)
+			}
+			conn, err := net.Dial("tcp", r.Address())
+			if err != nil {
+				b.Fatalf("dial router: %v", err)
+			}
+			if err := s.Register(conn); err != nil {
+				b.Fatalf("register server: %v", err)
+			}
+			go func() { _ = s.Serve(conn) }()
+
+			c, err := client.Dial(r.Address())
+			if err != nil {
+				b.Fatalf("dial client: %v", err)
+			}
+			defer c.Close()
+			if err := c.Connect(microNetIDStr, microServerPort); err != nil {
+				b.Fatalf("connect client: %v", err)
+			}
+
+			buf := make([]byte, size)
+			b.Run("alloc", func(b *testing.B) {
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					if _, err := c.ReadByHandle(sym.Handle, uint32(size)); err != nil {
+						b.Fatalf("read: %v", err)
+					}
+				}
+			})
+			b.Run("into", func(b *testing.B) {
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					if _, err := c.ReadByHandleInto(sym.Handle, buf); err != nil {
+						b.Fatalf("read into: %v", err)
+					}
+				}
+			})
+		})
+	}
+}
+
+// BenchmarkPayloadReadFresh measures make + io.ReadFull:
+// the per-response payload cost DecodeFrame pays today.
+// BenchmarkPayloadReadReused measures io.ReadFull into a
+// reused buffer: the ceiling of a decode-into-target path.
+func BenchmarkPayloadReadFresh(b *testing.B) {
+	for _, size := range []int{64 << 10, 1 << 20} {
+		b.Run(fmt.Sprintf("%dKiB", size>>10), func(b *testing.B) {
+			data := makePayload(size)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				r := bytes.NewReader(data)
+				buf := make([]byte, size)
+				if _, err := io.ReadFull(r, buf); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkPayloadReadReused(b *testing.B) {
+	for _, size := range []int{64 << 10, 1 << 20} {
+		b.Run(fmt.Sprintf("%dKiB", size>>10), func(b *testing.B) {
+			data := makePayload(size)
+			buf := make([]byte, size)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				r := bytes.NewReader(data)
+				if _, err := io.ReadFull(r, buf); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

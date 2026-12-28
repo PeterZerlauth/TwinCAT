@@ -79,6 +79,14 @@ traffic. Structs are not supported there — use `ReadStruct`/`WriteStruct`.
 | `WriteByName(name string, data []byte) error` | Write by name; resolves the handle first. |
 | `ReadWrite(group, offset, readSize uint32, writeData []byte) ([]byte, error)` | Atomic read+write in one round trip (CmdReadWrite 0x09); returns the read data. |
 | `ReadWriteByHandle(handle, readSize uint32, writeData []byte) ([]byte, error)` | Atomic read+write via symbol handle. |
+| `ReadRawInto(indexGroup, indexOffset uint32, buf []byte) (int, error)` | Raw read decoded straight into `buf`; returns bytes decoded. |
+| `ReadByHandleInto(handle uint32, buf []byte) (int, error)` | Read via handle into `buf`. |
+| `ReadByNameInto(name string, buf []byte) (int, error)` | Read by name into `buf`. |
+
+The `…Into` variants decode the response payload directly into the
+caller's buffer, so a read adds no per-response allocation — use them
+for large or hot reads with a reusable buffer. Only `buf[:n]` is valid;
+the server may return fewer bytes than requested.
 
 ## Symbol table access
 

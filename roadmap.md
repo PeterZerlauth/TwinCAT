@@ -939,6 +939,64 @@ instance shared across all three; implemented 2026-12-28):
   log every notification push — resolved: skipped for now (noisy at the
   1 ms cycle floor).
 
+## Read-into-buffer — the client decode target (2026-12-28)
+
+The weak-cell pass's stop verdict ("read-into-buffer … documented, not
+pursued") was revised after ceiling measurement: the per-response payload
+decode is the last real C++ AdsLib advantage (the reused `readBuf`
+scratch), and the mechanism is worth building — not because the sweep
+would show it (the C++ harness is frozen and cannot call the new API;
+the win sits inside the sweep's ±0.15 swing), but because it removes the
+sustained GC pressure of one payload-sized allocation per large read.
+
+### Ceiling measurement (probe, before building)
+
+Isolated decode delta — fresh `make`+`ReadFull` vs reused-buffer
+`ReadFull` (`BenchmarkPayloadReadFresh`/`Reused`, new): 64 KiB ≈ 10.5 µs
+vs 0.55 µs, 1 MiB ≈ 238 µs vs 40 µs — about 10–15% of a large read round
+trip (baselines: 64 KiB ≈ 103 µs / 369 KB per op; 1 MiB ≈ 1.29 ms /
+5.28 MB per op), plus the GC churn of the per-read allocation.
+
+### Mechanism (`client`, `ads`)
+
+- `ads.ReadFrameHeader` splits framing (wire + AMS headers) from payload
+  landing; `DecodeFrame` = header + make + ReadFull (behavior-identical).
+  The client-internal `ads.Frame` type is retired (the client moved to
+  `respFrame`).
+- `roundTrip(cmd, pre, data, dst, pfxLen)` is the new frame core;
+  `request`/`requestSplit` are thin wrappers — every caller keeps its
+  `(ads.Header, []byte, error)` signature. `respFrame` carries the
+  header, payload, and an 8-byte response prefix (result + read size) by
+  value, so no buffer outlives the channel handoff.
+- Decode target: `armDecode`/`disarmDecode` under a new `decodeMu`,
+  armed before the write so the readLoop decodes the response straight
+  into the caller's buffer. `recvResponse` gates on invokeId + payload
+  fit and holds `decodeMu` across the in-target write; `disarmDecode`
+  blocks until any in-progress write finishes, so a timed-out request's
+  buffer is never written after the request returns. Non-matching frames
+  fall back to a fresh buffer (the lock is not held across the
+  fallback, so the next request's arm is never blocked).
+- New public API: `ReadRawInto`, `ReadByHandleInto`, `ReadByNameInto` —
+  bytes decoded, short reads and not-found invalidation mirroring the
+  existing methods. Oversized/malformed responses miss the target and
+  parse from a fresh buffer, no copy.
+
+### Measured (after building)
+
+`BenchmarkRouterDispatchReadInto` (new; full round trip, alloc vs into
+on one shared fixture, 2 s windows): 64 KiB 103.9 → 98.3 µs/op and
+369 → 295 KB/op; 1 MiB 1149.5 → 1071.0 µs/op and 5.28 → 4.23 MB/op —
+about 5–7% time and ~20% bytes per op. Alloc count unchanged (18/op):
+the remainder is fixed overhead plus the server-side response buffers,
+which a client-side optimization cannot remove. The payload-sized
+client allocation is gone — the B/op delta is exactly payload-sized.
+
+Tests: 10 in-package cases (fast path, short/oversized responses,
+not-found invalidation, zero-length, nil buffer, name/handle/raw forms,
+push-interleaved race under `-race`) + API-surface cases in
+`client/test/` (including the unconnected gate). All gates green:
+gofmt, vet, race suite, staticcheck, cxx 55/0/0.
+
 ## First release checklist
 
 Everything needed before tagging a first (1.0.0) release:
@@ -965,6 +1023,11 @@ Everything needed before tagging a first (1.0.0) release:
       package, internal callers, all test suites, client README +
       roadmap updated; the C++ harness keeps the AdsLib names.
       Breaking rename — done before the v1.0.0 tag.
+- [x] **Read-into-buffer API** (done 2026-12-28): additive
+      `ReadRawInto`/`ReadByHandleInto`/`ReadByNameInto` decode the read
+      response straight into a caller buffer (see the roadmap section
+      above). New public API landed before the v1.0.0 tag; existing read
+      methods and the wire format unchanged.
 - [x] **macOS support items** (see macOS section): nproc fallback,
       `macos-latest` CI matrix, darwin release targets.
 - [x] **README parity:** `server/README.md` and `router/README.md`

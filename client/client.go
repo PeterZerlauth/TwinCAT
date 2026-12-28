@@ -13,6 +13,19 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/logging"
 )
 
+// respPrefixMax is the largest response prefix the
+// decode-target path carries (read: result+size).
+const respPrefixMax = 8
+
+// respFrame is one response frame crossing the readLoop
+// to request handoff; a split prefix rides by value.
+type respFrame struct {
+	hdr     ads.Header
+	payload []byte
+	prefix  [respPrefixMax]byte
+	pfxLen  int
+}
+
 // Client is a synchronous ADS client bound to one router.
 // Create with NewClient or Dial; unusable zero value.
 type Client struct {
@@ -38,7 +51,7 @@ type Client struct {
 	invokeId uint32
 
 	// respTimer is the reused response deadline timer;
-	// mutated under reqMu inside requestSplit.
+	// mutated under reqMu inside roundTrip.
 	respTimer *time.Timer
 
 	// Symbol caches under stateMu; cleared when the
@@ -56,7 +69,14 @@ type Client struct {
 
 	// resp carries response frames from the readLoop;
 	// buffered so frames racing timeouts never block.
-	resp chan ads.Frame
+	resp chan respFrame
+
+	// Decode-target fast path under decodeMu: the
+	// readLoop decodes pendingInvokeId's payload into it.
+	decodeMu        sync.Mutex
+	decodeTarget    []byte
+	decodePrefixLen int
+	pendingInvokeId uint32
 
 	// closedCh wakes blocked requests on Close.
 	closedCh  chan struct{}
@@ -69,7 +89,7 @@ func NewClient() *Client {
 	return &Client{
 		log:        logging.New(),
 		timeout:    ads.DefaultTimeout,
-		resp:       make(chan ads.Frame, 16),
+		resp:       make(chan respFrame, 16),
 		closedCh:   make(chan struct{}),
 		handles:    make(map[string]uint32),
 		handleName: make(map[uint32]string),
@@ -210,6 +230,18 @@ func (c *Client) requestSplit(
 	cmd uint16,
 	pre, data []byte,
 ) (ads.Header, []byte, error) {
+	f, err := c.roundTrip(cmd, pre, data, nil, 0)
+	return f.hdr, f.payload, err
+}
+
+// roundTrip sends one frame and waits for its response.
+// With dst set, the payload decodes into dst (less pfxLen).
+func (c *Client) roundTrip(
+	cmd uint16,
+	pre, data []byte,
+	dst []byte,
+	pfxLen int,
+) (respFrame, error) {
 	c.reqMu.Lock()
 	defer c.reqMu.Unlock()
 
@@ -218,10 +250,10 @@ func (c *Client) requestSplit(
 	closed := c.isClosed()
 	c.stateMu.Unlock()
 	if closed {
-		return ads.Header{}, nil, ads.ErrClosed
+		return respFrame{}, ads.ErrClosed
 	}
 	if conn == nil || !connected {
-		return ads.Header{}, nil, ads.ErrNotConnected
+		return respFrame{}, ads.ErrNotConnected
 	}
 
 	hdr := ads.Header{
@@ -235,17 +267,24 @@ func (c *Client) requestSplit(
 		InvokeId:    c.nextInvokeId(),
 	}
 
+	// Arm before the write so a fast readLoop still
+	// decodes into dst; the defer disarms on every exit.
+	if dst != nil {
+		c.armDecode(hdr.InvokeId, dst, pfxLen)
+		defer c.disarmDecode()
+	}
+
 	if err := conn.SetWriteDeadline(time.Now().Add(timeout)); err != nil {
-		return ads.Header{}, nil, fmt.Errorf("client: set deadline: %w", err)
+		return respFrame{}, fmt.Errorf("client: set deadline: %w", err)
 	}
 	frame := ads.EncodeFrameSplit(hdr, pre, data)
 	n, err := conn.Write(frame)
 	_ = conn.SetWriteDeadline(time.Time{})
 	if err != nil {
-		return ads.Header{}, nil, fmt.Errorf("client: write: %w", err)
+		return respFrame{}, fmt.Errorf("client: write: %w", err)
 	}
 	if n != len(frame) {
-		return ads.Header{}, nil, io.ErrShortWrite
+		return respFrame{}, io.ErrShortWrite
 	}
 	if c.log.Enabled() {
 		c.log.Logf("-> cmd=0x%04X len=%d invokeId=%d", cmd, hdr.Length, hdr.InvokeId)
@@ -256,28 +295,48 @@ func (c *Client) requestSplit(
 	for {
 		select {
 		case f := <-c.resp:
-			if f.Header.InvokeId != hdr.InvokeId {
+			if f.hdr.InvokeId != hdr.InvokeId {
 				continue // stale frame from a timed-out request
 			}
 			if c.log.Enabled() {
 				c.log.Logf("<- invokeId=%d flags=0x%X err=0x%X len=%d",
-					f.Header.InvokeId, f.Header.StateFlags, f.Header.ErrorCode, len(f.Payload))
+					f.hdr.InvokeId, f.hdr.StateFlags, f.hdr.ErrorCode, len(f.payload))
 			}
-			if f.Header.StateFlags != ads.StateFlagResponse {
-				return ads.Header{}, nil, ads.Check(
+			if f.hdr.StateFlags != ads.StateFlagResponse {
+				return respFrame{}, ads.Check(
 					ads.ErrSyncResInvalid.Code, "client.request")
 			}
-			if f.Header.ErrorCode != 0 {
-				return ads.Header{}, nil, ads.Check(
-					f.Header.ErrorCode, "client.request")
+			if f.hdr.ErrorCode != 0 {
+				return respFrame{}, ads.Check(
+					f.hdr.ErrorCode, "client.request")
 			}
-			return f.Header, f.Payload, nil
+			return f, nil
 		case <-c.respTimer.C:
-			return ads.Header{}, nil, ads.ErrSyncTimeout
+			return respFrame{}, ads.ErrSyncTimeout
 		case <-c.closedCh:
-			return ads.Header{}, nil, ads.ErrClosed
+			return respFrame{}, ads.ErrClosed
 		}
 	}
+}
+
+// armDecode readies dst as the decode target for the
+// given invokeId; reqMu serializes callers.
+func (c *Client) armDecode(invokeId uint32, dst []byte, pfxLen int) {
+	c.decodeMu.Lock()
+	c.decodeTarget = dst
+	c.decodePrefixLen = pfxLen
+	c.pendingInvokeId = invokeId
+	c.decodeMu.Unlock()
+}
+
+// disarmDecode clears the target, blocking until any
+// in-flight readLoop write into it has finished.
+func (c *Client) disarmDecode() {
+	c.decodeMu.Lock()
+	c.decodeTarget = nil
+	c.decodePrefixLen = 0
+	c.pendingInvokeId = 0
+	c.decodeMu.Unlock()
 }
 
 // armRespTimer readies the reused response timer

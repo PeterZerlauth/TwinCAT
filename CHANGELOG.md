@@ -83,6 +83,18 @@
   white-box tests stay in-package. No API/wire change.
 
 ### Added
+- **Read-into-buffer API**: `ReadRawInto`, `ReadByHandleInto`, and
+  `ReadByNameInto` decode the `CmdRead` response payload straight into a
+  caller-owned buffer, removing the per-response payload allocation on
+  the client read path — the last real C++ AdsLib advantage (its reused
+  `readBuf` scratch). The frame core is refactored around `roundTrip`:
+  the readLoop reads the frame header first and lands a matching
+  response payload directly in the armed decode target, holding the
+  target lock across the write so a timed-out request's buffer is never
+  written afterwards; oversized/malformed responses fall back to
+  fresh-buffer parsing. A full 1 MiB read round trip runs ~7% faster and
+  allocates ~20% fewer bytes per op (5.28 → 4.23 MB); wire format
+  unchanged, existing read methods untouched.
 - **Typed generics `client.ReadValue[T]` / `client.WriteValue[T]`**:
   name-based value I/O with compile-time types — `v, err :=
   client.ReadValue[int32](c, "MAIN.n")`. Verifies the symbol's ADS type and
