@@ -294,3 +294,130 @@ func TestStructPackMode(t *testing.T) {
 		})
 	}
 }
+
+// nestedStructFields: {SINT, {DINT,DINT,DINT}} — the
+// nested struct aligns to 4, so the aligned image is
+// 16 bytes: s@0, a@4, b@8, c@12.
+var nestedStructFields = []ads.StructField{
+	ads.Field("s", ads.SINT, int8(3)),
+	ads.NestedStructField("n", []ads.StructField{
+		ads.Field("a", ads.DINT, int32(1)),
+		ads.Field("b", ads.DINT, int32(2)),
+		ads.Field("c", ads.DINT, int32(3)),
+	}),
+}
+
+var nestedStructImage = []byte{
+	3, 0, 0, 0,
+	1, 0, 0, 0,
+	2, 0, 0, 0,
+	3, 0, 0, 0,
+}
+
+func nestedInfoBlob(size uint32) []byte {
+	return symEntryBlob("MAIN.nst", "BIGTYPE", 200, size, ads.BIGTYPE)
+}
+
+func TestReadNestedStruct(t *testing.T) {
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, offset, size, _ := parseReadReq(t, payload)
+		switch group {
+		case ads.IGrpSymHndByName:
+			return &fakeResp{payload: readDataPayload(u32LE(2))}
+		case ads.IGrpSymInfoByNameEx:
+			return &fakeResp{payload: readDataPayload(
+				nestedInfoBlob(uint32(len(nestedStructImage))))}
+		case ads.IGrpSymValByHnd:
+			if offset != 2 || size != uint32(len(nestedStructImage)) {
+				t.Errorf("value read = offset %d size %d, want 2/16", offset, size)
+			}
+			return &fakeResp{payload: readDataPayload(nestedStructImage)}
+		}
+		return nil
+	})
+	got, err := c.ReadStruct("MAIN.nst", nestedStructFields...)
+	if err != nil {
+		t.Fatalf("ReadStruct: %v", err)
+	}
+	if len(got) != 2 || got[0] != int8(3) {
+		t.Fatalf("ReadStruct = %v, want [3 nested]", got)
+	}
+	nested, ok := got[1].([]ads.StructField)
+	if !ok || len(nested) != 3 {
+		t.Fatalf("nested = %v (%T), want 3 fields", got[1], got[1])
+	}
+	for i, want := range []int32{1, 2, 3} {
+		if nested[i].Value != want {
+			t.Errorf("nested[%d] = %+v, want value %d", i, nested[i], want)
+		}
+	}
+}
+
+func TestWriteNestedStruct(t *testing.T) {
+	var written []byte
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			group, _, _, _ := parseReadReq(t, payload)
+			switch group {
+			case ads.IGrpSymHndByName:
+				return &fakeResp{payload: readDataPayload(u32LE(2))}
+			case ads.IGrpSymInfoByNameEx:
+				return &fakeResp{payload: readDataPayload(
+					nestedInfoBlob(uint32(len(nestedStructImage))))}
+			}
+		case ads.CmdWrite:
+			group, _, _, data := parseReadReq(t, payload)
+			if group == ads.IGrpSymValByHnd {
+				written = append([]byte(nil), data...)
+				return &fakeResp{payload: okResult4()}
+			}
+		}
+		return nil
+	})
+	if err := c.WriteStruct("MAIN.nst", nestedStructFields...); err != nil {
+		t.Fatalf("WriteStruct: %v", err)
+	}
+	if !bytes.Equal(written, nestedStructImage) {
+		t.Errorf("written = %x, want %x", written, nestedStructImage)
+	}
+}
+
+// TestWriteNestedStructPacked writes a nested struct in
+// LayoutPacked mode to a symbol declared 13 bytes; the
+// packed image is s@0, a@1, b@5, c@9.
+func TestWriteNestedStructPacked(t *testing.T) {
+	const packedSize = 13
+	var written []byte
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		switch hdr.CmdId {
+		case ads.CmdRead:
+			group, _, _, _ := parseReadReq(t, payload)
+			switch group {
+			case ads.IGrpSymHndByName:
+				return &fakeResp{payload: readDataPayload(u32LE(2))}
+			case ads.IGrpSymInfoByNameEx:
+				return &fakeResp{payload: readDataPayload(
+					nestedInfoBlob(packedSize))}
+			}
+		case ads.CmdWrite:
+			group, _, _, data := parseReadReq(t, payload)
+			if group == ads.IGrpSymValByHnd {
+				written = append([]byte(nil), data...)
+				return &fakeResp{payload: okResult4()}
+			}
+		}
+		return nil
+	})
+	c.SetPackMode(ads.LayoutPacked)
+	if err := c.WriteStruct("MAIN.nst", nestedStructFields...); err != nil {
+		t.Fatalf("WriteStruct packed: %v", err)
+	}
+	want := []byte{3, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0}
+	if !bytes.Equal(written, want) {
+		t.Errorf("written = %x, want %x", written, want)
+	}
+}

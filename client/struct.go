@@ -9,6 +9,7 @@ import (
 // Typed struct support: a PLC STRUCT is one BIGTYPE
 // symbol holding its fields' memory image. TC3's default
 // pack mode aligns members; pack_mode '0'/'1' packs them.
+// Fields may nest: see ads.NestedStructField.
 
 // SetPackMode sets the layout ReadStruct and WriteStruct
 // use; the default is LayoutAligned, the TC3 default DUT

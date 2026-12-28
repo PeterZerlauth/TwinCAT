@@ -151,9 +151,11 @@ func TestClientStructErrors(t *testing.T) {
 	if _, err := c.ReadStruct("MAIN.nope", stFields...); err == nil {
 		t.Error("ReadStruct on an unknown symbol should fail")
 	}
-	// A BIGTYPE field is rejected at registration.
+	// A BIGTYPE field with a non-image value fails; a
+	// []StructField or []byte value is a valid nested/raw
+	// struct (covered by TestClientNestedStruct).
 	if err := s.AddStructSymbol("MAIN.nested",
-		ads.Field("inner", ads.BIGTYPE, []byte{1})); err == nil {
-		t.Error("AddStructSymbol with a BIGTYPE field should fail")
+		ads.Field("inner", ads.BIGTYPE, 42)); err == nil {
+		t.Error("AddStructSymbol with a non-image BIGTYPE value should fail")
 	}
 }

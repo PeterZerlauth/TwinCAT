@@ -206,3 +206,68 @@ func TestClientStructAutoErrors(t *testing.T) {
 		t.Error("ReadStructAuto with an unregistered type should fail")
 	}
 }
+
+// nestedPosFields: {SINT, {DINT,DINT,DINT}} — the nested
+// struct aligns to 4, so the aligned image is 16 bytes:
+// s@0, a@4, b@8, c@12.
+var nestedPosFields = []ads.StructField{
+	ads.Field("s", ads.SINT, int8(3)),
+	ads.NestedStructField("n", []ads.StructField{
+		ads.Field("a", ads.DINT, int32(1)),
+		ads.Field("b", ads.DINT, int32(2)),
+		ads.Field("c", ads.DINT, int32(3)),
+	}),
+}
+
+// TestClientNestedStruct exercises the positional struct
+// API with a nested STRUCT field end to end: the server
+// encodes the nested image, the client decodes it back to
+// []StructField and writes it again.
+func TestClientNestedStruct(t *testing.T) {
+	r := startRouter(t, parseNetID(t, routerNetIDStr))
+	s := startGoServer(t, r)
+	if err := s.AddStructSymbol("MAIN.nst", nestedPosFields...); err != nil {
+		t.Fatalf("AddStructSymbol nested: %v", err)
+	}
+	c := newTestClient(t, r)
+
+	got, err := c.ReadStruct("MAIN.nst", nestedPosFields...)
+	if err != nil {
+		t.Fatalf("ReadStruct nested: %v", err)
+	}
+	if len(got) != 2 || got[0] != int8(3) {
+		t.Fatalf("ReadStruct = %v, want [3 nested]", got)
+	}
+	nested, ok := got[1].([]ads.StructField)
+	if !ok || len(nested) != 3 {
+		t.Fatalf("nested = %v (%T), want 3 fields", got[1], got[1])
+	}
+	for i, want := range []int32{1, 2, 3} {
+		if nested[i].Value != want {
+			t.Errorf("nested[%d] = %+v, want value %d", i, nested[i], want)
+		}
+	}
+
+	// Positional write, then the raw image shows the
+	// nested alignment: s@0, a@4, b@8, c@12.
+	if err := c.WriteStruct("MAIN.nst", nestedPosFields...); err != nil {
+		t.Fatalf("WriteStruct nested: %v", err)
+	}
+	raw, err := c.ReadAny("MAIN.nst")
+	if err != nil {
+		t.Fatalf("ReadAny nested: %v", err)
+	}
+	img, ok := raw.([]byte)
+	if !ok || len(img) != 16 {
+		t.Fatalf("raw = %v, want a 16-byte image", raw)
+	}
+	want := []byte{
+		3, 0, 0, 0,
+		1, 0, 0, 0,
+		2, 0, 0, 0,
+		3, 0, 0, 0,
+	}
+	if !bytes.Equal(img, want) {
+		t.Errorf("image = %x, want %x", img, want)
+	}
+}

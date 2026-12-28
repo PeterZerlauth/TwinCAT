@@ -3,6 +3,17 @@
 ## [Unreleased — 2026-12-28]
 
 ### Added
+- **Nested STRUCT fields in the positional struct API**: `ads.StructField`
+  now accepts BIGTYPE members — either a nested `[]StructField`
+  (`ads.NestedStructField`) or a raw `[]byte` sub-image
+  (`ads.RawStructField`) — and `StructImageSize`/`EncodeStructValue`/
+  `DecodeStructValue` lay them out per the Beckhoff Alignment rule: a
+  nested struct instance sits at a multiple of its largest member's
+  alignment (capped at 8), not `min(size, 8)`, so a 12-byte
+  `{DINT,DINT,DINT}` aligns to 4. Decode returns a nested field as
+  `[]StructField` (names + values) and a raw field as a `[]byte` copy.
+  Server `AddStructSymbol` and client `ReadStruct`/`WriteStruct` pick
+  this up with no API change.
 - **PLC-driven struct discovery (`ReadStructAuto`/`WriteStructAuto`)**:
   the client decodes and encodes struct symbols straight from the
   server's 0xF00E data type registry — no positional field spec. A

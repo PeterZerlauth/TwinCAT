@@ -89,7 +89,8 @@ example lives in `cmd/adsserver`.
 | `AddWStringSymbol(name string, size int, value string) error` | WSTRING buffer (UTF-16, size even ≥ 2; + read-only variant). |
 | `AddEnumSymbol(name, typeName string, baseDT uint32, value any) error` | Enum-typed symbol with an explicit PLC type name. |
 | `AddDataType(entry ads.DataTypeEntry) error` | Named PLC data type for the upload registry (0xF00E/0xF00F); duplicates rejected. |
-| `AddStructSymbol(name string, fields ...ads.StructField) error` | Struct BIGTYPE, TC3 default member alignment (+ read-only variant). |
+| `AddStructSymbol(name string, fields ...ads.StructField) error` | Struct BIGTYPE, TC3 default member alignment; fields may nest (`ads.NestedStructField`) or carry a raw sub-image (`ads.RawStructField`) (+ read-only variant). |
+| `AddStructSymbolWithTypeName(name, typeName string, fields ...ads.StructField) error` | Struct symbol whose upload carries its PLC type name — the 0xF00E registry key `client.ReadStructAuto` decodes with. |
 | `AddArraySymbol(name string, dataType uint32, values []any) error` | Fixed-size array BIGTYPE (+ read-only variant). |
 | `SetAttributes(name string, attrs []ads.DataTypeAttribute) error` | Set/clear a symbol's PLC attributes (served in the upload blob; name/value ≤ 255 bytes). |
 | `Table() *SymbolTable` | The backing table: `Add`, `Get`, `Set`, `ReadWrite`, `SetAttributes`, `UploadInfo`, `UploadBlob`, `Download`, `InfoByName`. |

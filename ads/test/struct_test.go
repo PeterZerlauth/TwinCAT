@@ -385,6 +385,225 @@ func TestStructLayoutTC3Samples(t *testing.T) {
 	}
 }
 
+// nestedDINTs declares {DINT,DINT,DINT}: largest member
+// 4, so it aligns to 4 and occupies 12 bytes.
+func nestedDINTs() []ads.StructField {
+	return []ads.StructField{
+		{Name: "a", DataType: ads.DINT, Value: int32(1)},
+		{Name: "b", DataType: ads.DINT, Value: int32(2)},
+		{Name: "c", DataType: ads.DINT, Value: int32(3)},
+	}
+}
+
+// TestStructNestedGolden pins nested-struct placement to
+// the Beckhoff Alignment rule: a nested struct sits at a
+// multiple of its largest member's alignment, capped 8.
+func TestStructNestedGolden(t *testing.T) {
+	cases := []struct {
+		name    string
+		fields  []ads.StructField
+		packed  int
+		aligned int
+		offsets []int // aligned-layout offsets
+	}{
+		{
+			// {SINT, n, DINT}: SINT@0, n@4 (align 4),
+			// DINT@16 — 20 bytes.
+			"{SINT,nested,DINT}",
+			[]ads.StructField{
+				{Name: "s", DataType: ads.SINT},
+				ads.NestedStructField("n", nestedDINTs()),
+				{Name: "d", DataType: ads.DINT},
+			},
+			17, 20, []int{0, 4, 16},
+		},
+		{
+			// {BYTE, {LREAL,DINT}}: the nested struct
+			// aligns to 8 — BYTE@0, nested@8, 24 bytes.
+			"{BYTE,{LREAL,DINT}}",
+			[]ads.StructField{
+				{Name: "b", DataType: ads.BYTE},
+				ads.NestedStructField("n", []ads.StructField{
+					{Name: "r", DataType: ads.LREAL},
+					{Name: "d", DataType: ads.DINT},
+				}),
+			},
+			13, 24, []int{0, 8},
+		},
+		{
+			// Nesting two levels: {LREAL, {{DINT,DINT,
+			// DINT}, DINT}} — 24 bytes.
+			"{LREAL,{{DINT,DINT,DINT},DINT}}",
+			[]ads.StructField{
+				{Name: "r", DataType: ads.LREAL},
+				ads.NestedStructField("n", []ads.StructField{
+					ads.NestedStructField("inner", nestedDINTs()),
+					{Name: "d", DataType: ads.DINT},
+				}),
+			},
+			24, 24, []int{0, 8},
+		},
+		{
+			// Raw sub-image: align min(12,8)=8 — {SINT,
+			// raw12} is SINT@0, raw@8, 24 bytes.
+			"{SINT,raw12}",
+			[]ads.StructField{
+				{Name: "s", DataType: ads.SINT},
+				ads.RawStructField("raw", 12, make([]byte, 12)),
+			},
+			13, 24, []int{0, 8},
+		},
+	}
+	for _, c := range cases {
+		packed, err := ads.StructImageSize(ads.LayoutPacked, c.fields)
+		if err != nil || packed != c.packed {
+			t.Errorf("%s: packed size = (%d, %v), want %d", c.name, packed, err, c.packed)
+		}
+		aligned, err := ads.StructImageSize(ads.LayoutAligned, c.fields)
+		if err != nil || aligned != c.aligned {
+			t.Errorf("%s: aligned size = (%d, %v), want %d", c.name, aligned, err, c.aligned)
+		}
+	}
+	// The ST_RealtcTest shape: DINT@0, BOOL@4, REAL@8.
+	st := []ads.StructField{
+		{Name: "Counter", DataType: ads.DINT},
+		{Name: "Flag", DataType: ads.BOOL},
+		{Name: "Scale", DataType: ads.REAL},
+	}
+	n, err := ads.StructImageSize(ads.LayoutAligned, st)
+	if err != nil || n != 12 {
+		t.Errorf("ST_RealtcTest size = (%d, %v), want 12", n, err)
+	}
+	enc, err := ads.EncodeStructValue(ads.LayoutAligned, st,
+		[]any{int32(7), true, float32(2.5)})
+	if err != nil {
+		t.Fatalf("encode ST_RealtcTest: %v", err)
+	}
+	// Counter LE 7 @0, Flag @4, pad @5-7, REAL 2.5 @8.
+	want := []byte{7, 0, 0, 0, 1, 0, 0, 0, 0x00, 0x00, 0x20, 0x40}
+	if !bytes.Equal(enc, want) {
+		t.Errorf("ST_RealtcTest image = %x, want %x", enc, want)
+	}
+}
+
+// TestStructNestedRoundTrips encodes and decodes nested
+// and raw BIGTYPE fields under both layouts.
+func TestStructNestedRoundTrips(t *testing.T) {
+	inner := nestedDINTs()
+	nestedSpec := []ads.StructField{
+		{Name: "s", DataType: ads.SINT, Value: int8(3)},
+		ads.NestedStructField("n", inner),
+	}
+	rawSpec := []ads.StructField{
+		{Name: "s", DataType: ads.SINT, Value: int8(3)},
+		ads.RawStructField("raw", 4, []byte{1, 2, 3, 4}),
+	}
+	for _, c := range []struct {
+		name   string
+		fields []ads.StructField
+	}{
+		{"nested", nestedSpec},
+		{"raw", rawSpec},
+	} {
+		for _, layout := range []ads.StructLayout{ads.LayoutPacked, ads.LayoutAligned} {
+			enc, err := ads.EncodeStructValue(layout, c.fields, ads.FieldValues(c.fields))
+			if err != nil {
+				t.Errorf("%s/%s: encode: %v", c.name, layout, err)
+				continue
+			}
+			dec, err := ads.DecodeStructValue(layout, c.fields, enc)
+			if err != nil {
+				t.Errorf("%s/%s: decode: %v", c.name, layout, err)
+				continue
+			}
+			re, err := ads.EncodeStructValue(layout, c.fields, dec)
+			if err != nil {
+				t.Errorf("%s/%s: re-encode: %v", c.name, layout, err)
+				continue
+			}
+			if !bytes.Equal(re, enc) {
+				t.Errorf("%s/%s: round-trip changed bytes", c.name, layout)
+			}
+		}
+	}
+	// The nested decode carries names and values.
+	nestedEnc, err := ads.EncodeStructValue(ads.LayoutAligned, nestedSpec,
+		ads.FieldValues(nestedSpec))
+	if err != nil {
+		t.Fatalf("encode nested: %v", err)
+	}
+	nestedDec, err := ads.DecodeStructValue(ads.LayoutAligned, nestedSpec, nestedEnc)
+	if err != nil {
+		t.Fatalf("decode nested: %v", err)
+	}
+	if nestedDec[0] != int8(3) {
+		t.Errorf("outer s = %v, want int8(3)", nestedDec[0])
+	}
+	nested, ok := nestedDec[1].([]ads.StructField)
+	if !ok || len(nested) != 3 {
+		t.Fatalf("nested decode = %v (%T), want 3 fields", nestedDec[1], nestedDec[1])
+	}
+	for i, want := range []int32{1, 2, 3} {
+		if nested[i].Name != []string{"a", "b", "c"}[i] || nested[i].Value != want {
+			t.Errorf("nested[%d] = %+v, want {%s %d}", i, nested[i], nested[i].Name, want)
+		}
+	}
+	// A raw field decodes to a copy of its image.
+	rawEnc, err := ads.EncodeStructValue(ads.LayoutPacked, rawSpec,
+		ads.FieldValues(rawSpec))
+	if err != nil {
+		t.Fatalf("encode raw: %v", err)
+	}
+	rawDec, err := ads.DecodeStructValue(ads.LayoutPacked, rawSpec, rawEnc)
+	if err != nil {
+		t.Fatalf("decode raw: %v", err)
+	}
+	img, ok := rawDec[1].([]byte)
+	if !ok || !bytes.Equal(img, []byte{1, 2, 3, 4}) {
+		t.Errorf("raw decode = %v (%T), want [1 2 3 4]", rawDec[1], rawDec[1])
+	}
+}
+
+// TestStructNestedErrors covers the BIGTYPE failure modes.
+func TestStructNestedErrors(t *testing.T) {
+	cases := []struct {
+		name   string
+		fields []ads.StructField
+	}{
+		{"nil value", []ads.StructField{
+			{Name: "x", DataType: ads.BIGTYPE},
+		}},
+		{"int value", []ads.StructField{
+			{Name: "x", DataType: ads.BIGTYPE, Value: 42},
+		}},
+		{"size mismatch", []ads.StructField{
+			ads.RawStructField("raw", 4, make([]byte, 6)),
+		}},
+		{"bad inner field", []ads.StructField{
+			ads.NestedStructField("n", []ads.StructField{
+				{Name: "x", DataType: ads.VOID},
+			}),
+		}},
+		{"bad inner size", []ads.StructField{
+			ads.NestedStructField("n", []ads.StructField{
+				{Name: "x", DataType: ads.WSTRING, Size: 1},
+			}),
+		}},
+	}
+	for _, c := range cases {
+		if _, err := ads.EncodeStructValue(ads.LayoutAligned, c.fields,
+			ads.FieldValues(c.fields)); err == nil {
+			t.Errorf("%s: EncodeStructValue: want error", c.name)
+		}
+	}
+	// Decoding a BIGTYPE field without a value also fails.
+	if _, err := ads.DecodeStructValue(ads.LayoutAligned,
+		[]ads.StructField{{Name: "x", DataType: ads.BIGTYPE}},
+		make([]byte, 4)); err == nil {
+		t.Errorf("DecodeStructValue nil BIGTYPE: want error")
+	}
+}
+
 // TestStructLayoutPackModeDoc pins the pack_mode doc
 // example {BOOL,BYTE,WORD,BYTE,DWORD,BYTE,BYTE,DWORD}:
 // 15 bytes packed, 20 bytes aligned (TC3 default).

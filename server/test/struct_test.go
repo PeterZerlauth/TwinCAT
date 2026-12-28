@@ -128,6 +128,41 @@ func TestAddStructSymbolTableAPI(t *testing.T) {
 	}
 }
 
+// nestedStructFields: {SINT, {DINT,DINT,DINT}} — the
+// nested struct aligns to 4, so the aligned image is
+// 16 bytes: s@0, a@4, b@8, c@12.
+var nestedStructFields = []ads.StructField{
+	ads.Field("s", ads.SINT, int8(3)),
+	ads.NestedStructField("n", []ads.StructField{
+		ads.Field("a", ads.DINT, int32(1)),
+		ads.Field("b", ads.DINT, int32(2)),
+		ads.Field("c", ads.DINT, int32(3)),
+	}),
+}
+
+// nestedStructImage is the aligned image: s@0, a@4, b@8,
+// c@12 (bytes 1-3 are alignment padding).
+var nestedStructImage = []byte{
+	3, 0, 0, 0,
+	1, 0, 0, 0,
+	2, 0, 0, 0,
+	3, 0, 0, 0,
+}
+
+func TestAddNestedStructSymbol(t *testing.T) {
+	s := testServer(t)
+	if err := s.AddStructSymbol("MAIN.nst", nestedStructFields...); err != nil {
+		t.Fatalf("AddStructSymbol nested: %v", err)
+	}
+	sym, err := s.Table().Get("MAIN.nst")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if !bytes.Equal(sym.Value, nestedStructImage) {
+		t.Errorf("Value = %x, want %x", sym.Value, nestedStructImage)
+	}
+}
+
 func TestAddStructSymbolErrors(t *testing.T) {
 	s := testServer(t)
 	cases := []struct {
@@ -136,10 +171,10 @@ func TestAddStructSymbolErrors(t *testing.T) {
 		code uint32
 	}{
 		{
-			"bigtype field",
+			"bigtype non-image value",
 			func() error {
 				_, err := s.Table().AddStructSymbol("MAIN.a",
-					[]ads.StructField{ads.Field("x", ads.BIGTYPE, []byte{1, 2, 3, 4})}, true)
+					[]ads.StructField{ads.Field("x", ads.BIGTYPE, 42)}, true)
 				return err
 			},
 			ads.ErrDeviceInvalidParam.Code,
