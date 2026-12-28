@@ -6,32 +6,35 @@ Opt-in — no benchmark runs in the default `go test ./...` gate.
 
 ## Which is faster?
 
-**The Go client — 1.35× the C++ AdsLib throughput overall** (geomean over
-136 cells, 2026-12-28c run, zero errors):
+**The Go client — 1.40× the C++ AdsLib throughput overall** (geomean over
+136 cells, 2026-12-28d run, zero errors):
 
 | Workload | Go vs C++ |
 |---|---|
-| Small payloads (1 B–1 KiB) | **1.67× geomean, up to 2.7×** |
-| Fixed commands (state, deviceinfo, syminfo, list, …) | **1.6–1.8×** (per-command geomeans) |
-| Large payloads (64 KiB–1 MiB) | **0.84× — the gap** (worst cell 0.67×: 1 MiB writes) |
-| Notification push rate | parity (0.98×) |
+| Small payloads (1 B–1 KiB) | **1.69× geomean, up to 2.7×** |
+| Fixed commands (state, deviceinfo, syminfo, list, …) | **1.7–2.0×** (per-command geomeans) |
+| Large payloads (64 KiB–1 MiB) | **0.89× — the gap** (worst cell 0.69×: 64 KiB reads, conc 4) |
+| Notification push rate | parity (0.97×) |
 
 Throughput ratio per workload (Go ÷ C++, geomean per group; green = Go
 faster, red = C++ faster, dashed line = even):
 
 ![Go versus C++ AdsLib throughput ratio per workload - green bars are workloads where the Go client is faster, red bars where C++ is faster](results/parity.svg)
 
-Seven-run trend (throughput panels + parity geomean):
+Eight-run trend (throughput panels + parity geomean):
 
-![Go vs C++ AdsLib throughput and parity geomean trend across seven benchmark runs](results/development.svg)
+![Go vs C++ AdsLib throughput and parity geomean trend across eight benchmark runs](results/development.svg)
 
 **Noise and history**: run-to-run swing is ±0.15 on the large cells; the
-three 2026-12-28 runs bracketed the geomean at 1.27 / 1.40 / 1.35. Those
-runs sit under a 4-core thermal cap (`GOMAXPROCS=4`) that flattens the Go
-side's conc=64 cells while the cap-immune C++ client stays flat — a
-fairness caveat, not a regression. Before 2026-12-28 the geomean was 0.88
-(Go slower overall); the server optimizations (copy-on-write values,
-copy-outside-lock large values, fused handle writes) flipped it.
+four 2026-12-28 runs bracketed the geomean at 1.27 / 1.40 / 1.35 / 1.40.
+Those runs sit under a 4-core thermal cap (`GOMAXPROCS=4`) that flattens
+the Go side's conc=64 cells while the cap-immune C++ client stays flat —
+a fairness caveat, not a regression. Before 2026-12-28 the geomean was
+0.88 (Go slower overall); the server optimizations (copy-on-write values,
+copy-outside-lock large values, fused handle writes) flipped it. The
+12-28d run adds the client/router frame-buffer reuse on the write path:
+large-payload write parity rose from 0.83× to 0.97× (geomean), with no
+small-payload regression.
 
 ## Running
 

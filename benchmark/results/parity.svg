@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="828" viewBox="0 0 880 828" font-family="Segoe UI, Helvetica, Arial, sans-serif">
 <rect width="880" height="828" fill="#ffffff"/>
 <text x="20" y="30" font-size="15" font-weight="bold" fill="#212121">Go vs C++ AdsLib &#8212; throughput by workload</text>
-<text x="20" y="50" font-size="11" fill="#616161">ops/s ratio (Go &#247; C++), geomean per group &#183; run 2026-12-28c &#183; 136 cells &#183; 0 errors</text>
+<text x="20" y="50" font-size="11" fill="#616161">ops/s ratio (Go &#247; C++), geomean per group &#183; run 2026-12-28d &#183; 136 cells &#183; 0 errors</text>
 <rect x="550" y="34" width="12" height="12" fill="#2e7d32" rx="2"/>
 <text x="567" y="44" font-size="11.5" fill="#424242">Go faster</text>
 <rect x="660" y="34" width="12" height="12" fill="#e6a100" rx="2"/>
@@ -24,81 +24,81 @@
 <line x1="812.0" y1="52" x2="812.0" y2="762" stroke="#e2e2e2" stroke-width="1"/>
 <text x="812.0" y="780" font-size="11" fill="#616161" text-anchor="middle">3</text>
 <text x="15" y="100" font-size="12.5" font-weight="bold" fill="#424242">Read/write — small payloads (1 B–1 KiB)</text>
-<text x="172" y="120.0" font-size="12" fill="#212121" text-anchor="end">write_name</text>
-<rect x="180" y="108" width="370.5" height="16" fill="#2e7d32" rx="2"/>
-<text x="556.5" y="120.0" font-size="12" fill="#333333">1.76&#215;</text>
+<text x="172" y="120.0" font-size="12" fill="#212121" text-anchor="end">write_hnd</text>
+<rect x="180" y="108" width="368.7" height="16" fill="#2e7d32" rx="2"/>
+<text x="554.7" y="120.0" font-size="12" fill="#333333">1.75&#215;</text>
 <text x="172" y="142.0" font-size="12" fill="#212121" text-anchor="end">read_hnd</text>
-<rect x="180" y="130" width="350.7" height="16" fill="#2e7d32" rx="2"/>
-<text x="536.7" y="142.0" font-size="12" fill="#333333">1.66&#215;</text>
+<rect x="180" y="130" width="365.9" height="16" fill="#2e7d32" rx="2"/>
+<text x="551.9" y="142.0" font-size="12" fill="#333333">1.74&#215;</text>
 <text x="172" y="164.0" font-size="12" fill="#212121" text-anchor="end">read_name</text>
-<rect x="180" y="152" width="350.6" height="16" fill="#2e7d32" rx="2"/>
-<text x="536.6" y="164.0" font-size="12" fill="#333333">1.66&#215;</text>
+<rect x="180" y="152" width="360.3" height="16" fill="#2e7d32" rx="2"/>
+<text x="546.3" y="164.0" font-size="12" fill="#333333">1.71&#215;</text>
 <text x="172" y="186.0" font-size="12" fill="#212121" text-anchor="end">rw_hnd</text>
-<rect x="180" y="174" width="349.3" height="16" fill="#2e7d32" rx="2"/>
-<text x="535.3" y="186.0" font-size="12" fill="#333333">1.66&#215;</text>
-<text x="172" y="208.0" font-size="12" fill="#212121" text-anchor="end">write_hnd</text>
-<rect x="180" y="196" width="341.8" height="16" fill="#2e7d32" rx="2"/>
-<text x="527.8" y="208.0" font-size="12" fill="#333333">1.62&#215;</text>
+<rect x="180" y="174" width="358.3" height="16" fill="#2e7d32" rx="2"/>
+<text x="544.3" y="186.0" font-size="12" fill="#333333">1.70&#215;</text>
+<text x="172" y="208.0" font-size="12" fill="#212121" text-anchor="end">write_name</text>
+<rect x="180" y="196" width="357.6" height="16" fill="#2e7d32" rx="2"/>
+<text x="543.6" y="208.0" font-size="12" fill="#333333">1.70&#215;</text>
 <text x="15" y="240" font-size="12.5" font-weight="bold" fill="#424242">Read/write — 64 KiB</text>
 <text x="172" y="260.0" font-size="12" fill="#212121" text-anchor="end">write_name</text>
-<rect x="180" y="248" width="201.0" height="16" fill="#e6a100" rx="2"/>
-<text x="387.0" y="260.0" font-size="12" fill="#333333">0.95&#215;</text>
+<rect x="180" y="248" width="237.6" height="16" fill="#2e7d32" rx="2"/>
+<text x="423.6" y="260.0" font-size="12" fill="#333333">1.13&#215;</text>
 <text x="172" y="282.0" font-size="12" fill="#212121" text-anchor="end">read_name</text>
-<rect x="180" y="270" width="194.7" height="16" fill="#c62828" rx="2"/>
-<text x="380.7" y="282.0" font-size="12" fill="#333333">0.92&#215;</text>
+<rect x="180" y="270" width="215.2" height="16" fill="#e6a100" rx="2"/>
+<text x="401.2" y="282.0" font-size="12" fill="#333333">1.02&#215;</text>
 <text x="172" y="304.0" font-size="12" fill="#212121" text-anchor="end">write_hnd</text>
-<rect x="180" y="292" width="187.0" height="16" fill="#c62828" rx="2"/>
-<text x="373.0" y="304.0" font-size="12" fill="#333333">0.89&#215;</text>
+<rect x="180" y="292" width="201.2" height="16" fill="#e6a100" rx="2"/>
+<text x="387.2" y="304.0" font-size="12" fill="#333333">0.95&#215;</text>
 <text x="172" y="326.0" font-size="12" fill="#212121" text-anchor="end">rw_hnd</text>
-<rect x="180" y="314" width="180.2" height="16" fill="#c62828" rx="2"/>
-<text x="366.2" y="326.0" font-size="12" fill="#333333">0.86&#215;</text>
+<rect x="180" y="314" width="171.6" height="16" fill="#c62828" rx="2"/>
+<text x="357.6" y="326.0" font-size="12" fill="#333333">0.81&#215;</text>
 <text x="172" y="348.0" font-size="12" fill="#212121" text-anchor="end">read_hnd</text>
-<rect x="180" y="336" width="180.2" height="16" fill="#c62828" rx="2"/>
-<text x="366.2" y="348.0" font-size="12" fill="#333333">0.86&#215;</text>
+<rect x="180" y="336" width="170.2" height="16" fill="#c62828" rx="2"/>
+<text x="356.2" y="348.0" font-size="12" fill="#333333">0.81&#215;</text>
 <text x="15" y="380" font-size="12.5" font-weight="bold" fill="#424242">Read/write — 1 MiB</text>
-<text x="172" y="400.0" font-size="12" fill="#212121" text-anchor="end">rw_hnd</text>
-<rect x="180" y="388" width="174.8" height="16" fill="#c62828" rx="2"/>
-<text x="360.8" y="400.0" font-size="12" fill="#333333">0.83&#215;</text>
-<text x="172" y="422.0" font-size="12" fill="#212121" text-anchor="end">read_hnd</text>
-<rect x="180" y="410" width="174.3" height="16" fill="#c62828" rx="2"/>
-<text x="360.3" y="422.0" font-size="12" fill="#333333">0.83&#215;</text>
-<text x="172" y="444.0" font-size="12" fill="#212121" text-anchor="end">read_name</text>
-<rect x="180" y="432" width="166.8" height="16" fill="#c62828" rx="2"/>
-<text x="352.8" y="444.0" font-size="12" fill="#333333">0.79&#215;</text>
-<text x="172" y="466.0" font-size="12" fill="#212121" text-anchor="end">write_name</text>
-<rect x="180" y="454" width="162.6" height="16" fill="#c62828" rx="2"/>
-<text x="348.6" y="466.0" font-size="12" fill="#333333">0.77&#215;</text>
-<text x="172" y="488.0" font-size="12" fill="#212121" text-anchor="end">write_hnd</text>
-<rect x="180" y="476" width="149.7" height="16" fill="#c62828" rx="2"/>
-<text x="335.7" y="488.0" font-size="12" fill="#333333">0.71&#215;</text>
+<text x="172" y="400.0" font-size="12" fill="#212121" text-anchor="end">write_name</text>
+<rect x="180" y="388" width="197.2" height="16" fill="#c62828" rx="2"/>
+<text x="383.2" y="400.0" font-size="12" fill="#333333">0.94&#215;</text>
+<text x="172" y="422.0" font-size="12" fill="#212121" text-anchor="end">write_hnd</text>
+<rect x="180" y="410" width="184.9" height="16" fill="#c62828" rx="2"/>
+<text x="370.9" y="422.0" font-size="12" fill="#333333">0.88&#215;</text>
+<text x="172" y="444.0" font-size="12" fill="#212121" text-anchor="end">rw_hnd</text>
+<rect x="180" y="432" width="180.1" height="16" fill="#c62828" rx="2"/>
+<text x="366.1" y="444.0" font-size="12" fill="#333333">0.86&#215;</text>
+<text x="172" y="466.0" font-size="12" fill="#212121" text-anchor="end">read_name</text>
+<rect x="180" y="454" width="173.2" height="16" fill="#c62828" rx="2"/>
+<text x="359.2" y="466.0" font-size="12" fill="#333333">0.82&#215;</text>
+<text x="172" y="488.0" font-size="12" fill="#212121" text-anchor="end">read_hnd</text>
+<rect x="180" y="476" width="158.7" height="16" fill="#c62828" rx="2"/>
+<text x="344.7" y="488.0" font-size="12" fill="#333333">0.75&#215;</text>
 <text x="15" y="520" font-size="12.5" font-weight="bold" fill="#424242">Fixed commands (any size)</text>
 <text x="172" y="540.0" font-size="12" fill="#212121" text-anchor="end">notify</text>
-<rect x="180" y="528" width="383.3" height="16" fill="#2e7d32" rx="2"/>
-<text x="569.3" y="540.0" font-size="12" fill="#333333">1.82&#215;</text>
-<text x="172" y="562.0" font-size="12" fill="#212121" text-anchor="end">hnd_by_name</text>
-<rect x="180" y="550" width="363.2" height="16" fill="#2e7d32" rx="2"/>
-<text x="549.2" y="562.0" font-size="12" fill="#333333">1.72&#215;</text>
-<text x="172" y="584.0" font-size="12" fill="#212121" text-anchor="end">deviceinfo</text>
-<rect x="180" y="572" width="357.8" height="16" fill="#2e7d32" rx="2"/>
-<text x="543.8" y="584.0" font-size="12" fill="#333333">1.70&#215;</text>
-<text x="172" y="606.0" font-size="12" fill="#212121" text-anchor="end">syminfo</text>
-<rect x="180" y="594" width="357.5" height="16" fill="#2e7d32" rx="2"/>
-<text x="543.5" y="606.0" font-size="12" fill="#333333">1.70&#215;</text>
-<text x="172" y="628.0" font-size="12" fill="#212121" text-anchor="end">state</text>
-<rect x="180" y="616" width="355.9" height="16" fill="#2e7d32" rx="2"/>
-<text x="541.9" y="628.0" font-size="12" fill="#333333">1.69&#215;</text>
+<rect x="180" y="528" width="415.8" height="16" fill="#2e7d32" rx="2"/>
+<text x="601.8" y="540.0" font-size="12" fill="#333333">1.97&#215;</text>
+<text x="172" y="562.0" font-size="12" fill="#212121" text-anchor="end">state</text>
+<rect x="180" y="550" width="380.2" height="16" fill="#2e7d32" rx="2"/>
+<text x="566.2" y="562.0" font-size="12" fill="#333333">1.80&#215;</text>
+<text x="172" y="584.0" font-size="12" fill="#212121" text-anchor="end">syminfo</text>
+<rect x="180" y="572" width="368.8" height="16" fill="#2e7d32" rx="2"/>
+<text x="554.8" y="584.0" font-size="12" fill="#333333">1.75&#215;</text>
+<text x="172" y="606.0" font-size="12" fill="#212121" text-anchor="end">list</text>
+<rect x="180" y="594" width="364.5" height="16" fill="#2e7d32" rx="2"/>
+<text x="550.5" y="606.0" font-size="12" fill="#333333">1.73&#215;</text>
+<text x="172" y="628.0" font-size="12" fill="#212121" text-anchor="end">hnd_by_name</text>
+<rect x="180" y="616" width="363.3" height="16" fill="#2e7d32" rx="2"/>
+<text x="549.3" y="628.0" font-size="12" fill="#333333">1.72&#215;</text>
 <text x="172" y="650.0" font-size="12" fill="#212121" text-anchor="end">dtypes</text>
-<rect x="180" y="638" width="344.5" height="16" fill="#2e7d32" rx="2"/>
-<text x="530.5" y="650.0" font-size="12" fill="#333333">1.64&#215;</text>
-<text x="172" y="672.0" font-size="12" fill="#212121" text-anchor="end">download</text>
-<rect x="180" y="660" width="341.6" height="16" fill="#2e7d32" rx="2"/>
-<text x="527.6" y="672.0" font-size="12" fill="#333333">1.62&#215;</text>
-<text x="172" y="694.0" font-size="12" fill="#212121" text-anchor="end">list</text>
-<rect x="180" y="682" width="333.8" height="16" fill="#2e7d32" rx="2"/>
-<text x="519.8" y="694.0" font-size="12" fill="#333333">1.58&#215;</text>
+<rect x="180" y="638" width="362.1" height="16" fill="#2e7d32" rx="2"/>
+<text x="548.1" y="650.0" font-size="12" fill="#333333">1.72&#215;</text>
+<text x="172" y="672.0" font-size="12" fill="#212121" text-anchor="end">deviceinfo</text>
+<rect x="180" y="660" width="352.6" height="16" fill="#2e7d32" rx="2"/>
+<text x="538.6" y="672.0" font-size="12" fill="#333333">1.67&#215;</text>
+<text x="172" y="694.0" font-size="12" fill="#212121" text-anchor="end">download</text>
+<rect x="180" y="682" width="351.8" height="16" fill="#2e7d32" rx="2"/>
+<text x="537.8" y="694.0" font-size="12" fill="#333333">1.67&#215;</text>
 <text x="15" y="726" font-size="12.5" font-weight="bold" fill="#424242">Notification push</text>
 <text x="172" y="746.0" font-size="12" fill="#212121" text-anchor="end">notify_push</text>
-<rect x="180" y="734" width="205.6" height="16" fill="#e6a100" rx="2"/>
-<text x="391.6" y="746.0" font-size="12" fill="#333333">0.98&#215;</text>
-<text x="20" y="802" font-size="11" fill="#616161">C++ leads only on large payloads: 0.84&#215; geomean over the 40 cells &#8805; 64 KiB (worst 0.67&#215;). Overall geomean 1.35&#215;.</text>
+<rect x="180" y="734" width="204.9" height="16" fill="#e6a100" rx="2"/>
+<text x="390.9" y="746.0" font-size="12" fill="#333333">0.97&#215;</text>
+<text x="20" y="802" font-size="11" fill="#616161">C++ leads only on large payloads: 0.89&#215; geomean over the 40 cells &#8805; 64 KiB (worst 0.69&#215;: read 64 KiB, conc 4). Overall geomean 1.40&#215;.</text>
 </svg>
