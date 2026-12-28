@@ -1,6 +1,6 @@
 # PLC ADS Client Test Results
 
-- **Date:** 2026-12-28 20:36:53
+- **Date:** 2026-12-28 20:59:38
 - **AMS Net ID:** `127.0.0.1.1.1`
 - **ADS Port:** `851`
 - **Library:** `github.com/PeterZerlauth/TwinCAT`
@@ -88,12 +88,15 @@ Total symbols: 27
 
 ### Symbol Information
 
-[FAIL] Read symbol information MAIN.byByte: ads: client.ReadSymbol: service not supported (0x0701)
+[PASS] Read symbol information MAIN.byByte
+- Name: MAIN.byByte
+- Type: BYTE
+- Size: 1
 
 ### Typed Symbol Read/Write
 
-[FAIL] ReadAny MAIN.byByte: ads: client.ReadSymbol: service not supported (0x0701)
-[FAIL] WriteAny 42 to MAIN.byByte: ads: client.ReadSymbol: service not supported (0x0701)
+[FAIL] ReadAny MAIN.byByte: ads: client.Read: symbol version invalid (0x0711)
+[FAIL] WriteAny 42 to MAIN.byByte: ads: client.Write: symbol version invalid (0x0711)
 
 ### ADS Data Types
 
@@ -103,7 +106,7 @@ Total symbols: 27
 
 ### Array Read/Write
 
-[FAIL] WriteArray MAIN.arrDint: client.WriteArray: MAIN.arrDint is DINT (0x3), not a BIGTYPE array
+[FAIL] WriteArray MAIN.arrDint: client.WriteArray: MAIN.arrDint is a 16-byte array, got 12 bytes of elements
 
 ### Handle-Based Read/Write
 
@@ -115,9 +118,12 @@ Total symbols: 27
 
 ### Name-Based Raw Read/Write
 
+[FAIL] ReadByName MAIN.byByte: ads: client.ReadByName: service not supported (0x0701)
+[FAIL] WriteByName 44: ads: client.Write: symbol version invalid (0x0711)
 
 ### Raw ReadWrite
 
+[FAIL] ReadWrite MAIN.byByte: ads: client.ReadWrite: service not supported (0x0701)
 [FAIL] DeleteHandle MAIN.byByte: ads: client.DeleteHandle: symbol version invalid (0x0711)
 
 ### ADS Notifications
@@ -126,10 +132,10 @@ Total symbols: 27
 
 ### ADS Control
 
-[FAIL] WriteControl skipped: initial state could not be read
+[PASS] WriteControl using current state
 
 ## Overall Result
 
 Overall status: FAIL
 
-Test completed at: 2026-12-28 20:36:53
+Test completed at: 2026-12-28 20:59:39
