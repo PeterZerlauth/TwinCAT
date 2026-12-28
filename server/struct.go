@@ -25,6 +25,13 @@ func (s *Server) SetPackMode(layout ads.StructLayout) {
 // AddStructSymbol registers a struct as one BIGTYPE
 // symbol; fields encode with the table's pack mode.
 func (t *SymbolTable) AddStructSymbol(name string, fields []ads.StructField, writable bool) (*Symbol, error) {
+	return t.AddStructSymbolWithTypeName(name, "", fields, writable)
+}
+
+// AddStructSymbolWithTypeName adds a struct symbol whose
+// upload carries the PLC type name — the 0xF00E registry
+// key client.ReadStructAuto decodes with.
+func (t *SymbolTable) AddStructSymbolWithTypeName(name, typeName string, fields []ads.StructField, writable bool) (*Symbol, error) {
 	t.mu.Lock()
 	layout := t.packMode
 	t.mu.Unlock()
@@ -32,13 +39,21 @@ func (t *SymbolTable) AddStructSymbol(name string, fields []ads.StructField, wri
 	if err != nil {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code, "add struct symbol: "+err.Error())
 	}
-	return t.Add(name, ads.BIGTYPE, image, writable)
+	return t.AddWithTypeName(name, ads.BIGTYPE, typeName, image, writable)
 }
 
 // AddStructSymbol adds a writable struct symbol, the
 // convenience entry point for server owners.
 func (s *Server) AddStructSymbol(name string, fields ...ads.StructField) error {
 	_, err := s.table.AddStructSymbol(name, fields, true)
+	return err
+}
+
+// AddStructSymbolWithTypeName adds a writable struct
+// symbol carrying its PLC type name; see
+// SymbolTable.AddStructSymbolWithTypeName.
+func (s *Server) AddStructSymbolWithTypeName(name, typeName string, fields ...ads.StructField) error {
+	_, err := s.table.AddStructSymbolWithTypeName(name, typeName, fields, true)
 	return err
 }
 

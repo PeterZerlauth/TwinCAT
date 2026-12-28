@@ -3,6 +3,21 @@
 ## [Unreleased — 2026-12-28]
 
 ### Added
+- **PLC-driven struct discovery (`ReadStructAuto`/`WriteStructAuto`)**:
+  the client decodes and encodes struct symbols straight from the
+  server's 0xF00E data type registry — no positional field spec. A
+  struct symbol's upload carries its PLC type name; the client looks
+  that type up in the registry and decodes each member at the wire
+  `Offset` the registry declares (C# `Member.cs` semantics), so TC3
+  alignment, padding and FB prolog/epilog follow the PLC's own layout
+  instead of being recomputed. `client.StructMember` (`{Name, Value}`)
+  carries the decode; nested structs are `[]StructMember`, arrays
+  `[]any`, enums the raw integer, strings `string`. `WriteStructAuto`
+  matches members to registry entries by name and writes the whole
+  image, leaving unmentioned members zeroed. Server side gains
+  `AddStructSymbolWithTypeName` / `SymbolTable.AddStructSymbolWithTypeName`
+  so a struct symbol's upload carries the registry key. Depth-bounded
+  recursion; image-bounds and registry-miss errors are loud.
 - **PLC symbol attributes (server + client)**: symbol upload entries
   now carry the PLC attribute section (real-PLC evidence:
   `const_runtime_replaced` on `LREAL_CONST.*`, `TcContextName: PlcTask`
