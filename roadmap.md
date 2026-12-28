@@ -745,10 +745,14 @@ User request: an advanced protocol log across all three packages, **off by
 default**, activated per package with `client.Logging(true)`,
 `server.Logging(true)`, `router.Logging(true)`. Simple `fmt.Printf`-style
 output, no extras; every line starts with `[functionName] ...`.
+Debugging aid only (user, 2026-12-28): simple console logging, **no file
+logging**.
 
-Design sketch (exploration 2026-12-28; logger structure fixed by user
-decision 2026-12-28 — one shared logger in a root `logging/` folder;
-package created 2026-12-28, wiring pending):
+Design sketch (exploration 2026-12-28; structure fixed by user decisions
+2026-12-28 — shared logger *package* (code) in a root `logging/` folder,
+but client/server/router each hold their OWN logger instance, never one
+instance shared across all three; package created 2026-12-28, wiring
+pending):
 
 - **API:** package-level `Logging(enabled bool)` in each package, toggling
   a package-held `*logging.Logger` — each package creates its own instance,
