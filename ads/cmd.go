@@ -113,6 +113,8 @@ const (
 )
 
 // Symbol entry flags (AdsDef.h: ADSSYMBOLFLAG_*).
+// The attribute/extended bits postdate AdsDef.h; they gate
+// optional trailing sections (AdsSymbolEntry).
 const (
 	SymFlagPersistent    = uint32(1 << 0)
 	SymFlagBitValue      = uint32(1 << 1)
@@ -120,4 +122,6 @@ const (
 	SymFlagTypeGuid      = uint32(1 << 3)
 	SymFlagTcComIfacePtr = uint32(1 << 4)
 	SymFlagReadOnly      = uint32(1 << 5)
+	SymFlagAttributes    = uint32(1 << 12) // 0x1000: attribute section
+	SymFlagExtendedFlags = uint32(1 << 15) // 0x8000: extended flags u32
 )

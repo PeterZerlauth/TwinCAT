@@ -1123,6 +1123,50 @@ equivalent (a real PLC shows 29 symbols / 65 data types, see
   guard and a final count check. No handle/name caching (types have
   no handles); `ListSymbols` untouched (benchmark-sensitive).
 
+## PLC symbol attributes (2026-12-28)
+
+Goal: `symbol.Attributes` parity with the C# sample in
+`cmd/plcclient/work.md` — real PLCs attach attributes to upload
+entries (`const_runtime_replaced` on the `LREAL_CONST.*` constants,
+`TcContextName: PlcTask` on `__PlcTask`).
+
+- **Wire format** (verified against `AdsSymbolEntry.Marshal`/
+  `Unmarshal` + `AdsAttributeEntry` in the TwinCAT.Ads 8.0.123
+  decompile): after the three strings, flag-gated sections in C#
+  order — 16-byte type GUID (0x8), attribute section (0x1000: u16
+  count, then per attribute two u8 lengths + NUL name/value, values
+  capped at 255), extended-flags u32 (0x8000); trailing refactor
+  chain/padding tolerated, the chain advances by `entryLength`. The
+  old C++ `AdsDef.h` predates the 0x1000/0x8000 bits (max bit 5 +
+  `CONTEXTMASK 0xF00`); the Go constants are named from function
+  (`SymFlagAttributes`, `SymFlagExtendedFlags`).
+- **Parser** (`ads/symbol.go`): `parseSymbolEntry` used to jump
+  straight to `EntryLength`, silently dropping attributes (and GUID /
+  ext-flags). It now walks the sections — GUID and ext-flags are
+  skipped (not modelled) so the attribute section stays findable;
+  truncated sections are errors, trailing bytes are ignored (C#
+  stores them as `_reserved`). `SymbolEntry.Attributes` reuses
+  `DataTypeAttribute` — identical wire shape; `parseDTAttributes` is
+  now shared (its vestigial `*DataTypeEntry` param dropped).
+- **Encoder**: `SymbolEntrySize`/`AppendSymbolEntry` reserve and write
+  the attribute section in place and set `SymFlagAttributes`
+  automatically when attributes are present (C# does the same).
+- **Server** (`server/symboltable.go`): `Symbol.Attributes` (deep
+  copy in `clone`), `SymbolTable.SetAttributes(name, attrs)` (empty
+  clears; >255-byte name/value → `ErrDeviceInvalidParam`; unknown
+  symbol → `ErrSymbolNotFound`), `entry()` serves them in the 0xF00C
+  blob, `Download` carries them through (update-in-place replaces).
+- **Client**: `ListSymbols`/`ReadSymbol` surface the attributes (the
+  name cache keeps them); no API change beyond the new struct field.
+- **Tests**: codec golden + round-trip + GUID/ext-flags ordering +
+  corruption/truncation cases (`ads/test/symbol_test.go`), server
+  storage/clone/clear/error/download coverage
+  (`server/test/symboltable_test.go`), client listing + cache
+  (`client/test/api_symbol_test.go`). plcsim grew sample attributes
+  (`OPC.UA.DA: 1`, `TcContextName: PlcTask`, empty
+  `const_runtime_replaced`); plcclient section 3 prints an Attributes
+  column — end-to-end 68 PASS / 0 FAIL against plcsim.
+
 ## First release checklist
 
 Everything needed before tagging a first (1.0.0) release:

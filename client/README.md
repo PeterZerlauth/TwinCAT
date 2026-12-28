@@ -113,7 +113,7 @@ pair, `n` counts the read-back bytes).
 | `CreateHandle(name string) (uint32, error)` | Resolve a symbol name to a handle. |
 | `DeleteHandle(handle uint32) error` | Release a handle. |
 | `ListSymbols() ([]ads.SymbolEntry, error)` | Upload the server's full symbol table. |
-| `ReadSymbol(name string) (ads.SymbolEntry, error)` | One symbol's type/size/flags. |
+| `ReadSymbol(name string) (ads.SymbolEntry, error)` | One symbol's type/size/flags/attributes. |
 | `DownloadSymbols(entries []ads.SymbolEntry) error` | Client-side symbol download (0xF00A); clears the caches on success. |
 | `DataTypes() ([]uint32, error)` | Data types the server supports. |
 | `ListDataTypes() ([]ads.DataTypeEntry, error)` | The server's named PLC data types (0xF00E blob; upload info via 0xF00F with 0xF00C fallback). |

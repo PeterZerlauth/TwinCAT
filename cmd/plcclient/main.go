@@ -70,22 +70,34 @@ func main() {
 	if !testResult(report, "List PLC symbols", err) {
 		failed = true
 	} else {
-		fmt.Fprintf(report, "| Symbol | Value |\n|---|---|\n")
+		fmt.Fprintf(report, "| Symbol | Value | Attributes |\n|---|---|---|\n")
 
+		withAttrs := 0
 		for _, symbol := range symbols {
 			value, readErr := c.Read(symbol.IGroup, symbol.IOffset, symbol.Size)
 			if readErr != nil {
 				failed = true
 				reportf(report, "[FAIL] Read symbol %s: %v\n", symbol.Name, readErr)
-				fmt.Fprintf(report, "| `%s` | Read failed |\n", symbol.Name)
+				fmt.Fprintf(report, "| `%s` | Read failed | |\n", symbol.Name)
 				continue
 			}
 
+			// PLC attributes, C# sample style: Name: Value.
+			attrStr := ""
+			if len(symbol.Attributes) > 0 {
+				withAttrs++
+				for i, a := range symbol.Attributes {
+					if i > 0 {
+						attrStr += ", "
+					}
+					attrStr += fmt.Sprintf("%s: %s", a.Name, a.Value)
+				}
+			}
 			reportf(report, "[PASS] Read symbol %s\n", symbol.Name)
-			fmt.Fprintf(report, "| `%s` | `%v` |\n", symbol.Name, value)
+			fmt.Fprintf(report, "| `%s` | `%v` | %s |\n", symbol.Name, value, attrStr)
 		}
 
-		reportf(report, "\nTotal symbols: %d\n", len(symbols))
+		reportf(report, "\nTotal symbols: %d (%d with attributes)\n", len(symbols), withAttrs)
 	}
 
 	// 4. Read device information.

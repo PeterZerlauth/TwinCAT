@@ -341,3 +341,12 @@ Estimated size: ~700–900 lines including tests. No external imports beyond
       any test ran. **Resolved 2026-12-22**: renamed to `nulstring.go`
       (+ `nulstring_test.go`); no code change, the file name was the whole
       problem. A repo-wide scan found no other reserved-name files.
+- [x] **Gap**: the symbol entry parser jumped straight to `EntryLength`,
+      silently dropping the flag-gated trailing sections real PLCs emit.
+      **Resolved 2026-12-28**: `parseSymbolEntry` now walks the sections
+      in C# order — type GUID (0x8, skipped), attributes (0x1000, parsed
+      into the new `SymbolEntry.Attributes []DataTypeAttribute`),
+      extended flags (0x8000, skipped); trailing refactor chain/padding
+      tolerated. The encoder writes the attribute section and sets
+      `SymFlagAttributes` automatically. See the root roadmap's
+      "PLC symbol attributes" section.

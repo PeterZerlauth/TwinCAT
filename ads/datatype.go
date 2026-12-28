@@ -232,7 +232,7 @@ func parseDTSections(e *DataTypeEntry, b []byte, pos int) (int, error) {
 		case e.Flags&DTFlagAttributes != 0:
 			var attrs []DataTypeAttribute
 			var err error
-			pos, attrs, err = parseDTAttributes(e, b, pos)
+			pos, attrs, err = parseDTAttributes(b, pos)
 			if err != nil {
 				return 0, err
 			}
@@ -280,7 +280,8 @@ func skipDTMethods(e *DataTypeEntry, b []byte) (int, error) {
 // parseDTAttributes decodes the attribute section: a u16
 // count, then per attribute two u8 lengths (name, value)
 // followed by the name and value NUL strings.
-func parseDTAttributes(e *DataTypeEntry, b []byte, pos int) (int, []DataTypeAttribute, error) {
+// Shared by data type and symbol entries (AdsAttributeEntry).
+func parseDTAttributes(b []byte, pos int) (int, []DataTypeAttribute, error) {
 	if pos+2 > len(b) {
 		return 0, nil, fmt.Errorf("ads: attribute count truncated")
 	}

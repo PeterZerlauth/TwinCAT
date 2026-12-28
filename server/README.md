@@ -91,7 +91,8 @@ example lives in `cmd/adsserver`.
 | `AddDataType(entry ads.DataTypeEntry) error` | Named PLC data type for the upload registry (0xF00E/0xF00F); duplicates rejected. |
 | `AddStructSymbol(name string, fields ...ads.StructField) error` | Struct BIGTYPE, TC3 default member alignment (+ read-only variant). |
 | `AddArraySymbol(name string, dataType uint32, values []any) error` | Fixed-size array BIGTYPE (+ read-only variant). |
-| `Table() *SymbolTable` | The backing table: `Add`, `Get`, `Set`, `ReadWrite`, `UploadInfo`, `UploadBlob`, `Download`, `InfoByName`. |
+| `SetAttributes(name string, attrs []ads.DataTypeAttribute) error` | Set/clear a symbol's PLC attributes (served in the upload blob; name/value ≤ 255 bytes). |
+| `Table() *SymbolTable` | The backing table: `Add`, `Get`, `Set`, `ReadWrite`, `SetAttributes`, `UploadInfo`, `UploadBlob`, `Download`, `InfoByName`. |
 | `Symbols() map[string]Symbol` | Deep-cloned snapshot of the table (name → symbol). |
 
 Duplicates are rejected. `Set`/`Get` access values by name; `Set` on a
@@ -99,6 +100,9 @@ symbol with live notifications pushes the new value to ONCHA subscribers.
 Pointer-bound reflect symbols stay live: reads re-encode from the Go
 value and writes decode into it (the owner synchronizes their own
 concurrent access); symbol download rejects redeclaring them.
+`SetAttributes` attaches PLC attributes (the C# `symbol.Attributes`
+equivalent — e.g. `const_runtime_replaced`, `TcContextName`) that the
+0xF00C upload serves per symbol.
 
 ## State
 

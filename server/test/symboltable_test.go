@@ -541,3 +541,119 @@ func TestServerAddSymbolWithTypeName(t *testing.T) {
 		t.Error("duplicate symbol: want error")
 	}
 }
+
+// TestSymbolTableAttributes covers PLC attribute storage,
+// the upload blob section, and the SetAttributes API.
+func TestSymbolTableAttributes(t *testing.T) {
+	tbl := server.NewSymbolTable()
+	if _, err := tbl.Add("LREAL_CONST.NAN", ads.DTLReal, []byte{0, 0, 0, 0, 0, 0, 0, 0}, false); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if _, err := tbl.Add("MAIN.b", ads.DTBool, []byte{1}, true); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+
+	attrs := []ads.DataTypeAttribute{
+		{Name: "TcContextName", Value: "PlcTask"},
+		{Name: "const_runtime_replaced"},
+	}
+	if err := tbl.SetAttributes("MAIN.b", attrs); err != nil {
+		t.Fatalf("SetAttributes: %v", err)
+	}
+
+	// Get returns a deep copy: mutating it must not stick.
+	got, err := tbl.Get("MAIN.b")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if len(got.Attributes) != 2 || got.Attributes[0].Name != "TcContextName" {
+		t.Fatalf("attributes = %+v", got.Attributes)
+	}
+	got.Attributes[0].Value = "hacked"
+	again, _ := tbl.Get("MAIN.b")
+	if again.Attributes[0].Value != "PlcTask" {
+		t.Errorf("clone aliasing: value = %q", again.Attributes[0].Value)
+	}
+
+	// The upload blob carries the attribute section.
+	blob, err := tbl.UploadBlob()
+	if err != nil {
+		t.Fatalf("UploadBlob: %v", err)
+	}
+	entries, err := ads.ParseSymbolEntries(blob)
+	if err != nil {
+		t.Fatalf("ParseSymbolEntries: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("entries = %d, want 2", len(entries))
+	}
+	if len(entries[0].Attributes) != 0 {
+		t.Errorf("untouched symbol has attributes: %+v", entries[0])
+	}
+	e := entries[1]
+	if e.Flags&ads.SymFlagAttributes == 0 {
+		t.Errorf("flags = 0x%X, want SymFlagAttributes set", e.Flags)
+	}
+	if len(e.Attributes) != 2 || e.Attributes[0] != (ads.DataTypeAttribute{Name: "TcContextName", Value: "PlcTask"}) ||
+		e.Attributes[1] != (ads.DataTypeAttribute{Name: "const_runtime_replaced"}) {
+		t.Errorf("upload attributes = %+v", e.Attributes)
+	}
+
+	// An empty slice clears the attributes again.
+	if err := tbl.SetAttributes("MAIN.b", nil); err != nil {
+		t.Fatalf("SetAttributes nil: %v", err)
+	}
+	cleared, _ := tbl.Get("MAIN.b")
+	if len(cleared.Attributes) != 0 {
+		t.Errorf("after clear: %+v", cleared.Attributes)
+	}
+	if err := tbl.SetAttributes("MAIN.b", attrs); err != nil {
+		t.Fatalf("SetAttributes restore: %v", err)
+	}
+
+	// Error paths.
+	if err := tbl.SetAttributes("MAIN.nope", attrs); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("unknown symbol: %v, want ErrSymbolNotFound", err)
+	}
+	long := ads.DataTypeAttribute{Name: string(make([]byte, 256))}
+	if err := tbl.SetAttributes("MAIN.b", []ads.DataTypeAttribute{long}); !errors.Is(err, ads.ErrDeviceInvalidParam) {
+		t.Errorf("256-byte name: %v, want ErrDeviceInvalidParam", err)
+	}
+	longVal := ads.DataTypeAttribute{Name: "k", Value: string(make([]byte, 256))}
+	if err := tbl.SetAttributes("MAIN.b", []ads.DataTypeAttribute{longVal}); !errors.Is(err, ads.ErrDeviceInvalidParam) {
+		t.Errorf("256-byte value: %v, want ErrDeviceInvalidParam", err)
+	}
+	// The failed calls left the table untouched.
+	kept, _ := tbl.Get("MAIN.b")
+	if len(kept.Attributes) != 2 {
+		t.Errorf("attributes after failed sets = %+v", kept.Attributes)
+	}
+
+	// Download carries attributes through and replaces
+	// them on an existing symbol.
+	dl := ads.EncodeSymbolEntries([]ads.SymbolEntry{
+		{Name: "MAIN.dl", DataType: ads.DTDInt, Size: 4,
+			Attributes: []ads.DataTypeAttribute{{Name: "a", Value: "1"}}},
+	})
+	if err := tbl.Download(dl); err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	d, err := tbl.Get("MAIN.dl")
+	if err != nil {
+		t.Fatalf("Get downloaded: %v", err)
+	}
+	if len(d.Attributes) != 1 || d.Attributes[0].Name != "a" || d.Attributes[0].Value != "1" {
+		t.Errorf("downloaded attributes = %+v", d.Attributes)
+	}
+	dl2 := ads.EncodeSymbolEntries([]ads.SymbolEntry{
+		{Name: "MAIN.dl", DataType: ads.DTDInt, Size: 4,
+			Attributes: []ads.DataTypeAttribute{{Name: "b", Value: "2"}}},
+	})
+	if err := tbl.Download(dl2); err != nil {
+		t.Fatalf("Download update: %v", err)
+	}
+	d2, _ := tbl.Get("MAIN.dl")
+	if len(d2.Attributes) != 1 || d2.Attributes[0].Name != "b" {
+		t.Errorf("updated attributes = %+v", d2.Attributes)
+	}
+}

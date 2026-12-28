@@ -4,11 +4,21 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
+
+// symEntryEqual compares two symbol entries for equality.
+// SymbolEntry holds a slice, so == no longer works.
+func symEntryEqual(a, b ads.SymbolEntry) bool {
+	return a.IGroup == b.IGroup && a.IOffset == b.IOffset &&
+		a.Size == b.Size && a.DataType == b.DataType && a.Flags == b.Flags &&
+		a.Name == b.Name && a.Type == b.Type && a.Comment == b.Comment &&
+		slices.Equal(a.Attributes, b.Attributes)
+}
 
 // buildSymbolEntry hand-builds a symbol entry blob.
 func buildSymbolEntry(name, typ, comment string, iGroup, iOffset, size, dataType uint32) []byte {
@@ -180,7 +190,7 @@ func TestEncodeSymbolEntryGolden(t *testing.T) {
 		t.Fatalf("ads.ParseSymbolEntries(ads.EncodeSymbolEntry(e)): %d entries, %v", len(parsed), err)
 	}
 	e.EntryLength = uint32(len(got))
-	if parsed[0] != e {
+	if !symEntryEqual(parsed[0], e) {
 		t.Errorf("round-trip mismatch:\n got %+v\nwant %+v", parsed[0], e)
 	}
 }
@@ -211,7 +221,7 @@ func TestEncodeSymbolEntriesRoundTrip(t *testing.T) {
 		// All fields but EntryLength round-trip.
 		got, want := parsed[i], e
 		got.EntryLength, want.EntryLength = 0, 0
-		if got != want {
+		if !symEntryEqual(got, want) {
 			t.Errorf("entry %d:\n got %+v\nwant %+v", i, got, want)
 		}
 	}
@@ -483,6 +493,220 @@ func TestEncodeValueStringNeedsSize(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), "ads.EncodePlcString") {
 			t.Errorf("ads.EncodeValue(0x%X) error = %q, want pointer to ads.EncodePlcString", dt, err)
+		}
+	}
+}
+
+// symAttrBlobOpts shapes a hand-built symbol entry blob
+// with optional trailing sections (C# AdsSymbolEntry).
+type symAttrBlobOpts struct {
+	flags    uint32
+	guid     []byte                  // 16 bytes with SymFlagTypeGuid
+	attrs    []ads.DataTypeAttribute // attribute section
+	extFlags uint32                  // u32 with SymFlagExtendedFlags
+	trailing []byte                  // ignored tail (refactor/pad)
+}
+
+// buildSymAttrBlob hand-builds a symbol entry blob:
+// header, three strings, then the flag-gated sections.
+func buildSymAttrBlob(name, typ, comment string, o symAttrBlobOpts) []byte {
+	var b []byte
+	u32 := func(v uint32) {
+		var buf [4]byte
+		binary.LittleEndian.PutUint32(buf[:], v)
+		b = append(b, buf[:]...)
+	}
+	u16 := func(v uint16) {
+		var buf [2]byte
+		binary.LittleEndian.PutUint16(buf[:], v)
+		b = append(b, buf[:]...)
+	}
+	body := len(name) + 1 + len(typ) + 1 + len(comment) + 1
+	if o.flags&ads.SymFlagTypeGuid != 0 {
+		body += len(o.guid)
+	}
+	if o.flags&ads.SymFlagAttributes != 0 {
+		body += 2
+		for _, a := range o.attrs {
+			body += 2 + len(a.Name) + 1 + len(a.Value) + 1
+		}
+	}
+	if o.flags&ads.SymFlagExtendedFlags != 0 {
+		body += 4
+	}
+	body += len(o.trailing)
+	u32(uint32(30 + body)) // entryLength
+	u32(0xF002)            // iGroup
+	u32(0)                 // iOffset
+	u32(4)                 // size
+	u32(ads.DTDInt)        // dataType
+	u32(o.flags)
+	u16(uint16(len(name)))
+	u16(uint16(len(typ)))
+	u16(uint16(len(comment)))
+	b = append(b, name...)
+	b = append(b, 0)
+	b = append(b, typ...)
+	b = append(b, 0)
+	b = append(b, comment...)
+	b = append(b, 0)
+	b = append(b, o.guid...)
+	if o.flags&ads.SymFlagAttributes != 0 {
+		u16(uint16(len(o.attrs)))
+		for _, a := range o.attrs {
+			b = append(b, byte(len(a.Name)), byte(len(a.Value)))
+			b = append(b, a.Name...)
+			b = append(b, 0)
+			b = append(b, a.Value...)
+			b = append(b, 0)
+		}
+	}
+	if o.flags&ads.SymFlagExtendedFlags != 0 {
+		u32(o.extFlags)
+	}
+	b = append(b, o.trailing...)
+	return b
+}
+
+func TestParseSymbolEntriesAttributes(t *testing.T) {
+	// Golden wire format: the attribute section is a u16
+	// count, then per attribute two u8 lengths and the
+	// name/value NUL strings (AdsAttributeEntry.Marshal).
+	blob := buildSymAttrBlob("LREAL_CONST.NAN", "LREAL", "", symAttrBlobOpts{
+		flags: ads.SymFlagAttributes,
+		attrs: []ads.DataTypeAttribute{{Name: "const_runtime_replaced"}},
+	})
+	e := mustParseOne(t, blob)[0]
+	if len(e.Attributes) != 1 {
+		t.Fatalf("got %d attributes, want 1", len(e.Attributes))
+	}
+	if e.Attributes[0].Name != "const_runtime_replaced" || e.Attributes[0].Value != "" {
+		t.Errorf("attr 0 = %+v", e.Attributes[0])
+	}
+	// The encoder must reproduce this exact blob.
+	enc := ads.SymbolEntry{
+		IGroup:     0xF002,
+		Size:       4,
+		DataType:   ads.DTDInt,
+		Name:       "LREAL_CONST.NAN",
+		Type:       "LREAL",
+		Attributes: []ads.DataTypeAttribute{{Name: "const_runtime_replaced"}},
+	}
+	if got := ads.EncodeSymbolEntry(enc); !bytes.Equal(got, blob) {
+		t.Errorf("encoder output mismatches hand-built blob:\n got %x\nwant %x", got, blob)
+	}
+}
+
+// mustParseOne parses a one-entry blob or fails the test.
+func mustParseOne(t *testing.T, blob []byte) []ads.SymbolEntry {
+	t.Helper()
+	entries, err := ads.ParseSymbolEntries(blob)
+	if err != nil {
+		t.Fatalf("ParseSymbolEntries: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("got %d entries, want 1", len(entries))
+	}
+	return entries
+}
+
+func TestSymbolEntryAttributesRoundTrip(t *testing.T) {
+	e := ads.SymbolEntry{
+		IGroup:   ads.IGrpSymValByHnd,
+		IOffset:  7,
+		Size:     1,
+		DataType: ads.DTBool,
+		Name:     "MAIN.b",
+		Type:     "BOOL",
+		Comment:  "a flag",
+		Attributes: []ads.DataTypeAttribute{
+			{Name: "TcContextName", Value: "PlcTask"},
+			{Name: "const_runtime_replaced"},
+			{Name: "OPC.UA.DA", Value: "1"},
+		},
+	}
+	blob := ads.EncodeSymbolEntries([]ads.SymbolEntry{e})
+	got, want := mustParseOne(t, blob)[0], e
+	got.EntryLength, want.EntryLength = 0, 0
+	// The encoder sets SymFlagAttributes automatically.
+	want.Flags |= ads.SymFlagAttributes
+	if !symEntryEqual(got, want) {
+		t.Errorf("round-trip mismatch:\n got %+v\nwant %+v", got, want)
+	}
+	if got.Flags&ads.SymFlagAttributes == 0 {
+		t.Errorf("encoder did not set SymFlagAttributes: flags = 0x%X", got.Flags)
+	}
+}
+
+func TestParseSymbolEntriesGUIDBeforeAttributes(t *testing.T) {
+	// The 16-byte type GUID section precedes the
+	// attribute section; the parser must skip it.
+	guid := make([]byte, 16)
+	for i := range guid {
+		guid[i] = byte(i + 1)
+	}
+	blob := buildSymAttrBlob("MAIN.s", "STRING", "", symAttrBlobOpts{
+		flags: ads.SymFlagTypeGuid | ads.SymFlagAttributes,
+		guid:  guid,
+		attrs: []ads.DataTypeAttribute{{Name: "a", Value: "b"}},
+	})
+	entries := mustParseOne(t, blob)
+	if len(entries[0].Attributes) != 1 ||
+		entries[0].Attributes[0].Name != "a" || entries[0].Attributes[0].Value != "b" {
+		t.Errorf("attr = %+v, want [{a b}]", entries[0].Attributes)
+	}
+}
+
+func TestParseSymbolEntriesExtendedFlagsAfterAttributes(t *testing.T) {
+	// After the attribute section an extended-flags u32
+	// and ignored trailing bytes may follow.
+	blob := buildSymAttrBlob("MAIN.x", "DINT", "", symAttrBlobOpts{
+		flags:    ads.SymFlagAttributes | ads.SymFlagExtendedFlags,
+		attrs:    []ads.DataTypeAttribute{{Name: "k", Value: "v"}},
+		extFlags: 0x101,
+		trailing: []byte{9, 9, 9},
+	})
+	entries := mustParseOne(t, blob)
+	if len(entries[0].Attributes) != 1 || entries[0].Attributes[0].Name != "k" {
+		t.Errorf("attr = %+v", entries[0].Attributes)
+	}
+	if int(entries[0].EntryLength) != len(blob) {
+		t.Errorf("EntryLength = %d, want %d", entries[0].EntryLength, len(blob))
+	}
+}
+
+func TestParseSymbolEntriesAttributeCorrupt(t *testing.T) {
+	base := buildSymAttrBlob("n", "T", "", symAttrBlobOpts{
+		flags: ads.SymFlagAttributes,
+		attrs: []ads.DataTypeAttribute{{Name: "abc", Value: "xyz"}},
+	})
+	// Layout: header(30) + "n\0"(2) + "T\0"(2) + "\0"(1)
+	// + count(2) + nlen(1) + vlen(1) + "abc" + NUL + ...
+	nameNUL := 30 + 2 + 2 + 1 + 2 + 2 + 3 // NUL after "abc"
+	countOff := 30 + 2 + 2 + 1
+	tests := []struct {
+		name   string
+		mutate func([]byte)
+	}{
+		{"attribute name NUL corrupted", func(b []byte) { b[nameNUL] = 'X' }},
+		{"attribute count too large", func(b []byte) {
+			binary.LittleEndian.PutUint16(b[countOff:], 0xFFFF)
+		}},
+		{"attribute value NUL corrupted", func(b []byte) { b[nameNUL+1+3] = 'X' }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			blob := append([]byte(nil), base...)
+			tt.mutate(blob)
+			if _, err := ads.ParseSymbolEntries(blob); err == nil {
+				t.Errorf("want error")
+			}
+		})
+	}
+	// Every truncation of a valid attribute blob errors.
+	for n := 30; n < len(base); n++ {
+		if _, err := ads.ParseSymbolEntries(base[:n]); err == nil {
+			t.Errorf("truncated at %d bytes: want error", n)
 		}
 	}
 }

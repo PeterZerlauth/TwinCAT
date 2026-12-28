@@ -128,6 +128,64 @@ func TestListSymbolsAPI(t *testing.T) {
 	}
 }
 
+// TestListSymbolsAttributes checks that PLC attributes
+// survive the 0xF00C upload parse and the name cache.
+func TestListSymbolsAttributes(t *testing.T) {
+	attrs := []ads.DataTypeAttribute{{Name: "TcContextName", Value: "PlcTask"}}
+	withAttr := ads.SymbolEntry{
+		IGroup: ads.IGrpSymValByHnd, IOffset: 3, Size: 1,
+		DataType: ads.DTBool, Name: "MAIN.flag", Type: "BOOL",
+		Attributes: attrs,
+	}
+	plain := ads.SymbolEntry{
+		IGroup: ads.IGrpSymValByHnd, IOffset: 4, Size: 4,
+		DataType: ads.DTDInt, Name: "MAIN.n", Type: "DINT",
+	}
+	blob := ads.EncodeSymbolEntries([]ads.SymbolEntry{withAttr, plain})
+
+	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+		if hdr.CmdId != ads.CmdRead {
+			return nil
+		}
+		group, _, _, _ := parseReadReq(t, payload)
+		switch group {
+		case ads.IGrpSymUploadInfo:
+			info := make([]byte, 8)
+			binary.LittleEndian.PutUint32(info[0:4], 2)
+			binary.LittleEndian.PutUint32(info[4:8], uint32(len(blob)))
+			return &fakeResp{payload: readDataPayload(info)}
+		case ads.IGrpSymUpload:
+			return &fakeResp{payload: readDataPayload(blob)}
+		case ads.IGrpSymInfoByNameEx:
+			return &fakeResp{payload: readDataPayload(ads.EncodeSymbolEntry(withAttr))}
+		}
+		return nil
+	})
+
+	entries, err := c.ListSymbols()
+	if err != nil {
+		t.Fatalf("ListSymbols: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("entries = %d, want 2", len(entries))
+	}
+	if len(entries[0].Attributes) != 1 || entries[0].Attributes[0] != attrs[0] {
+		t.Errorf("entry 0 attributes = %+v, want %+v", entries[0].Attributes, attrs)
+	}
+	if len(entries[1].Attributes) != 0 {
+		t.Errorf("entry 1 should have no attributes: %+v", entries[1])
+	}
+
+	// ReadSymbol serves the cached entry, attributes included.
+	sym, err := c.ReadSymbol("MAIN.flag")
+	if err != nil {
+		t.Fatalf("ReadSymbol: %v", err)
+	}
+	if len(sym.Attributes) != 1 || sym.Attributes[0] != attrs[0] {
+		t.Errorf("ReadSymbol attributes = %+v, want %+v", sym.Attributes, attrs)
+	}
+}
+
 // --- symbol info and typed I/O
 
 func TestReadSymbolAndTypedIO(t *testing.T) {

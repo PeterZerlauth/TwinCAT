@@ -3,6 +3,22 @@
 ## [Unreleased — 2026-12-28]
 
 ### Added
+- **PLC symbol attributes (server + client)**: symbol upload entries
+  now carry the PLC attribute section (real-PLC evidence:
+  `const_runtime_replaced` on `LREAL_CONST.*`, `TcContextName: PlcTask`
+  on `__PlcTask` — see `cmd/plcclient/work.md`). `ads.SymbolEntry`
+  grows `Attributes []DataTypeAttribute` (same wire shape as the data
+  type attribute section: u16 count, then per attribute two u8 lengths
+  and NUL-terminated name/value — `AdsAttributeEntry`), the parser
+  walks the flag-gated trailing sections in C# order (type GUID,
+  attributes, extended flags) instead of jumping to `EntryLength`, and
+  the encoder writes the section and sets the new `SymFlagAttributes`
+  (0x1000) / `SymFlagExtendedFlags` (0x8000) bits automatically.
+  Server symbols carry attributes (`Symbol.Attributes`, deep-copied on
+  `Get`/`Download`) with `SymbolTable.SetAttributes(name, attrs)` to
+  set or clear them (u8-length cap 255 enforced); download blobs carry
+  them through. `client.ListSymbols`/`ReadSymbol` surface them, and the
+  name cache keeps them. `cmd/plcclient` prints an Attributes column.
 - **PLC data type upload (server + client)**: the server grows a named
   data type registry — `server.AddDataType` / `SymbolTable.AddDataType`
   register `ads.DataTypeEntry` values (structs with sub-entries, arrays

@@ -20,6 +20,9 @@ type Symbol struct {
 	Writable bool
 	Flags    uint32
 	Handle   uint32
+	// Attributes are the PLC attributes served with the
+	// symbol (SymFlagAttributes section); nil when none.
+	Attributes []ads.DataTypeAttribute
 	// live, when set, backs Value with a Go value:
 	// reads encode from it, writes decode into it.
 	live *liveSym
@@ -30,6 +33,10 @@ type Symbol struct {
 func (s *Symbol) clone() *Symbol {
 	c := *s
 	c.Value = append(make([]byte, 0, len(s.Value)), s.Value...)
+	if s.Attributes != nil {
+		c.Attributes = make([]ads.DataTypeAttribute, len(s.Attributes))
+		copy(c.Attributes, s.Attributes)
+	}
 	c.live = nil
 	return &c
 }
@@ -138,6 +145,32 @@ func (t *SymbolTable) Get(name string) (*Symbol, error) {
 		return nil, symError(ads.ErrSymbolNotFound.Code, "get symbol "+strconv.Quote(name))
 	}
 	return s.clone(), nil
+}
+
+// SetAttributes replaces a symbol's PLC attribute list
+// (served in the SymFlagAttributes upload section). An
+// empty slice clears. Name and value are u8-length on the
+// wire, so both must fit 255 bytes; the input is copied.
+func (t *SymbolTable) SetAttributes(name string, attrs []ads.DataTypeAttribute) error {
+	for _, a := range attrs {
+		if len(a.Name) > 255 || len(a.Value) > 255 {
+			return symError(ads.ErrDeviceInvalidParam.Code,
+				"set attributes "+strconv.Quote(name)+": attribute name/value exceeds 255 bytes")
+		}
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	s, ok := t.symbols[name]
+	if !ok {
+		return symError(ads.ErrSymbolNotFound.Code, "set attributes "+strconv.Quote(name))
+	}
+	if len(attrs) == 0 {
+		s.Attributes = nil
+		return nil
+	}
+	s.Attributes = make([]ads.DataTypeAttribute, len(attrs))
+	copy(s.Attributes, attrs)
+	return nil
 }
 
 // GetByHandle returns the symbol with this handle.
@@ -274,19 +307,21 @@ func (t *SymbolTable) Download(blob []byte) error {
 			s.TypeName = e.Type
 			s.Writable = writable
 			s.Flags = flags
+			s.Attributes = e.Attributes
 			if len(s.Value) != int(e.Size) {
 				s.Value = make([]byte, e.Size)
 			}
 			continue
 		}
 		s := &Symbol{
-			Name:     e.Name,
-			DataType: e.DataType,
-			TypeName: e.Type,
-			Value:    make([]byte, e.Size),
-			Writable: writable,
-			Flags:    flags,
-			Handle:   uint32(len(t.order) + 1),
+			Name:       e.Name,
+			DataType:   e.DataType,
+			TypeName:   e.Type,
+			Value:      make([]byte, e.Size),
+			Writable:   writable,
+			Flags:      flags,
+			Handle:     uint32(len(t.order) + 1),
+			Attributes: e.Attributes,
 		}
 		t.symbols[e.Name] = s
 		t.order = append(t.order, s)
@@ -312,13 +347,14 @@ func (t *SymbolTable) blobLocked() []byte {
 // path is IGrpSymValByHnd + handle.
 func (s *Symbol) entry() ads.SymbolEntry {
 	return ads.SymbolEntry{
-		IGroup:   ads.IGrpSymValByHnd,
-		IOffset:  s.Handle,
-		Size:     uint32(len(s.Value)),
-		DataType: s.DataType,
-		Flags:    s.Flags,
-		Name:     s.Name,
-		Type:     s.typeName(),
+		IGroup:     ads.IGrpSymValByHnd,
+		IOffset:    s.Handle,
+		Size:       uint32(len(s.Value)),
+		DataType:   s.DataType,
+		Flags:      s.Flags,
+		Name:       s.Name,
+		Type:       s.typeName(),
+		Attributes: s.Attributes,
 	}
 }
 

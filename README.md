@@ -49,7 +49,8 @@ it, exactly like a real TwinCAT installation:
 
 **Coverage** — full ADS command set (READ / WRITE / READ_WRITE / READ_STATE /
 WRITE_CONTROL / READ_DEVICE_INFO), symbol index groups 0xF003–0xF00C + 0xF100,
-data type upload (0xF00E/0xF00F), device notifications (SERVERCYCLE / ONCHA),
+data type upload (0xF00E/0xF00F), PLC symbol attributes on upload entries,
+device notifications (SERVERCYCLE / ONCHA),
 rich types (STRING/WSTRING, BIGTYPE, arrays, aligned/packed structs, Go-type
 reflection), RPC (0xF011/0xF012), jailed file service, SysServ state + reconfig,
 opt-in process spawning, and opt-in protocol logging. Secure ADS S1–S4 is

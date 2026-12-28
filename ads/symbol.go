@@ -79,6 +79,9 @@ type SymbolEntry struct {
 	Name        string
 	Type        string
 	Comment     string
+	// Attributes carries the symbol's PLC attributes
+	// (SymFlagAttributes section); empty when absent.
+	Attributes []DataTypeAttribute
 }
 
 // ParseSymbolEntries walks a symbol upload blob.
@@ -127,17 +130,49 @@ func parseSymbolEntry(b []byte) (SymbolEntry, int, error) {
 	if err != nil {
 		return e, 0, err
 	}
-	e.Comment, _, err = parseNulString(body, int(commentLen))
+	e.Comment, body, err = parseNulString(body, int(commentLen))
 	if err != nil {
 		return e, 0, err
 	}
+	// Optional trailing sections in C# order. The type
+	// GUID and extended flags are not modelled; they are
+	// skipped so the attribute section stays findable.
+	if e.Flags&SymFlagTypeGuid != 0 {
+		if len(body) < 16 {
+			return e, 0, fmt.Errorf("ads: symbol type GUID truncated")
+		}
+		body = body[16:]
+	}
+	if e.Flags&SymFlagAttributes != 0 {
+		pos, attrs, err := parseDTAttributes(body, 0)
+		if err != nil {
+			return e, 0, err
+		}
+		e.Attributes = attrs
+		body = body[pos:]
+	}
+	if e.Flags&SymFlagExtendedFlags != 0 {
+		if len(body) < 4 {
+			return e, 0, fmt.Errorf("ads: symbol extended flags truncated")
+		}
+		// The u32 value is not modelled.
+	}
+	// Anything left (refactor chain, padding) is ignored.
 	return e, int(e.EntryLength), nil
 }
 
 // SymbolEntrySize returns the encoded length of e: the
-// 30-byte header plus three NUL-terminated strings.
+// 30-byte header, three NUL-terminated strings, and the
+// attribute section when attributes are present.
 func SymbolEntrySize(e SymbolEntry) int {
-	return symHeaderSize + len(e.Name) + 1 + len(e.Type) + 1 + len(e.Comment) + 1
+	n := symHeaderSize + len(e.Name) + 1 + len(e.Type) + 1 + len(e.Comment) + 1
+	if len(e.Attributes) > 0 {
+		n += 2 // attribute count
+		for _, a := range e.Attributes {
+			n += 2 + len(a.Name) + 1 + len(a.Value) + 1
+		}
+	}
+	return n
 }
 
 // AppendSymbolEntry appends e's encoded form to dst,
@@ -152,12 +187,16 @@ func AppendSymbolEntry(dst []byte, e SymbolEntry) []byte {
 	}
 	dst = dst[:start+n]
 	b := dst[start:]
+	flags := e.Flags
+	if len(e.Attributes) > 0 {
+		flags |= SymFlagAttributes
+	}
 	binary.LittleEndian.PutUint32(b[0:4], uint32(n)) // EntryLength
 	binary.LittleEndian.PutUint32(b[4:8], e.IGroup)
 	binary.LittleEndian.PutUint32(b[8:12], e.IOffset)
 	binary.LittleEndian.PutUint32(b[12:16], e.Size)
 	binary.LittleEndian.PutUint32(b[16:20], e.DataType)
-	binary.LittleEndian.PutUint32(b[20:24], e.Flags)
+	binary.LittleEndian.PutUint32(b[20:24], flags)
 	binary.LittleEndian.PutUint16(b[24:26], uint16(len(e.Name)))
 	binary.LittleEndian.PutUint16(b[26:28], uint16(len(e.Type)))
 	binary.LittleEndian.PutUint16(b[28:30], uint16(len(e.Comment)))
@@ -170,7 +209,32 @@ func AppendSymbolEntry(dst []byte, e SymbolEntry) []byte {
 	off++
 	off += copy(b[off:], e.Comment)
 	b[off] = 0
+	off++
+	appendSymAttributes(b[off:], e.Attributes)
 	return dst
+}
+
+// appendSymAttributes writes the attribute section into
+// the space SymbolEntrySize reserved: a u16 count, then
+// per attribute two u8 lengths (name, value) followed by
+// the name and value NUL strings.
+func appendSymAttributes(dst []byte, attrs []DataTypeAttribute) {
+	if len(attrs) == 0 {
+		return
+	}
+	binary.LittleEndian.PutUint16(dst[0:2], uint16(len(attrs)))
+	dst = dst[2:]
+	for _, a := range attrs {
+		dst[0] = byte(len(a.Name))
+		dst[1] = byte(len(a.Value))
+		dst = dst[2:]
+		dst = dst[copy(dst, a.Name):]
+		dst[0] = 0 // terminating NUL
+		dst = dst[1:]
+		dst = dst[copy(dst, a.Value):]
+		dst[0] = 0
+		dst = dst[1:]
+	}
 }
 
 // EncodeSymbolEntry serializes one symbol entry.
