@@ -1,6 +1,6 @@
 # PLC ADS Client Test Results
 
-- **Date:** 2026-12-28 21:59:27
+- **Date:** 2026-12-28 22:03:11
 - **AMS Net ID:** `127.0.0.1.1.1`
 - **ADS Port:** `851`
 - **Library:** `github.com/PeterZerlauth/TwinCAT`
@@ -50,19 +50,23 @@
 [PASS] Read symbol LREAL_CONST.NAN
 | `LREAL_CONST.NAN` | `[0 0 0 0 0 0 248 255]` |
 [PASS] Read symbol MAIN.arrDint
-| `MAIN.arrDint` | `[100 0 0 0 200 0 0 0 44 1 0 0 144 1 0 0]` |
+| `MAIN.arrDint` | `[0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
 [PASS] Read symbol MAIN.bBool
-| `MAIN.bBool` | `[1]` |
+| `MAIN.bBool` | `[0]` |
 [PASS] Read symbol MAIN.byByte
-| `MAIN.byByte` | `[44]` |
+| `MAIN.byByte` | `[0]` |
 [PASS] Read symbol MAIN.byWord
-| `MAIN.byWord` | `[210 4]` |
+| `MAIN.byWord` | `[0 0]` |
 [PASS] Read symbol MAIN.fbRpc
-| `MAIN.fbRpc` | `[160 253 5 7 135 198 255 255 0 0 0 0 0 0 0 0]` |
+| `MAIN.fbRpc` | `[48 249 5 7 135 198 255 255 0 0 0 0 0 0 0 0]` |
 [PASS] Read symbol MAIN.rReal
-| `MAIN.rReal` | `[0 0 96 64]` |
+| `MAIN.rReal` | `[0 0 0 0]` |
+[PASS] Read symbol MAIN.sText
+| `MAIN.sText` | `[0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
 [PASS] Read symbol MAIN.stTest
 | `MAIN.stTest` | `[0 0 0 0 0 0 0 0 0 0 0 0]` |
+[PASS] Read symbol MAIN.sWText
+| `MAIN.sWText` | `[0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
 [PASS] Read symbol TwinCAT_PreventOnlineChangeGvl.PlcProfilerActive
 | `TwinCAT_PreventOnlineChangeGvl.PlcProfilerActive` | `[0]` |
 [PASS] Read symbol TwinCAT_PreventOnlineChangeGvl.PlcProfilerConfigChecksum
@@ -72,15 +76,15 @@
 [PASS] Read symbol TwinCAT_SystemInfoVarList.__PlcTask
 | `TwinCAT_SystemInfoVarList.__PlcTask` | `[2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
 [PASS] Read symbol TwinCAT_SystemInfoVarList._AppInfo
-| `TwinCAT_SystemInfoVarList._AppInfo` | `[0 32 80 8 1 0 0 0 0 0 0 0 0 0 0 0 83 3 1 0 118 190 50 107 0 0 0 0 0 1 0 0 160 75 29 241 134 198 255 255 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 80 111 114 116 95 56 53 49 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 85 110 116 105 116 108 101 100 49 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
+| `TwinCAT_SystemInfoVarList._AppInfo` | `[0 32 80 8 1 0 0 0 0 0 0 0 0 0 0 0 83 3 1 0 140 220 50 107 0 0 0 0 1 1 0 0 160 75 29 241 134 198 255 255 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 80 111 114 116 95 56 53 49 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 85 110 116 105 116 108 101 100 49 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
 [PASS] Read symbol TwinCAT_SystemInfoVarList._TaskInfo
-| `TwinCAT_SystemInfoVarList._TaskInfo` | `[1 32 80 8 160 134 1 0 20 0 94 1 4 8 172 0 128 152 162 88 192 57 210 11 12 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 85 110 116 105 116 108 101 100 49 95 80 108 99 84 97 115 107 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
+| `TwinCAT_SystemInfoVarList._TaskInfo` | `[1 32 80 8 160 134 1 0 20 0 94 1 149 95 172 0 0 87 53 138 244 57 210 11 21 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 85 110 116 105 116 108 101 100 49 95 80 108 99 84 97 115 107 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]` |
 [PASS] Read symbol TwinCAT_SystemInfoVarList._TaskOid_PlcTask
 | `TwinCAT_SystemInfoVarList._TaskOid_PlcTask` | `[48 0 1 2]` |
 [PASS] Read symbol TwinCAT_SystemInfoVarList._TaskPouOid_PlcTask
 | `TwinCAT_SystemInfoVarList._TaskPouOid_PlcTask` | `[1 32 80 8]` |
 
-Total symbols: 27
+Total symbols: 29
 
 ### Device Information
 
@@ -98,7 +102,7 @@ Total symbols: 27
 ### Typed Symbol Read/Write
 
 [PASS] ReadAny MAIN.byByte
-- Initial value: 44
+- Initial value: 0
 [PASS] WriteAny 42 to MAIN.byByte
 [PASS] ReadAny after WriteAny
 - Read-back value: 42
@@ -107,8 +111,8 @@ Total symbols: 27
 ### ADS Data Types
 
 [PASS] Read supported data types
-- Supported data types: [3 4 5 17 18 19 30 33 65]
-- Number of data types: 9
+- Supported data types: [3 4 5 17 18 19 30 31 33 65]
+- Number of data types: 10
 
 ### Array Read/Write
 
@@ -120,7 +124,7 @@ Total symbols: 27
 ### Handle-Based Read/Write
 
 [PASS] CreateHandle MAIN.byByte
-- Handle: 1006632974
+- Handle: 1023410190
 [PASS] ReadByHandle MAIN.byByte
 - Raw value: [42]
 [PASS] WriteByHandle 43
@@ -132,7 +136,7 @@ Total symbols: 27
 
 - TC3 serves atomic RW on 0xF003 (name to handle); value RW on 0xF005 stays separate.
 [PASS] ReadWrite 0xF003 for MAIN.byWord handle
-- Handle from atomic RW: 1006632975
+- Handle from atomic RW: 1023410191
 [PASS] DeleteHandle atomic handle
 
 ### Name-Based Raw Read/Write
@@ -146,9 +150,18 @@ Total symbols: 27
 
 ### String Read/Write
 
-[FAIL] WriteAny MAIN.sText: ads: client.ReadWrite: symbol not found (0x0710)
-[FAIL] WriteAny MAIN.sWText: ads: client.ReadWrite: symbol not found (0x0710)
-[FAIL] WriteValue[string] MAIN.sText: ads: client.ReadWrite: symbol not found (0x0710)
+[PASS] WriteAny MAIN.sText
+[PASS] ReadAny MAIN.sText
+- MAIN.sText read-back: "hello PLC"
+[PASS] Verify MAIN.sText value
+[PASS] WriteAny MAIN.sWText
+[PASS] ReadAny MAIN.sWText
+- MAIN.sWText read-back: "wide text"
+[PASS] Verify MAIN.sWText value
+[PASS] WriteValue[string] MAIN.sText
+[PASS] ReadValue[string] after WriteValue
+- ReadValue: "generic API"
+[PASS] Verify ReadValue[string] value
 
 ### Struct Read/Write
 
@@ -156,8 +169,13 @@ Total symbols: 27
 
 ### PLC Method Calls
 
-[FAIL] InvokeRpcMethod NoOp: client.InvokeRpcMethod: MAIN.fbRpc#NoOp: ads: client.ReadWrite: symbol not found (0x0710)
-[FAIL] InvokeRpcMethod Add(20, 22): client.InvokeRpcMethod: MAIN.fbRpc#M_Add: ads: client.ReadWrite: symbol not found (0x0710)
+[PASS] InvokeRpcMethod NoOp
+[PASS] ReadAny MAIN.fbRpc.nCalls
+- nCalls after NoOp: 1
+[PASS] Verify nCalls is non-zero
+[PASS] InvokeRpcMethod Add(20, 22)
+- Add(20, 22) = 42
+[PASS] Verify Add returns 42
 
 ### Remaining Variables
 
@@ -178,10 +196,10 @@ Total symbols: 27
 ### ADS Notifications
 
 [PASS] AddNotification MAIN.byByte
-- Notification handle: 4
+- Notification handle: 5
 [PASS] Receive ADS notification sample
-- Timestamp: 2026-12-28 21:59:37.88 +0100 CET
-- Handle: 4
+- Timestamp: 2026-12-28 22:03:22.05 +0100 CET
+- Handle: 5
 - Value: [44]
 [PASS] DeleteNotification
 
@@ -193,4 +211,4 @@ Total symbols: 27
 
 Overall status: FAIL
 
-Test completed at: 2026-12-28 21:59:27
+Test completed at: 2026-12-28 22:03:11
