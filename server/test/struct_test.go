@@ -184,3 +184,67 @@ func TestAddStructSymbolErrors(t *testing.T) {
 		t.Errorf("MAIN.a should not exist after a failed add")
 	}
 }
+
+// TestSetPackMode: SetPackMode switches struct symbols
+// added afterwards to packed; the default stays aligned
+// and earlier symbols keep their layout.
+func TestSetPackMode(t *testing.T) {
+	s := testServer(t)
+	if err := s.AddStructSymbol("MAIN.st", structFields...); err != nil {
+		t.Fatalf("AddStructSymbol: %v", err)
+	}
+	// The default layout is the TC3-aligned image.
+	sym, err := s.Table().Get("MAIN.st")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if !bytes.Equal(sym.Value, structImage) {
+		t.Errorf("default Value = %x, want the aligned image %x", sym.Value, structImage)
+	}
+
+	// Packed: the same fields encode back-to-back (15 bytes).
+	s.SetPackMode(ads.LayoutPacked)
+	if err := s.AddStructSymbol("MAIN.stPacked", structFields...); err != nil {
+		t.Fatalf("AddStructSymbol packed: %v", err)
+	}
+	sym, err = s.Table().Get("MAIN.stPacked")
+	if err != nil {
+		t.Fatalf("Get packed: %v", err)
+	}
+	packedImage := []byte{
+		7, 0, 0, 0,
+		1,
+		'h', 'i', 0, 0, 0, 0,
+		0x00, 0x00, 0xC0, 0x3F,
+	}
+	if !bytes.Equal(sym.Value, packedImage) {
+		t.Errorf("packed Value = %x, want %x", sym.Value, packedImage)
+	}
+
+	// Symbols added earlier keep the aligned layout.
+	sym, err = s.Table().Get("MAIN.st")
+	if err != nil {
+		t.Fatalf("Get again: %v", err)
+	}
+	if !bytes.Equal(sym.Value, structImage) {
+		t.Errorf("earlier Value = %x, want the aligned image %x", sym.Value, structImage)
+	}
+
+	// The table setter switches back to aligned.
+	s.Table().SetPackMode(ads.LayoutAligned)
+	if _, err := s.Table().AddStructSymbol("MAIN.stAligned", []ads.StructField{
+		ads.Field("id", ads.DTDInt, int32(7)),
+		ads.Field("flag", ads.DTBool, true),
+		ads.StringField("name", 6, "hi"),
+		ads.Field("value", ads.DTReal, float32(1.5)),
+	}, true); err != nil {
+		t.Fatalf("AddStructSymbol aligned: %v", err)
+	}
+	sym, err = s.Table().Get("MAIN.stAligned")
+	if err != nil {
+		t.Fatalf("Get aligned: %v", err)
+	}
+	if !bytes.Equal(sym.Value, structImage) {
+		t.Errorf("aligned Value = %x, want %x", sym.Value, structImage)
+	}
+}

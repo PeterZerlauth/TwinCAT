@@ -315,3 +315,116 @@ func TestDecodeStructValueErrors(t *testing.T) {
 		t.Errorf("decoded = %v, want [1 2]", dec)
 	}
 }
+
+// TestStructLayoutTC3Samples pins the TC3 default
+// layout to the Beckhoff "Alignment" doc samples:
+// 8-byte system alignment, natural member placement.
+func TestStructLayoutTC3Samples(t *testing.T) {
+	lreal := ads.StructField{Name: "r", DataType: ads.DTLReal}
+	dint := ads.StructField{Name: "n", DataType: ads.DTDInt}
+	sint := ads.StructField{Name: "b", DataType: ads.DTSInt}
+	cases := []struct {
+		name   string
+		fields []ads.StructField
+		values []any
+		size   int
+		image  []byte
+	}{
+		{
+			// Doc sample 1: LREAL@0, DINT@8, SINT@12, 3 filler.
+			"ST_Test1 {LREAL,DINT,SINT}",
+			[]ads.StructField{lreal, dint, sint},
+			[]any{float64(1), int32(2), int8(3)},
+			16,
+			[]byte{0, 0, 0, 0, 0, 0, 0xF0, 0x3F, 2, 0, 0, 0, 3, 0, 0, 0},
+		},
+		{
+			// Doc sample 2: SINT@0, DINT@4, LREAL@8.
+			"ST_Test2 {SINT,DINT,LREAL}",
+			[]ads.StructField{sint, dint, lreal},
+			[]any{int8(3), int32(2), float64(1)},
+			16,
+			[]byte{3, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF0, 0x3F},
+		},
+		{
+			// Doc sample 3: SINT@0, LREAL@8, DINT@16, 4 filler.
+			"ST_Test3 {SINT,LREAL,DINT}",
+			[]ads.StructField{sint, lreal, dint},
+			[]any{int8(3), float64(1), int32(2)},
+			24,
+			[]byte{3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF0, 0x3F,
+				2, 0, 0, 0, 0, 0, 0, 0},
+		},
+		{
+			// Doc sample 2 (4-byte alignment page): DWORD@0,
+			// LWORD@8 under the 8-byte TC3 default.
+			"{DWORD,LWORD}",
+			[]ads.StructField{
+				{Name: "dw", DataType: ads.DTDWord},
+				{Name: "lw", DataType: ads.DTLWord},
+			},
+			[]any{uint32(1), uint64(2)},
+			16,
+			[]byte{1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0},
+		},
+	}
+	for _, c := range cases {
+		n, err := ads.StructImageSize(ads.LayoutAligned, c.fields)
+		if err != nil || n != c.size {
+			t.Errorf("%s: aligned size = (%d, %v), want %d", c.name, n, err, c.size)
+			continue
+		}
+		got, err := ads.EncodeStructValue(ads.LayoutAligned, c.fields, c.values)
+		if err != nil {
+			t.Errorf("%s: EncodeStructValue: %v", c.name, err)
+			continue
+		}
+		if !bytes.Equal(got, c.image) {
+			t.Errorf("%s: image = %x, want %x", c.name, got, c.image)
+		}
+	}
+}
+
+// TestStructLayoutPackModeDoc pins the pack_mode doc
+// example {BOOL,BYTE,WORD,BYTE,DWORD,BYTE,BYTE,DWORD}:
+// 15 bytes packed, 20 bytes aligned (TC3 default).
+func TestStructLayoutPackModeDoc(t *testing.T) {
+	fields := []ads.StructField{
+		{Name: "b1", DataType: ads.DTBool},
+		{Name: "by1", DataType: ads.DTByte},
+		{Name: "w", DataType: ads.DTWord},
+		{Name: "by2", DataType: ads.DTByte},
+		{Name: "dw", DataType: ads.DTDWord},
+		{Name: "by3", DataType: ads.DTByte},
+		{Name: "by4", DataType: ads.DTByte},
+		{Name: "dw2", DataType: ads.DTDWord},
+	}
+	values := []any{true, uint8(1), uint16(2), uint8(3),
+		uint32(4), uint8(5), uint8(6), uint32(7)}
+	packed, err := ads.StructImageSize(ads.LayoutPacked, fields)
+	if err != nil || packed != 15 {
+		t.Errorf("packed size = (%d, %v), want 15", packed, err)
+	}
+	aligned, err := ads.StructImageSize(ads.LayoutAligned, fields)
+	if err != nil || aligned != 20 {
+		t.Errorf("aligned size = (%d, %v), want 20", aligned, err)
+	}
+	// Packed image: the doc's offsets 0,1,2,4,5,9,10,11.
+	got, err := ads.EncodeStructValue(ads.LayoutPacked, fields, values)
+	if err != nil {
+		t.Fatalf("EncodeStructValue packed: %v", err)
+	}
+	want := []byte{1, 1, 2, 0, 3, 4, 0, 0, 0, 5, 6, 7, 0, 0, 0}
+	if !bytes.Equal(got, want) {
+		t.Errorf("packed image = %x, want %x", got, want)
+	}
+	// Aligned image: the doc's offsets 0,1,2,4,8,12,13,16.
+	got, err = ads.EncodeStructValue(ads.LayoutAligned, fields, values)
+	if err != nil {
+		t.Fatalf("EncodeStructValue aligned: %v", err)
+	}
+	want = []byte{1, 1, 2, 0, 3, 0, 0, 0, 4, 0, 0, 0, 5, 6, 0, 0, 7, 0, 0, 0}
+	if !bytes.Equal(got, want) {
+		t.Errorf("aligned image = %x, want %x", got, want)
+	}
+}

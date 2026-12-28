@@ -40,8 +40,8 @@ func main() {
 	// reads re-encode from the struct, writes decode into it.
 	_ = s.AddReflectSymbol("MAIN.pose", &demoPose{X: 1, Y: 2})
 
-	// MAIN.player is one BIGTYPE struct symbol. Fields are
-	// packed little-endian in declaration order, no padding.
+	// MAIN.player is one BIGTYPE struct symbol. Fields
+	// encode with the TC3 default aligned layout.
 	_ = s.AddStructSymbol("MAIN.player",
 		ads.Field("Health", ads.DTDInt, int32(100)),
 		ads.StringField("Name", 32, "hero"),

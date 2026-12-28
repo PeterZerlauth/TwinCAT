@@ -82,20 +82,20 @@
   and all Go code references the groups by named constant. Pre-1.0
   breaking, sanctioned while VERSION is 0.5.0-pre; a Go client and a Go
   server from this repo stay in sync automatically.
-- **Breaking struct layout rework — TC3 alignment + `pack_mode`**: TC3
-  DUTs lay members out with natural per-member alignment by default
-  (`{attribute 'pack_mode' := '1'}` packs); the positional struct API
-  was packed-only, so `WriteStruct` failed against real PLCs (`MAIN.stTest`
-  {DINT, BOOL, REAL} is 12 bytes aligned, 9 packed). `ads` gains
-  `StructLayout` (`LayoutPacked`/`LayoutAligned`), `StructImageSize`, and
-  layout-aware `EncodeStructValue`/`DecodeStructValue` — decode now
-  tolerates padding gaps and trailing pad. Client `ReadStruct`/
-  `WriteStruct` detect the layout from the symbol's size (aligned first,
-  then packed; equal sizes mean identical images), so one field spec
-  works against both DUT kinds and an unmatched size fails loudly with
-  both computed sizes. Server `AddStructSymbol*` now emits the TC3
-  default aligned image. The reflection codec still packs (Go layout
-  rules).
+- **Breaking struct layout rework — TC3 pack mode + `SetPackMode`**: TC3
+  DUTs lay members out with the 8-byte system alignment by default (the
+  Beckhoff "Alignment" rules; `{attribute 'pack_mode' := '0'/'1'}` packs);
+  the positional struct API was packed-only, so `WriteStruct` failed
+  against real PLCs (`MAIN.stTest` {DINT, BOOL, REAL} is 12 bytes aligned,
+  9 packed). `ads` gains `StructLayout` (`LayoutAligned` is the zero
+  value = the TC3 default; `LayoutPacked`), `StructImageSize`, and
+  layout-aware `EncodeStructValue`/`DecodeStructValue` — decode tolerates
+  padding gaps and trailing pad, pinned to the Beckhoff doc samples.
+  Client `ReadStruct`/`WriteStruct` and server `AddStructSymbol*` no
+  longer guess the layout: `client.SetPackMode` and
+  `server/SymbolTable.SetPackMode` pick it, defaulting to aligned; a size
+  mismatch fails loudly with both computed sizes and the `SetPackMode`
+  hint. The reflection codec still packs (Go layout rules).
 - **Benchmark baseline 2026-12-28g promoted + chart rework**: `rw_hnd` now
   sweeps through `ReadWriteByHandleInto` (see the Added entry above),
   completing caller-buffer parity across the sweep. Overall parity geomean

@@ -51,6 +51,10 @@ type SymbolTable struct {
 	// via 0xF00E/0xF00F; typeOrder keeps wire order.
 	types     map[string]*ads.DataTypeEntry
 	typeOrder []*ads.DataTypeEntry
+	// packMode is the struct layout AddStructSymbol
+	// encodes with; guarded by mu, aligned (TC3 default)
+	// unless SetPackMode changes it.
+	packMode ads.StructLayout
 }
 
 // NewSymbolTable returns an empty table.

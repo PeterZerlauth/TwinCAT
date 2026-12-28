@@ -46,7 +46,7 @@ func TestClientStructRoundTrip(t *testing.T) {
 		t.Errorf("ReadStruct = %v, want [7 true hi 1.5]", got)
 	}
 
-	// Raw read sees the same packed LE image.
+	// Raw read sees the same aligned LE image.
 	raw, err := c.ReadAny("MAIN.st")
 	if err != nil {
 		t.Fatalf("Read: %v", err)

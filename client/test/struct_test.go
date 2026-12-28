@@ -2,6 +2,7 @@ package client_test
 
 import (
 	"bytes"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -213,19 +214,24 @@ var (
 	layoutAlignedImage = []byte{7, 0, 0, 0, 1, 0, 0, 0, 0x00, 0x00, 0x20, 0x40}
 )
 
-// TestStructLayoutDetect: the symbol's size picks the
-// layout — packed (pack_mode DUT), aligned (TC3 default),
-// or a loud failure when neither matches.
-func TestStructLayoutDetect(t *testing.T) {
+// TestStructPackMode: SetPackMode picks the layout — the
+// default is aligned (TC3 default; see TestReadStruct,
+// which needs no setter); packed needs the setter. A size
+// mismatch fails loudly with a SetPackMode hint.
+func TestStructPackMode(t *testing.T) {
 	cases := []struct {
-		name  string
-		size  uint32
-		image []byte
-		ok    bool
+		name   string
+		layout ads.StructLayout
+		size   uint32
+		image  []byte
+		ok     bool
 	}{
-		{"packed", 9, layoutPackedImage, true},
-		{"aligned", 12, layoutAlignedImage, true},
-		{"unknown size", 10, nil, false},
+		{"aligned setter", ads.LayoutAligned, 12, layoutAlignedImage, true},
+		{"aligned rejects packed size", ads.LayoutAligned, 9, layoutPackedImage, false},
+		{"aligned rejects unknown size", ads.LayoutAligned, 10, nil, false},
+		{"packed setter", ads.LayoutPacked, 9, layoutPackedImage, true},
+		{"packed rejects aligned size", ads.LayoutPacked, 12, layoutAlignedImage, false},
+		{"packed rejects unknown size", ads.LayoutPacked, 10, nil, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -256,11 +262,14 @@ func TestStructLayoutDetect(t *testing.T) {
 				}
 				return nil
 			})
+			c.SetPackMode(tc.layout)
 
 			got, err := c.ReadStruct("MAIN.st", layoutFields...)
 			if !tc.ok {
 				if err == nil {
 					t.Error("ReadStruct with an unmatched size should fail")
+				} else if !strings.Contains(err.Error(), "SetPackMode") {
+					t.Errorf("error = %q, want the SetPackMode hint", err)
 				}
 				if err := c.WriteStruct("MAIN.st", layoutFields...); err == nil {
 					t.Error("WriteStruct with an unmatched size should fail")

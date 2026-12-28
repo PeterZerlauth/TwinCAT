@@ -7,34 +7,52 @@ import (
 )
 
 // Typed struct support: a PLC STRUCT is one BIGTYPE
-// symbol holding its fields' memory image. TC3 aligns
-// members naturally by default; pack_mode '1' packs.
+// symbol holding its fields' memory image. TC3's default
+// pack mode aligns members; pack_mode '0'/'1' packs them.
 
-// structLayoutFor matches the field spec against the
-// symbol's size: TC3 default alignment first, then packed.
-func structLayoutFor(op, name string, size uint32, fields []ads.StructField) (ads.StructLayout, error) {
-	packed, err := ads.StructImageSize(ads.LayoutPacked, fields)
+// SetPackMode sets the layout ReadStruct and WriteStruct
+// use; the default is LayoutAligned, the TC3 default DUT
+// layout. Packed fits DUTs declaring a pack_mode.
+func (c *Client) SetPackMode(layout ads.StructLayout) {
+	c.stateMu.Lock()
+	c.packMode = layout
+	c.stateMu.Unlock()
+}
+
+// structPackMode returns the client's current pack mode.
+func (c *Client) structPackMode() ads.StructLayout {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	return c.packMode
+}
+
+// checkStructSize validates the pack-mode image size
+// against the symbol's size; layouts are never guessed.
+func checkStructSize(op, name string, size uint32, fields []ads.StructField, layout ads.StructLayout) error {
+	n, err := ads.StructImageSize(layout, fields)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	aligned, err := ads.StructImageSize(ads.LayoutAligned, fields)
-	if err != nil {
-		return 0, err
+	if uint32(n) == size {
+		return nil
 	}
-	// Equal sizes mean identical images: no padding fits.
-	if uint32(aligned) == size {
-		return ads.LayoutAligned, nil
+	// Diagnostic only: report the other layout's size.
+	other := ads.LayoutPacked
+	if layout == ads.LayoutPacked {
+		other = ads.LayoutAligned
 	}
-	if uint32(packed) == size {
-		return ads.LayoutPacked, nil
+	m, _ := ads.StructImageSize(other, fields)
+	if layout == ads.LayoutAligned {
+		return fmt.Errorf("client.%s: %s is a %d-byte struct; the fields give %d bytes aligned (TC3 default) or %d packed; a pack_mode '0'/'1' DUT needs SetPackMode(ads.LayoutPacked)",
+			op, name, size, n, m)
 	}
-	return 0, fmt.Errorf("client.%s: %s is a %d-byte struct; the fields give %d bytes packed or %d bytes aligned",
-		op, name, size, packed, aligned)
+	return fmt.Errorf("client.%s: %s is a %d-byte struct; the fields give %d bytes packed or %d aligned; the TC3 default DUT layout needs SetPackMode(ads.LayoutAligned)",
+		op, name, size, n, m)
 }
 
 // ReadStruct reads a struct symbol and decodes it
 // field by field, positionally matching fields.
-// The TC3 layout is detected from the symbol's size.
+// The layout is the client's pack mode (SetPackMode).
 func (c *Client) ReadStruct(name string, fields ...ads.StructField) ([]any, error) {
 	entry, err := c.symInfoFor(name)
 	if err != nil {
@@ -44,8 +62,8 @@ func (c *Client) ReadStruct(name string, fields ...ads.StructField) ([]any, erro
 		return nil, fmt.Errorf("client.ReadStruct: %s is %s (0x%X), not a BIGTYPE struct",
 			name, ads.DataTypeName(entry.DataType), entry.DataType)
 	}
-	layout, err := structLayoutFor("ReadStruct", name, entry.Size, fields)
-	if err != nil {
+	layout := c.structPackMode()
+	if err := checkStructSize("ReadStruct", name, entry.Size, fields, layout); err != nil {
 		return nil, err
 	}
 	// The upload's IOffset is not always a handle (TC3
@@ -62,7 +80,8 @@ func (c *Client) ReadStruct(name string, fields ...ads.StructField) ([]any, erro
 }
 
 // WriteStruct encodes the fields' values and writes
-// the image by handle; the layout is size-detected.
+// the image by handle; the layout is the client's pack
+// mode (SetPackMode), the TC3 default when unset.
 func (c *Client) WriteStruct(name string, fields ...ads.StructField) error {
 	entry, err := c.symInfoFor(name)
 	if err != nil {
@@ -72,8 +91,8 @@ func (c *Client) WriteStruct(name string, fields ...ads.StructField) error {
 		return fmt.Errorf("client.WriteStruct: %s is %s (0x%X), not a BIGTYPE struct",
 			name, ads.DataTypeName(entry.DataType), entry.DataType)
 	}
-	layout, err := structLayoutFor("WriteStruct", name, entry.Size, fields)
-	if err != nil {
+	layout := c.structPackMode()
+	if err := checkStructSize("WriteStruct", name, entry.Size, fields, layout); err != nil {
 		return err
 	}
 	data, err := ads.EncodeStructValue(layout, fields, ads.FieldValues(fields))

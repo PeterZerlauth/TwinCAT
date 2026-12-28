@@ -74,6 +74,10 @@ type Client struct {
 	// timeout: per-request deadline, guarded by stateMu.
 	timeout time.Duration
 
+	// packMode: struct layout for ReadStruct/WriteStruct,
+	// guarded by stateMu; aligned (TC3 default) unless set.
+	packMode ads.StructLayout
+
 	// resp carries response frames from the readLoop;
 	// buffered so frames racing timeouts never block.
 	resp chan respFrame

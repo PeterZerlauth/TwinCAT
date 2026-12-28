@@ -3,19 +3,20 @@ package ads
 import "fmt"
 
 // Struct support: a STRUCT is one BIGTYPE symbol
-// holding its fields' memory image. TC3 aligns members
-// naturally by default; pack_mode '1' packs them.
+// holding its fields' memory image. TC3's default pack
+// mode aligns members (8-byte system alignment); the
+// pack_mode '0'/'1' attribute packs them.
 
 // StructLayout selects how struct fields sit in memory.
 type StructLayout int
 
 const (
-	// LayoutPacked: fields back-to-back, no padding.
-	// TC3 DUTs with {attribute 'pack_mode' := '1'}.
-	LayoutPacked StructLayout = iota
-	// LayoutAligned: natural per-field alignment, the
-	// TC3 default DUT layout. Size rounds to max align.
-	LayoutAligned
+	// LayoutAligned: per-field alignment capped at 8 —
+	// the TC3 default pack mode (no pack_mode attribute).
+	LayoutAligned StructLayout = iota
+	// LayoutPacked: fields back-to-back, no padding —
+	// DUTs with {attribute 'pack_mode' := '0' or '1'}.
+	LayoutPacked
 )
 
 // String names the layout for diagnostics.
