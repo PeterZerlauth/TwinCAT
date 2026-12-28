@@ -191,28 +191,6 @@ func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error) {
 	return entry, nil
 }
 
-// SymbolInfoRaw reads the info blob for one symbol
-// (0xF009) without handle lookup or cache updates.
-func (c *Client) SymbolInfoRaw(name string) ([]byte, error) {
-	if name == "" {
-		return nil, errors.New("client: empty symbol name")
-	}
-	req := ads.ReadRequest{IGroup: ads.IGrpSymInfoByNameEx, Size: symbolInfoReadSize}
-	payload := append(req.Encode(), []byte(name)...)
-	_, respPayload, err := c.request(ads.CmdRead, payload)
-	if err != nil {
-		return nil, err
-	}
-	rr, err := ads.ParseReadResponse(respPayload)
-	if err != nil {
-		return nil, err
-	}
-	if rr.Result != 0 {
-		return nil, ads.Check(rr.Result, "client.SymbolInfoRaw")
-	}
-	return rr.Data, nil
-}
-
 // DownloadSymbols registers symbol definitions on the
 // target (0xF00A), then clears the symbol caches.
 func (c *Client) DownloadSymbols(entries []ads.SymbolEntry) error {

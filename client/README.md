@@ -23,17 +23,6 @@ v, err := c.Read("MAIN.byByte")        // typed read → native Go value
 err = c.Write("MAIN.byByte", uint8(42)) // typed write
 ```
 
-Or connect up front to a specific router:
-
-```go
-c, err := client.Dial("192.168.1.10")          // router TCP port defaults to 48898
-c, err := client.DialTimeout("router:48898", 10*time.Second) // explicit per-request timeout
-```
-
-`Dial`/`DialTimeout` accept `host` or `host:port` and open the client AMS port
-immediately; `NewClient` + `Connect` dials lazily on the first request. Both
-paths end at the same state: a connected client with an allocated port.
-
 ## Connection lifecycle
 
 | Method | Description |
@@ -96,7 +85,6 @@ the server may return fewer bytes than requested.
 | `DeleteHandle(handle uint32) error` | Release a handle. |
 | `ListSymbols() ([]ads.SymbolEntry, error)` | Upload the server's full symbol table. |
 | `SymbolInfo(name string) (ads.SymbolEntry, error)` | One symbol's type/size/flags. |
-| `SymbolInfoRaw(name string) ([]byte, error)` | One symbol's raw declaration blob. |
 | `DownloadSymbols(entries []ads.SymbolEntry) error` | Client-side symbol download (0xF00A); clears the caches on success. |
 | `DataTypes() ([]uint32, error)` | Data types the server supports. |
 

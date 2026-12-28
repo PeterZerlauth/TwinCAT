@@ -55,7 +55,7 @@ warns and falls back to `-go-only`.
   sequence — see `sweep_ops.go` (Go) and `cxx/bench_client.cpp` (C++).
 - **Wire parity**: the public C API can't express name-tail READs
   (0xF004/0xF009), so the C++ client hand-builds `AmsRequest` frames
-  byte-for-byte; the Go client matches via its public API + `SymbolInfoRaw`.
+  byte-for-byte; the Go client matches via its public API + `SymbolInfo`.
   One router per worker mirrors AdsLib's one-in-flight-request-per-port model.
 - **Measurement**: closed-loop workers, each with its own connection;
   warmup discarded; `ops/s = total ops / window`; nearest-rank percentiles

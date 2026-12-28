@@ -284,7 +284,7 @@ func goOpFactory(command string, size int, setup *sweepSetup) opFactory { //noli
 	case "syminfo":
 		return func(c *client.Client) (func() error, error) {
 			return func() error {
-				_, err := c.SymbolInfoRaw(notifySymbol)
+				_, err := c.SymbolInfo(notifySymbol)
 				return err
 			}, nil
 		}

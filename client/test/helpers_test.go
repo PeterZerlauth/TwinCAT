@@ -17,10 +17,6 @@ import (
 
 const testPort = 30005
 
-// symbolInfoReadSize mirrors the client's internal read
-// size for 0xF009 symbol-info requests (wire protocol).
-const symbolInfoReadSize = 1 << 16
-
 func mustTestNetId(t *testing.T) ads.NetId {
 	t.Helper()
 	n, err := ads.ParseNetId("192.168.100.10.1.1")

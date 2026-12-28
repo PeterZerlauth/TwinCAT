@@ -28,18 +28,6 @@ func TestSymbolInfo(t *testing.T) {
 		ads.DataTypeName(e.DataType))
 }
 
-// TestSymbolInfoRaw: raw 0xF009 blob.
-func TestSymbolInfoRaw(t *testing.T) {
-	c := connect(t)
-	blob, err := c.SymbolInfoRaw(testSymbol())
-	if err != nil {
-		t.Fatalf("SymbolInfoRaw: %v", err)
-	}
-	if len(blob) < 30 {
-		t.Fatalf("short symbol info blob: %d bytes", len(blob))
-	}
-}
-
 // TestListSymbols: symbol table upload (0xF00B/0xF00C).
 func TestListSymbols(t *testing.T) {
 	c := connect(t)

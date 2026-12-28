@@ -191,6 +191,13 @@
   state` on a real device). The alias never applies to frames arriving from
   remote routers, and pushes from local servers to the alias are delivered.
 
+### Removed
+- **`client.SymbolInfoRaw`**: the raw-blob single-symbol info read is gone;
+  `SymbolInfo` covers it — same 0xF009 name-tail request on every call, plus
+  a cached handle lookup and a parsed/cached entry. The benchmark sweep's
+  `syminfo` cell now calls `SymbolInfo`; per-op wire traffic is unchanged
+  (one 0xF009 read), so parity numbers carry over.
+
 ## [0.5.0-pre-release-2026-12-23] — Pre-Release
 
 ### Added
