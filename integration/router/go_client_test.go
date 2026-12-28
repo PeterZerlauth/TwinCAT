@@ -61,9 +61,9 @@ func TestGoClientThroughRouterToMockServer(t *testing.T) {
 
 	// READ (pattern fallback): unwritten offsets come
 	// back as the 0xA0+i pattern.
-	pattern, err := c.ReadRaw(ads.IGrpSymName, 0x1234, 4)
+	pattern, err := c.Read(ads.IGrpSymName, 0x1234, 4)
 	if err != nil {
-		t.Fatalf("ReadRaw (pattern): %v", err)
+		t.Fatalf("Read (pattern): %v", err)
 	}
 	want := []byte{0xA0, 0xA1, 0xA2, 0xA3}
 	if !bytes.Equal(pattern, want) {
@@ -72,12 +72,12 @@ func TestGoClientThroughRouterToMockServer(t *testing.T) {
 
 	// WRITE then READ back: payload integrity both ways.
 	payload := []byte{0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02, 0x03, 0x04}
-	if err := c.WriteRaw(ads.IGrpSymTab, 0x1234, payload); err != nil {
-		t.Fatalf("WriteRaw: %v", err)
+	if err := c.Write(ads.IGrpSymTab, 0x1234, payload); err != nil {
+		t.Fatalf("Write: %v", err)
 	}
-	readback, err := c.ReadRaw(ads.IGrpSymTab, 0x1234, uint32(len(payload)))
+	readback, err := c.Read(ads.IGrpSymTab, 0x1234, uint32(len(payload)))
 	if err != nil {
-		t.Fatalf("ReadRaw (read-back): %v", err)
+		t.Fatalf("Read (read-back): %v", err)
 	}
 	if !bytes.Equal(readback, payload) {
 		t.Errorf("read-back = % X, want % X", readback, payload)

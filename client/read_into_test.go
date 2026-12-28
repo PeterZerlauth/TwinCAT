@@ -67,7 +67,7 @@ func TestReadByNameInto(t *testing.T) {
 	}
 }
 
-func TestReadRawInto(t *testing.T) {
+func TestReadInto(t *testing.T) {
 	value := []byte{1, 2, 3, 4, 5}
 	c := newFakeClient(t, time.Second, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId == ads.CmdRead {
@@ -83,9 +83,9 @@ func TestReadRawInto(t *testing.T) {
 		t.Fatalf("Connect: %v", err)
 	}
 	buf := make([]byte, 5)
-	n, err := c.ReadRawInto(0x4020, 0x11223344, buf)
+	n, err := c.ReadInto(0x4020, 0x11223344, buf)
 	if err != nil {
-		t.Fatalf("ReadRawInto: %v", err)
+		t.Fatalf("ReadInto: %v", err)
 	}
 	if n != 5 || string(buf) != string(value) {
 		t.Errorf("n = %d buf = %v, want 5 %v", n, buf, value)
@@ -97,8 +97,8 @@ func TestReadIntoNilBuffer(t *testing.T) {
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
-	if _, err := c.ReadRawInto(1, 2, nil); !errors.Is(err, errNilBuffer) {
-		t.Errorf("ReadRawInto nil: err = %v, want errNilBuffer", err)
+	if _, err := c.ReadInto(1, 2, nil); !errors.Is(err, errNilBuffer) {
+		t.Errorf("ReadInto nil: err = %v, want errNilBuffer", err)
 	}
 	if _, err := c.ReadByHandleInto(1, nil); !errors.Is(err, errNilBuffer) {
 		t.Errorf("ReadByHandleInto nil: err = %v, want errNilBuffer", err)

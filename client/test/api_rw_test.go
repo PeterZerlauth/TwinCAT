@@ -31,7 +31,7 @@ func TestWriteAPI(t *testing.T) {
 	})
 
 	// Raw, by handle, and by name (via 0xF003).
-	if err := c.WriteRaw(ads.IGrpSymValByHnd, 5, []byte{1}); err != nil {
+	if err := c.Write(ads.IGrpSymValByHnd, 5, []byte{1}); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 	if err := c.WriteByHandle(5, []byte{1}); err != nil {
@@ -48,7 +48,7 @@ func TestWriteAPI(t *testing.T) {
 		}
 		return nil
 	})
-	if err := denied.WriteRaw(ads.IGrpSymValByHnd, 1, []byte{0}); !errors.Is(err, ads.ErrAccessDenied) {
+	if err := denied.Write(ads.IGrpSymValByHnd, 1, []byte{0}); !errors.Is(err, ads.ErrAccessDenied) {
 		t.Errorf("Write denied = %v, want ErrAccessDenied", err)
 	}
 

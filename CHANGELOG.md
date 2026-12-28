@@ -17,6 +17,13 @@
   regenerated (`parity.svg`, nine-run `development.svg`).
 
 ### Changed
+- **Breaking client raw-I/O rename**: `client.ReadRaw` → `client.Read`,
+  `client.WriteRaw` → `client.Write`, and the companion `client.ReadRawInto`
+  → `client.ReadInto` — C# parity (Beckhoff's raw pair is `Read(ig, io,
+  buffer)` / `Write(ig, io, data)`); step 4 of the rename plan in
+  `client/roadmap.md`, unblocked by the `ReadAny`/`WriteAny` rename above.
+  Pure rename: no behavior or wire change; all call sites, tests, and the
+  READMEs updated in the same commit.
 - **Breaking client rename**: `client.SymbolInfo` → `client.ReadSymbol` —
   C# parity (`ReadSymbol(name)` returns the symbol's type/size/flags info).
   Pure rename: no behavior or wire change; internal consumers, all test

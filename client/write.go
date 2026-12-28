@@ -49,9 +49,9 @@ func (c *Client) WriteAny(name string, v any) error {
 	return c.WriteByHandle(entry.IOffset, data)
 }
 
-// WriteRaw writes data to an arbitrary index group
+// Write writes data to an arbitrary index group
 // (CmdWrite): header {group, offset, len} + data.
-func (c *Client) WriteRaw(indexGroup, indexOffset uint32, data []byte) error {
+func (c *Client) Write(indexGroup, indexOffset uint32, data []byte) error {
 	req := ads.WriteRequest{IGroup: indexGroup, IOffset: indexOffset, Size: uint32(len(data))}
 	_, respPayload, err := c.requestSplit(ads.CmdWrite, req.EncodeHeader(), data)
 	if err != nil {
@@ -68,7 +68,7 @@ func (c *Client) WriteRaw(indexGroup, indexOffset uint32, data []byte) error {
 		if indexGroup == ads.IGrpSymValByHnd && wr.Result == ads.ErrSymbolNotFound.Code {
 			c.invalidateHandle(indexOffset)
 		}
-		return ads.Check(wr.Result, "client.WriteRaw")
+		return ads.Check(wr.Result, "client.Write")
 	}
 	return nil
 }
@@ -76,7 +76,7 @@ func (c *Client) WriteRaw(indexGroup, indexOffset uint32, data []byte) error {
 // WriteByHandle writes data to the value behind
 // handle (0xF005); size must match exactly.
 func (c *Client) WriteByHandle(handle uint32, data []byte) error {
-	return c.WriteRaw(ads.IGrpSymValByHnd, handle, data)
+	return c.Write(ads.IGrpSymValByHnd, handle, data)
 }
 
 // WriteByName writes data to the value behind name,

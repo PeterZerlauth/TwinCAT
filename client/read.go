@@ -50,11 +50,11 @@ func (c *Client) sendRead(payload []byte, size uint32, ctx string, onNotFound fu
 	return rr.Data, nil
 }
 
-// ReadRaw performs one raw read against an arbitrary
+// Read performs one raw read against an arbitrary
 // index group (CmdRead); the data is clamped to size.
-func (c *Client) ReadRaw(indexGroup, indexOffset, size uint32) ([]byte, error) {
+func (c *Client) Read(indexGroup, indexOffset, size uint32) ([]byte, error) {
 	req := ads.ReadRequest{IGroup: indexGroup, IOffset: indexOffset, Size: size}
-	return c.sendRead(req.Encode(), size, "client.ReadRaw", func() {
+	return c.sendRead(req.Encode(), size, "client.Read", func() {
 		if indexGroup == ads.IGrpSymValByHnd {
 			c.invalidateHandle(indexOffset)
 		}
@@ -64,7 +64,7 @@ func (c *Client) ReadRaw(indexGroup, indexOffset, size uint32) ([]byte, error) {
 // ReadByHandle reads size bytes behind handle (0xF005);
 // a missing handle invalidates its cache entries.
 func (c *Client) ReadByHandle(handle uint32, size uint32) ([]byte, error) {
-	return c.ReadRaw(ads.IGrpSymValByHnd, handle, size)
+	return c.Read(ads.IGrpSymValByHnd, handle, size)
 }
 
 // ReadByName reads size bytes behind name (0xF004);
@@ -104,9 +104,9 @@ func (c *Client) readInto(payload, buf []byte) (n int, result uint32, err error)
 	return len(f.payload), 0, nil
 }
 
-// ReadRawInto reads an index group straight into buf,
+// ReadInto reads an index group straight into buf,
 // adding no per-response allocation; buf must be non-nil.
-func (c *Client) ReadRawInto(indexGroup, indexOffset uint32, buf []byte) (int, error) {
+func (c *Client) ReadInto(indexGroup, indexOffset uint32, buf []byte) (int, error) {
 	if buf == nil {
 		return 0, errNilBuffer
 	}
@@ -122,7 +122,7 @@ func (c *Client) ReadRawInto(indexGroup, indexOffset uint32, buf []byte) (int, e
 		if indexGroup == ads.IGrpSymValByHnd && result == ads.ErrSymbolNotFound.Code {
 			c.invalidateHandle(indexOffset)
 		}
-		return 0, ads.Check(result, "client.ReadRawInto")
+		return 0, ads.Check(result, "client.ReadInto")
 	}
 	return n, nil
 }
@@ -130,7 +130,7 @@ func (c *Client) ReadRawInto(indexGroup, indexOffset uint32, buf []byte) (int, e
 // ReadByHandleInto reads behind handle (0xF005) into buf,
 // returning the bytes decoded.
 func (c *Client) ReadByHandleInto(handle uint32, buf []byte) (int, error) {
-	return c.ReadRawInto(ads.IGrpSymValByHnd, handle, buf)
+	return c.ReadInto(ads.IGrpSymValByHnd, handle, buf)
 }
 
 // ReadByNameInto reads behind name (0xF004) into buf,

@@ -33,7 +33,7 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := short.ReadRaw(ads.IGrpSymValByHnd, 1, 4); err == nil {
+	if _, err := short.Read(ads.IGrpSymValByHnd, 1, 4); err == nil {
 		t.Error("Read with a short response should fail")
 	}
 
@@ -44,7 +44,7 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := big.ReadRaw(ads.IGrpSymValByHnd, 1, 4); !errors.Is(err, ads.ErrInvalidSize) {
+	if _, err := big.Read(ads.IGrpSymValByHnd, 1, 4); !errors.Is(err, ads.ErrInvalidSize) {
 		t.Errorf("Read oversized = %v, want ErrInvalidSize", err)
 	}
 

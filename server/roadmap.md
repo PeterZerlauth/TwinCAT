@@ -635,7 +635,7 @@ Tests: `server/hooks_test.go` (override with argument assertions, clamp,
 `ads.NoError` success, table escape hatch, error propagation,
 write/readWrite hooks, custom group 0xFFFF, nil-hook built-in paths) and
 e2e `TestClientHandlerHooks` (integration/client — hook-served custom
-group via `ReadRaw`/`WriteRaw`, handle-based symbol read/write through the
+group via `Read`/`Write`, handle-based symbol read/write through the
 table escape hatch).
 
 ---

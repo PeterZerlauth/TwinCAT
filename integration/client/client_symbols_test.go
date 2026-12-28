@@ -279,8 +279,8 @@ func TestClientRawWriteByName(t *testing.T) {
 
 	// A successful write lands in the table.
 	payload := append([]byte("MAIN.nCounter\x00"), 7, 0, 0, 0)
-	if err := c.WriteRaw(ads.IGrpSymValByName, 0, payload); err != nil {
-		t.Fatalf("WriteRaw 0xF004: %v", err)
+	if err := c.Write(ads.IGrpSymValByName, 0, payload); err != nil {
+		t.Fatalf("Write 0xF004: %v", err)
 	}
 	v, err := c.ReadAny("MAIN.nCounter")
 	if err != nil {
@@ -292,19 +292,19 @@ func TestClientRawWriteByName(t *testing.T) {
 
 	// The table rules apply like on the handle path.
 	ro := append([]byte("MAIN.roConst\x00"), 0, 0)
-	if err := c.WriteRaw(ads.IGrpSymValByName, 0, ro); !errors.Is(err, ads.ErrAccessDenied) {
+	if err := c.Write(ads.IGrpSymValByName, 0, ro); !errors.Is(err, ads.ErrAccessDenied) {
 		t.Errorf("write-by-name read-only: err = %v, want ErrAccessDenied", err)
 	}
 	unknown := append([]byte("MAIN.nope\x00"), 1)
-	if err := c.WriteRaw(ads.IGrpSymValByName, 0, unknown); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if err := c.Write(ads.IGrpSymValByName, 0, unknown); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("write-by-name unknown: err = %v, want ErrSymbolNotFound", err)
 	}
 	short := append([]byte("MAIN.nCounter\x00"), 1, 2)
-	if err := c.WriteRaw(ads.IGrpSymValByName, 0, short); !errors.Is(err, ads.ErrDeviceInvalidParam) {
+	if err := c.Write(ads.IGrpSymValByName, 0, short); !errors.Is(err, ads.ErrDeviceInvalidParam) {
 		t.Errorf("write-by-name wrong size: err = %v, want ErrDeviceInvalidParam", err)
 	}
 	noNUL := []byte("MAIN.nCounter")
-	if err := c.WriteRaw(ads.IGrpSymValByName, 0, noNUL); !errors.Is(err, ads.ErrDeviceInvalidParam) {
+	if err := c.Write(ads.IGrpSymValByName, 0, noNUL); !errors.Is(err, ads.ErrDeviceInvalidParam) {
 		t.Errorf("write-by-name missing NUL: err = %v, want ErrDeviceInvalidParam", err)
 	}
 }

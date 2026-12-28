@@ -39,8 +39,8 @@ func TestReadIntoAPI(t *testing.T) {
 	if n, err := c.ReadByNameInto("MAIN.x", buf); err != nil || n != 4 || string(buf) != string(value) {
 		t.Errorf("ReadByNameInto = %d, %v, buf %v", n, err, buf)
 	}
-	if n, err := c.ReadRawInto(0x4020, 0, buf); err != nil || n != 4 || string(buf) != string(value) {
-		t.Errorf("ReadRawInto = %d, %v, buf %v", n, err, buf)
+	if n, err := c.ReadInto(0x4020, 0, buf); err != nil || n != 4 || string(buf) != string(value) {
+		t.Errorf("ReadInto = %d, %v, buf %v", n, err, buf)
 	}
 }
 

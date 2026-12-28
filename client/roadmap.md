@@ -140,9 +140,9 @@ Tests: against the `server` package's symbol table in an integration test
 ## C4. `read.go` — read operations
 
 ```go
-func (c *Client) Read(name string) (any, error)
+func (c *Client) ReadAny(name string) (any, error)
 //   name → handle + dataType via the symbol-info cache, then ReadByHandle + ads.DecodeValue
-func (c *Client) ReadRaw(indexGroup, indexOffset, size uint32) ([]byte, error)
+func (c *Client) Read(indexGroup, indexOffset, size uint32) ([]byte, error)
 func (c *Client) ReadByHandle(handle uint32, size uint32) ([]byte, error)
 //   group=IGrpSymValByHnd offset=handle
 func (c *Client) ReadByName(name string, size uint32) ([]byte, error)
@@ -158,9 +158,9 @@ Tests: round-trip against fake server; wrong size; unknown symbol error code.
 ## C5. `write.go` — write operations
 
 ```go
-func (c *Client) Write(name string, v any) error
+func (c *Client) WriteAny(name string, v any) error
 //   name → handle + dataType via cache, ads.EncodeValue, then WriteByHandle
-func (c *Client) WriteRaw(indexGroup, indexOffset uint32, data []byte) error
+func (c *Client) Write(indexGroup, indexOffset uint32, data []byte) error
 func (c *Client) WriteByHandle(handle uint32, data []byte) error
 func (c *Client) WriteByName(name string, data []byte) error
 ```
@@ -220,11 +220,11 @@ pre-redesign names):
    write path does as well. (The Go server also serves direct
    `IGrpSymValByName` 0xF004 writes since 2026-12-22 — name + NUL + value
    in the write data, a server-defined convention reachable via
-   `WriteRaw` — but the handle pair remains the grounded path the typed
+   `Write` — but the handle pair remains the grounded path the typed
    client uses.)
-7. **`Read(name)` / `Write(name, v)`** (C4/C5) take a symbol *name* and
+7. **`ReadAny(name)` / `WriteAny(name, v)`** (C4/C5) take a symbol *name* and
    resolve handle and data type internally (through the symbol-info cache);
-   the raw group/offset variants are `ReadRaw`/`WriteRaw`/`ReadByHandle`/
+   the raw group/offset variants are `Read`/`Write`/`ReadByHandle`/
    `WriteByHandle`.
 
 ## Target-binding redesign (2026-12-22)
@@ -432,11 +432,12 @@ be free before the raw pair can take them):
    payload) gets pinned down at implementation time against the vendored C++
    AdsLib reference and real TwinCAT.
 4. **`ReadRaw` → `Read` and `WriteRaw` → `Write`** — after step 1 frees the
-   names. The payoff of the sequence: wire work reads `c.Read(ig, io, …)`
-   (C# parity: `Read(ig, io, buffer)`), typed work reads `c.ReadAny(name)`.
-   Open companion: whether `ReadRawInto` follows as `ReadInto`; decide with
-   the rename. The `ByHandle`/`ByName` variants keep their explicit names —
-   the Go idiom is separate names where C# uses overloads.
+   names. **Done 2026-12-28.** The payoff of the sequence: wire work reads
+   `c.Read(ig, io, …)` (C# parity: `Read(ig, io, buffer)`), typed work reads
+   `c.ReadAny(name)`. The companion `ReadRawInto` follows as `ReadInto` for
+   consistency (`Read` + `ReadRawInto` would be incoherent). The `ByHandle`/
+   `ByName` variants keep their explicit names — the Go idiom is separate
+   names where C# uses overloads.
 
 All call sites (`benchmark/`, `integration/`, `cmd/adsclient`, the client
 README API reference) update in the same commits as each rename.

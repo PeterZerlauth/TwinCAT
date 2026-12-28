@@ -18,7 +18,7 @@ func (c *Client) StartProcess(application, directory, commandline string, hidden
 		Directory:   directory,
 		Commandline: commandline,
 	}
-	return c.WriteRaw(ads.IGrpSysServStartProcess, offset, req.Encode())
+	return c.Write(ads.IGrpSysServStartProcess, offset, req.Encode())
 }
 
 // SetNumProc records a shared-core count on the server
@@ -26,5 +26,5 @@ func (c *Client) StartProcess(application, directory, commandline string, hidden
 func (c *Client) SetNumProc(sharedCores uint32) error {
 	var b [4]byte
 	binary.LittleEndian.PutUint32(b[:], sharedCores)
-	return c.WriteRaw(ads.IGrpSysServSetNumProc, 0, b[:])
+	return c.Write(ads.IGrpSysServSetNumProc, 0, b[:])
 }

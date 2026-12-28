@@ -62,15 +62,15 @@ allow type parameters on methods (same shape as `binary.Read`).
 
 | Method | Description |
 |---|---|
-| `ReadRaw(indexGroup, indexOffset, size uint32) ([]byte, error)` | Raw read from any index group/offset. |
-| `WriteRaw(indexGroup, indexOffset uint32, data []byte) error` | Raw write. |
+| `Read(indexGroup, indexOffset, size uint32) ([]byte, error)` | Raw read from any index group/offset. |
+| `Write(indexGroup, indexOffset uint32, data []byte) error` | Raw write. |
 | `ReadByHandle(handle uint32, size uint32) ([]byte, error)` | Read via symbol handle (`IGrpSymValByHnd`). |
 | `WriteByHandle(handle uint32, data []byte) error` | Write via symbol handle. |
 | `ReadByName(name string, size uint32) ([]byte, error)` | Read by name (`IGrpSymValByName`). |
 | `WriteByName(name string, data []byte) error` | Write by name; resolves the handle first. |
 | `ReadWrite(group, offset, readSize uint32, writeData []byte) ([]byte, error)` | Atomic read+write in one round trip (CmdReadWrite 0x09); returns the read data. |
 | `ReadWriteByHandle(handle, readSize uint32, writeData []byte) ([]byte, error)` | Atomic read+write via symbol handle. |
-| `ReadRawInto(indexGroup, indexOffset uint32, buf []byte) (int, error)` | Raw read decoded straight into `buf`; returns bytes decoded. |
+| `ReadInto(indexGroup, indexOffset uint32, buf []byte) (int, error)` | Raw read decoded straight into `buf`; returns bytes decoded. |
 | `ReadByHandleInto(handle uint32, buf []byte) (int, error)` | Read via handle into `buf`. |
 | `ReadByNameInto(name string, buf []byte) (int, error)` | Read by name into `buf`. |
 

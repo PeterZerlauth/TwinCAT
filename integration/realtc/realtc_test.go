@@ -145,14 +145,14 @@ func TestReadByName(t *testing.T) {
 	}
 }
 
-// TestReadRaw: raw read on 0xF005.
-func TestReadRaw(t *testing.T) {
+// TestRead: raw read on 0xF005.
+func TestRead(t *testing.T) {
 	c := connect(t)
 	e := symInfo(t, c)
 	h := symHandle(t, c)
-	data, err := c.ReadRaw(ads.IGrpSymValByHnd, h, readSize(e))
+	data, err := c.Read(ads.IGrpSymValByHnd, h, readSize(e))
 	if err != nil {
-		t.Fatalf("ReadRaw: %v", err)
+		t.Fatalf("Read: %v", err)
 	}
 	if len(data) == 0 {
 		t.Fatal("empty read result")
@@ -223,8 +223,8 @@ func TestWriteByHandle(t *testing.T) {
 	}
 }
 
-// TestWriteRaw: WriteRaw on 0xF005 + restore.
-func TestWriteRaw(t *testing.T) {
+// TestWrite: Write on 0xF005 + restore.
+func TestWrite(t *testing.T) {
 	writeGuard(t)
 	c := connect(t)
 	e := symInfo(t, c)
@@ -235,8 +235,8 @@ func TestWriteRaw(t *testing.T) {
 		t.Fatalf("ReadByHandle: %v", err)
 	}
 	mod := flip(orig)
-	if err := c.WriteRaw(ads.IGrpSymValByHnd, h, mod); err != nil {
-		t.Fatalf("WriteRaw: %v", err)
+	if err := c.Write(ads.IGrpSymValByHnd, h, mod); err != nil {
+		t.Fatalf("Write: %v", err)
 	}
 	back, err := c.ReadByHandle(h, size)
 	if err != nil {
@@ -245,7 +245,7 @@ func TestWriteRaw(t *testing.T) {
 	if !bytes.Equal(back, mod) {
 		t.Fatalf("write-raw: got % X want % X", back, mod)
 	}
-	if err := c.WriteRaw(ads.IGrpSymValByHnd, h, orig); err != nil {
+	if err := c.Write(ads.IGrpSymValByHnd, h, orig); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 }

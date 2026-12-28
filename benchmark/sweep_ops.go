@@ -293,7 +293,7 @@ func goOpFactory(command string, size int, setup *sweepSetup) opFactory { //noli
 		dtypes := command == "dtypes"
 		return func(c *client.Client) (func() error, error) {
 			return func() error {
-				info, err := c.ReadRaw(ads.IGrpSymUploadInfo, 0, 8)
+				info, err := c.Read(ads.IGrpSymUploadInfo, 0, 8)
 				if err != nil {
 					return err
 				}
@@ -301,7 +301,7 @@ func goOpFactory(command string, size int, setup *sweepSetup) opFactory { //noli
 					return fmt.Errorf("short upload info: %d bytes", len(info))
 				}
 				blobSize := binary.LittleEndian.Uint32(info[4:8])
-				blob, err := c.ReadRaw(ads.IGrpSymUpload, 0, blobSize)
+				blob, err := c.Read(ads.IGrpSymUpload, 0, blobSize)
 				if err != nil {
 					return err
 				}
@@ -323,7 +323,7 @@ func goOpFactory(command string, size int, setup *sweepSetup) opFactory { //noli
 	case "download":
 		return func(c *client.Client) (func() error, error) {
 			return func() error {
-				return c.WriteRaw(ads.IGrpSymDownload, 0, setup.download)
+				return c.Write(ads.IGrpSymDownload, 0, setup.download)
 			}, nil
 		}
 
@@ -373,7 +373,7 @@ func goOpFactory(command string, size int, setup *sweepSetup) opFactory { //noli
 		writePayload := append(append([]byte(name), 0), payload...)
 		return func(c *client.Client) (func() error, error) {
 			return func() error {
-				return c.WriteRaw(ads.IGrpSymValByName, 0, writePayload)
+				return c.Write(ads.IGrpSymValByName, 0, writePayload)
 			}, nil
 		}
 	}

@@ -72,7 +72,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 	}
 
 	// Raw read and read-by-handle return the new value.
-	data, err := c.ReadRaw(ads.IGrpSymValByHnd, h1, 4)
+	data, err := c.Read(ads.IGrpSymValByHnd, h1, 4)
 	if err != nil || !bytes.Equal(data, []byte{7, 0, 0, 0}) {
 		t.Fatalf("Read = %v, %v; want 7 LE", data, err)
 	}
@@ -82,7 +82,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 	}
 
 	// Raw write, then typed reads of each symbol type.
-	if err := c.WriteRaw(ads.IGrpSymValByHnd, h1, []byte{9, 0, 0, 0}); err != nil {
+	if err := c.Write(ads.IGrpSymValByHnd, h1, []byte{9, 0, 0, 0}); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 	v, err := c.ReadAny("MAIN.nCounter")

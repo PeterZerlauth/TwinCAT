@@ -371,15 +371,15 @@ func TestClientHandlerHooks(t *testing.T) {
 	}
 
 	// Custom group: served by the hooks.
-	data, err := c.ReadRaw(0xFFFF, 0, 2)
+	data, err := c.Read(0xFFFF, 0, 2)
 	if err != nil {
-		t.Fatalf("ReadRaw custom group: %v", err)
+		t.Fatalf("Read custom group: %v", err)
 	}
 	if !bytes.Equal(data, []byte{0xCA, 0xFE}) {
 		t.Errorf("custom-group read = %v, want CAFE", data)
 	}
-	if err := c.WriteRaw(0xFFFF, 0, []byte{1, 2, 3}); err != nil {
-		t.Fatalf("WriteRaw custom group: %v", err)
+	if err := c.Write(0xFFFF, 0, []byte{1, 2, 3}); err != nil {
+		t.Fatalf("Write custom group: %v", err)
 	}
 	hookMu.Lock()
 	sent := append([]byte(nil), gotWrite...)
