@@ -19,7 +19,7 @@
 | `ReadState` | ✅ | `ReadState` |
 | `WriteControl` | ✅ | `WriteControl`, `handleWriteControl` |
 | `ReadDeviceInfo` | ✅ | `ReadDeviceInfo`, `deviceInfoPayload` |
-| `SymbolInfo` (raw 0xF009) | ✅ | `SymbolInfo` — hits wire on **every** op |
+| `SymbolInfo` (raw 0xF009) | ✅ | `ReadSymbol` — hits wire on **every** op |
 | `SymbolInfoByHandle` | ✅ | `CreateVariableHandle` / `DeleteVariableHandle` |
 | `SymbolList` | ✅ | `ListSymbols`, `DataTypes` |
 | `DownloadSymbols` | ✅ | `DownloadSymbols` |
@@ -49,7 +49,7 @@
 | `File operations` | ❌ | Not in AdsLib scope |
 | `StartProcess` / `SetNumProc` | ❌ | Not in AdsLib scope |
 
-**Key difference**: The Go client's `SymbolInfo` (raw index group 0xF009) hits the wire on every operation, matching AdsLib's per-op info fetch. The C++ client in the benchmark (`cxx/bench_client.cpp`) builds custom `AmsRequest` frames that replicate AdsLib's **internal** wire formats byte-for-byte, because the public C API cannot independently express the name tail and buffer length fields.
+**Key difference**: The Go client's `ReadSymbol` (raw index group 0xF009) hits the wire on every operation, matching AdsLib's per-op info fetch. The C++ client in the benchmark (`cxx/bench_client.cpp`) builds custom `AmsRequest` frames that replicate AdsLib's **internal** wire formats byte-for-byte, because the public C API cannot independently express the name tail and buffer length fields.
 
 ---
 
@@ -58,7 +58,7 @@
 ### Go Implementation
 
 - **Payload/tail first, header last**: `payloadLength = sizeof(header) + tailLen`
-- **Name-tail READs (0xF004/0xF009)**: Implemented via direct wire construction (Go) or custom frames (C++). The Go client uses `SymbolInfo` for 0xF009; the C++ benchmark client uses custom `AmsRequest` frames.
+- **Name-tail READs (0xF004/0xF009)**: Implemented via direct wire construction (Go) or custom frames (C++). The Go client uses `ReadSymbol` for 0xF009; the C++ benchmark client uses custom `AmsRequest` frames.
 - **RPC (0xF00D/0xF00E)**: Full bi-directional support on both sides
 - **Notification push format**: `EncodeDevNotePush` / `ParseDevNotePush` — matches AdsLib stamp stream format
 
@@ -252,7 +252,7 @@ runs as a full-stack baseline in one process (`benchmark/cs/`, NuGet
 The Go ADS stack achieves **full wire-parity** with the vendored C++ AdsLib for all core ADS commands, thanks to:
 
 1. **Custom AmsRequest frames** in the C++ benchmark client (replicating internal wire formats the public C API cannot express)
-2. **`SymbolInfo`** (raw 0xF009) in the Go client (hitting the wire on every op)
+2. **`ReadSymbol`** (raw 0xF009) in the Go client (hitting the wire on every op)
 3. **One `AmsRouter` per worker** (mirroring one `client.Dial` per worker for correct push routing)
 4. **A comprehensive server implementation** that covers all ADS commands the C++ client uses
 

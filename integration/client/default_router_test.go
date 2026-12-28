@@ -52,7 +52,7 @@ func TestDefaultRouterNewClientConnectRead(t *testing.T) {
 		t.Fatalf("Connect: %v", err)
 	}
 
-	v, err := c.Read("MAIN.nCounter")
+	v, err := c.ReadAny("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -61,10 +61,10 @@ func TestDefaultRouterNewClientConnectRead(t *testing.T) {
 	}
 
 	// Write by value, then read it back.
-	if err := c.Write("MAIN.nCounter", int32(7)); err != nil {
+	if err := c.WriteAny("MAIN.nCounter", int32(7)); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
-	v, err = c.Read("MAIN.nCounter")
+	v, err = c.ReadAny("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read after write: %v", err)
 	}

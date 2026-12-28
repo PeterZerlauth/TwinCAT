@@ -153,7 +153,7 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	// Typed read: info fetched, value decoded.
-	v, err := c.Read("MAIN.nCounter")
+	v, err := c.ReadAny("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -162,10 +162,10 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	// Write by value, then read it back.
-	if err := c.Write("MAIN.nCounter", int32(7)); err != nil {
+	if err := c.WriteAny("MAIN.nCounter", int32(7)); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
-	v, err = c.Read("MAIN.nCounter")
+	v, err = c.ReadAny("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read after write: %v", err)
 	}
@@ -193,9 +193,9 @@ func TestClientRoundTrip(t *testing.T) {
 	if len(entries) != 5 {
 		t.Errorf("ListSymbols returned %d entries, want 5", len(entries))
 	}
-	entry, err := c.SymbolInfo("MAIN.roConst")
+	entry, err := c.ReadSymbol("MAIN.roConst")
 	if err != nil {
-		t.Fatalf("SymbolInfo: %v", err)
+		t.Fatalf("ReadSymbol: %v", err)
 	}
 	if entry.DataType != ads.DTWord || entry.Size != 2 {
 		t.Errorf("roConst info = {type: %#x, size: %d}, want {DTWord, 2}", entry.DataType, entry.Size)
@@ -279,7 +279,7 @@ func TestClientConcurrentRequests(t *testing.T) {
 	for i := 0; i < goroutines; i++ {
 		go func() {
 			for j := 0; j < iterations; j++ {
-				v, err := c.Read("MAIN.nCounter")
+				v, err := c.ReadAny("MAIN.nCounter")
 				if err != nil {
 					errCh <- err
 					return

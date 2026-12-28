@@ -28,7 +28,7 @@ func TestClientNotificationsOnCha(t *testing.T) {
 	}
 
 	// A write that changes the value pushes one sample.
-	if err := c.Write("MAIN.nCounter", int32(7)); err != nil {
+	if err := c.WriteAny("MAIN.nCounter", int32(7)); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 	select {
@@ -47,7 +47,7 @@ func TestClientNotificationsOnCha(t *testing.T) {
 	}
 
 	// Rewriting the same value pushes nothing.
-	if err := c.Write("MAIN.nCounter", int32(7)); err != nil {
+	if err := c.WriteAny("MAIN.nCounter", int32(7)); err != nil {
 		t.Fatalf("Write same: %v", err)
 	}
 	select {
@@ -57,7 +57,7 @@ func TestClientNotificationsOnCha(t *testing.T) {
 	}
 
 	// A different value pushes again.
-	if err := c.Write("MAIN.nCounter", int32(8)); err != nil {
+	if err := c.WriteAny("MAIN.nCounter", int32(8)); err != nil {
 		t.Fatalf("Write 8: %v", err)
 	}
 	select {
@@ -100,7 +100,7 @@ func TestClientStringNotifications(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddNotification STRING: %v", err)
 	}
-	if err := c.Write("MAIN.greeting", "world"); err != nil {
+	if err := c.WriteAny("MAIN.greeting", "world"); err != nil {
 		t.Fatalf("Write STRING: %v", err)
 	}
 	select {
@@ -124,7 +124,7 @@ func TestClientStringNotifications(t *testing.T) {
 
 	// An unchanged write pushes nothing;
 	// ONCHA compares the whole buffer.
-	if err := c.Write("MAIN.greeting", "world"); err != nil {
+	if err := c.WriteAny("MAIN.greeting", "world"); err != nil {
 		t.Fatalf("Write same STRING: %v", err)
 	}
 	select {
@@ -142,7 +142,7 @@ func TestClientStringNotifications(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddNotification WSTRING: %v", err)
 	}
-	if err := c.Write("MAIN.wname", "ho"); err != nil {
+	if err := c.WriteAny("MAIN.wname", "ho"); err != nil {
 		t.Fatalf("Write WSTRING: %v", err)
 	}
 	select {

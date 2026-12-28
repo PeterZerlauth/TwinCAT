@@ -414,12 +414,14 @@ dependency** (Go has no method overloading, so the `Read`/`Write` names must
 be free before the raw pair can take them):
 
 1. **`Read(name)` → `ReadAny(name)` and `Write(name, v)` → `WriteAny(name, v)`.**
+   **Done 2026-12-28.**
    C# parity: `ReadAny(path, type, args?)` is the dynamic-type read. The
    `Write` rename is the forced companion — Go cannot carry two `Write`
    methods, and `WriteAny` keeps symmetry with `ReadAny` (C#'s object-typed
    write is `WriteValue(path, object)`, a name Go's scalar-only generic
    `WriteValue[T]` already occupies).
-2. **`SymbolInfo(name)` → `ReadSymbol(name)`.** C# parity: `ReadSymbol(name)`
+2. **`SymbolInfo(name)` → `ReadSymbol(name)`.** **Done 2026-12-28.**
+   C# parity: `ReadSymbol(name)`
    returns `IAdsSymbol`; Go keeps its `ads.SymbolEntry` return (name aligned,
    type Go-native). Internal consumers (typed read/write resolution,
    `symInfoFor` in array/struct I/O, the benchmark sweep) follow.

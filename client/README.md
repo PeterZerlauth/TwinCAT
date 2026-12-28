@@ -19,8 +19,8 @@ if err := c.Connect("127.0.0.1.1.1", 26000); err != nil {
     log.Fatal(err)
 }
 
-v, err := c.Read("MAIN.byByte")        // typed read → native Go value
-err = c.Write("MAIN.byByte", uint8(42)) // typed write
+v, err := c.ReadAny("MAIN.byByte")        // typed read → native Go value
+err = c.WriteAny("MAIN.byByte", uint8(42)) // typed write
 ```
 
 ## Connection lifecycle
@@ -42,8 +42,8 @@ timeout `ads.DefaultTimeout` (5 s).
 
 | Method | Description |
 |---|---|
-| `Read(name string) (any, error)` | Read a symbol by name; resolves handle + data type via the symbol-info cache. |
-| `Write(name string, v any) error` | Write a symbol by name, encoded by the symbol's ADS type. |
+| `ReadAny(name string) (any, error)` | Read a symbol by name; resolves handle + data type via the symbol-info cache. |
+| `WriteAny(name string, v any) error` | Write a symbol by name, encoded by the symbol's ADS type. |
 | `ReadValue[T any](c *Client, name string) (T, error)` | Generic typed read (`value.go`). |
 | `WriteValue[T any](c *Client, name string, v T) error` | Generic typed write. |
 | `ReadArray(name string, elemDT uint32) ([]any, error)` | Read a fixed-size array element-wise. |
@@ -86,7 +86,7 @@ the server may return fewer bytes than requested.
 | `CreateHandle(name string) (uint32, error)` | Resolve a symbol name to a handle. |
 | `DeleteHandle(handle uint32) error` | Release a handle. |
 | `ListSymbols() ([]ads.SymbolEntry, error)` | Upload the server's full symbol table. |
-| `SymbolInfo(name string) (ads.SymbolEntry, error)` | One symbol's type/size/flags. |
+| `ReadSymbol(name string) (ads.SymbolEntry, error)` | One symbol's type/size/flags. |
 | `DownloadSymbols(entries []ads.SymbolEntry) error` | Client-side symbol download (0xF00A); clears the caches on success. |
 | `DataTypes() ([]uint32, error)` | Data types the server supports. |
 

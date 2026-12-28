@@ -253,17 +253,17 @@ func TestSecureRouterRouteEndToEnd(t *testing.T) {
 	}
 
 	// Read, then write + read-back across the TLS route.
-	v, err := c.Read("MAIN.nCounter")
+	v, err := c.ReadAny("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
 	if n, ok := v.(int32); !ok || n != 42 {
 		t.Errorf("Read = %#v, want int32(42)", v)
 	}
-	if err := c.Write("MAIN.nCounter", int32(7)); err != nil {
+	if err := c.WriteAny("MAIN.nCounter", int32(7)); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
-	v, err = c.Read("MAIN.nCounter")
+	v, err = c.ReadAny("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read after write: %v", err)
 	}
@@ -299,7 +299,7 @@ func TestSecureRouteWrongFingerprintRefused(t *testing.T) {
 	// Route stays registered; requests fail fast with
 	// ErrMissingRoute, not hang.
 	c := newSecureClient(t, rA.Address(), secureRouterBNetIDStr)
-	_, err = c.Read("MAIN.nCounter")
+	_, err = c.ReadAny("MAIN.nCounter")
 	if !errors.Is(err, ads.ErrMissingRoute) {
 		t.Fatalf("read through bad-fingerprint route = %v, want ErrMissingRoute", err)
 	}
@@ -336,7 +336,7 @@ func TestSecureRouteCredentials(t *testing.T) {
 		t.Fatalf("AddRouteWithTLS (good creds): %v", err)
 	}
 	c := newSecureClient(t, rA.Address(), secureRouterBNetIDStr)
-	v, err := c.Read("MAIN.nCounter")
+	v, err := c.ReadAny("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read with good creds: %v", err)
 	}
@@ -357,7 +357,7 @@ func TestSecureRouteCredentials(t *testing.T) {
 		t.Fatal("route with wrong password should fail its initial dial")
 	}
 	c2 := newSecureClient(t, rA2.Address(), secureRouterBNetIDStr)
-	_, err = c2.Read("MAIN.nCounter")
+	_, err = c2.ReadAny("MAIN.nCounter")
 	if !errors.Is(err, ads.ErrMissingRoute) {
 		t.Fatalf("read with bad creds = %v, want ErrMissingRoute", err)
 	}

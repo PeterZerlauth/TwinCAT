@@ -45,7 +45,7 @@ func TestClientStructRoundTrip(t *testing.T) {
 	}
 
 	// Raw read sees the same packed LE image.
-	raw, err := c.Read("MAIN.st")
+	raw, err := c.ReadAny("MAIN.st")
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -100,24 +100,24 @@ func TestClientStructFieldAccess(t *testing.T) {
 	}
 	c := newTestClient(t, r)
 
-	v, err := c.Read("MAIN.st.id")
+	v, err := c.ReadAny("MAIN.st.id")
 	if err != nil {
 		t.Fatalf("Read id: %v", err)
 	}
 	if i, ok := v.(int32); !ok || i != 7 {
 		t.Errorf("Read id = %v (%T), want int32(7)", v, v)
 	}
-	v, err = c.Read("MAIN.st.name")
+	v, err = c.ReadAny("MAIN.st.name")
 	if err != nil {
 		t.Fatalf("Read name: %v", err)
 	}
 	if str, ok := v.(string); !ok || str != "hi" {
 		t.Errorf("Read name = %v (%T), want string \"hi\"", v, v)
 	}
-	if err := c.Write("MAIN.st.id", int32(42)); err != nil {
+	if err := c.WriteAny("MAIN.st.id", int32(42)); err != nil {
 		t.Fatalf("Write id: %v", err)
 	}
-	v, err = c.Read("MAIN.st.id")
+	v, err = c.ReadAny("MAIN.st.id")
 	if err != nil {
 		t.Fatalf("Read id after write: %v", err)
 	}

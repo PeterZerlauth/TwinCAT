@@ -180,7 +180,7 @@ func notifyHandler(t *testing.T, name string, want ads.AddDevNoteRequest, addRes
 				return &fakeResp{payload: readDataPayload([]byte{1, 0, 0, 0})}
 			case ads.IGrpSymInfoByNameEx:
 				if string(tail) != name {
-					t.Errorf("SymbolInfo name = %q, want %q", tail, name)
+					t.Errorf("ReadSymbol name = %q, want %q", tail, name)
 				}
 				return &fakeResp{payload: readDataPayload(symInfoBlob(name, 1, 4, ads.DTDInt))}
 			}

@@ -7,9 +7,9 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// Write encodes v with the symbol's data type and
+// WriteAny encodes v with the symbol's data type and
 // writes the whole value by handle.
-func (c *Client) Write(name string, v any) error {
+func (c *Client) WriteAny(name string, v any) error {
 	entry, err := c.symInfoFor(name)
 	if err != nil {
 		return err
@@ -19,13 +19,13 @@ func (c *Client) Write(name string, v any) error {
 	case ads.DTString:
 		s, ok := v.(string)
 		if !ok {
-			return fmt.Errorf("client.Write: %s is a STRING, got %T", name, v)
+			return fmt.Errorf("client.WriteAny: %s is a STRING, got %T", name, v)
 		}
 		data, err = ads.EncodePlcString(s, int(entry.Size))
 	case ads.DTWString:
 		s, ok := v.(string)
 		if !ok {
-			return fmt.Errorf("client.Write: %s is a WSTRING, got %T", name, v)
+			return fmt.Errorf("client.WriteAny: %s is a WSTRING, got %T", name, v)
 		}
 		data, err = ads.EncodePlcWString(s, int(entry.Size))
 	case ads.DTBigType:
@@ -33,10 +33,10 @@ func (c *Client) Write(name string, v any) error {
 		// client-side (the server rejects mismatches).
 		b, ok := v.([]byte)
 		if !ok {
-			return fmt.Errorf("client.Write: %s is a BIGTYPE, got %T", name, v)
+			return fmt.Errorf("client.WriteAny: %s is a BIGTYPE, got %T", name, v)
 		}
 		if len(b) != int(entry.Size) {
-			return fmt.Errorf("client.Write: %s is a BIGTYPE of %d bytes, got %d",
+			return fmt.Errorf("client.WriteAny: %s is a BIGTYPE of %d bytes, got %d",
 				name, entry.Size, len(b))
 		}
 		data, err = ads.EncodeValue(entry.DataType, v)

@@ -15,13 +15,13 @@ func main() {
 		panic(err)
 	}
 
-	value, err := c.Read("MAIN.byByte")
+	value, err := c.ReadAny("MAIN.byByte")
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println("Read:", value)
 
-	if err := c.Write("MAIN.byByte", uint8(42)); err != nil {
+	if err := c.WriteAny("MAIN.byByte", uint8(42)); err != nil {
 		panic(err)
 	}
 	fmt.Println("Wrote 42 to MAIN.byByte")

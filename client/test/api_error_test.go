@@ -97,7 +97,7 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := iErr.Read("MAIN.n"); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if _, err := iErr.ReadAny("MAIN.n"); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("Read info error = %v, want ErrSymbolNotFound", err)
 	}
 
@@ -117,7 +117,7 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := vErr.Read("MAIN.n"); !errors.Is(err, ads.ErrDeviceError) {
+	if _, err := vErr.ReadAny("MAIN.n"); !errors.Is(err, ads.ErrDeviceError) {
 		t.Errorf("Read value error = %v, want ErrDeviceError", err)
 	}
 
@@ -137,7 +137,7 @@ func TestReadErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	v, err := unc.Read("MAIN.n")
+	v, err := unc.ReadAny("MAIN.n")
 	if err != nil {
 		t.Fatalf("Read uncached: %v", err)
 	}
@@ -304,8 +304,8 @@ func TestSymbolErrorPaths(t *testing.T) {
 			}
 			return nil
 		})
-		if _, err := c.SymbolInfo("MAIN.n"); !tc.check(err) {
-			t.Errorf("SymbolInfo %s: err = %v", tc.name, err)
+		if _, err := c.ReadSymbol("MAIN.n"); !tc.check(err) {
+			t.Errorf("ReadSymbol %s: err = %v", tc.name, err)
 		}
 	}
 }
@@ -349,7 +349,7 @@ func TestWriteStatePortDeviceErrorPaths(t *testing.T) {
 		}
 		return nil
 	})
-	if err := wv.Write("MAIN.n", int32(1)); !errors.Is(err, ads.ErrSymbolNotFound) {
+	if err := wv.WriteAny("MAIN.n", int32(1)); !errors.Is(err, ads.ErrSymbolNotFound) {
 		t.Errorf("Write info error = %v, want ErrSymbolNotFound", err)
 	}
 

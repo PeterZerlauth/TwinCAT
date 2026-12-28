@@ -10,9 +10,9 @@ import (
 // errNilBuffer: an Into read got a nil destination.
 var errNilBuffer = errors.New("client: nil destination buffer")
 
-// Read reads a symbol's whole value and decodes it
+// ReadAny reads a symbol's whole value and decodes it
 // with its data type.
-func (c *Client) Read(name string) (any, error) {
+func (c *Client) ReadAny(name string) (any, error) {
 	entry, err := c.symInfoFor(name)
 	if err != nil {
 		return nil, err

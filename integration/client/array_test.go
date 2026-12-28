@@ -31,7 +31,7 @@ func TestClientArrayRoundTrip(t *testing.T) {
 	}
 
 	// Raw read sees the same LE image.
-	raw, err := c.Read("MAIN.arrDInt")
+	raw, err := c.ReadAny("MAIN.arrDInt")
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -78,17 +78,17 @@ func TestClientArrayElementAccess(t *testing.T) {
 	}
 	c := newTestClient(t, r)
 
-	v, err := c.Read("MAIN.arrByte[1]")
+	v, err := c.ReadAny("MAIN.arrByte[1]")
 	if err != nil {
 		t.Fatalf("Read element: %v", err)
 	}
 	if b, ok := v.(uint8); !ok || b != 0xBB {
 		t.Errorf("Read element = %v (%T), want uint8(0xBB)", v, v)
 	}
-	if err := c.Write("MAIN.arrByte[0]", uint8(0x55)); err != nil {
+	if err := c.WriteAny("MAIN.arrByte[0]", uint8(0x55)); err != nil {
 		t.Fatalf("Write element: %v", err)
 	}
-	v, err = c.Read("MAIN.arrByte[0]")
+	v, err = c.ReadAny("MAIN.arrByte[0]")
 	if err != nil {
 		t.Fatalf("Read element after write: %v", err)
 	}

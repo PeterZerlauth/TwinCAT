@@ -25,7 +25,7 @@ func (c *Client) AddNotification(
 		return 0, nil, fmt.Errorf("client: negative cycle time %s", cycleTime)
 	}
 
-	info, err := c.SymbolInfo(name)
+	info, err := c.ReadSymbol(name)
 	if err != nil {
 		return 0, nil, err
 	}

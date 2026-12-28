@@ -85,21 +85,21 @@ func TestClientFullAPIMatrix(t *testing.T) {
 	if err := c.WriteRaw(ads.IGrpSymValByHnd, h1, []byte{9, 0, 0, 0}); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
-	v, err := c.Read("MAIN.nCounter")
+	v, err := c.ReadAny("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read nCounter: %v", err)
 	}
 	if n, ok := v.(int32); !ok || n != 9 {
 		t.Errorf("Read nCounter = %#v, want int32(9)", v)
 	}
-	v, err = c.Read("MAIN.byFlag")
+	v, err = c.ReadAny("MAIN.byFlag")
 	if err != nil {
 		t.Fatalf("Read byFlag: %v", err)
 	}
 	if b, ok := v.(bool); !ok || !b {
 		t.Errorf("Read byFlag = %#v, want true", v)
 	}
-	v, err = c.Read("MAIN.roConst")
+	v, err = c.ReadAny("MAIN.roConst")
 	if err != nil {
 		t.Fatalf("Read roConst: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 	if v := s.Symbols()["MAIN.byFlag"].Value; len(v) != 1 || v[0] != 0 {
 		t.Errorf("table MAIN.byFlag = %v, want false", v)
 	}
-	if err := c.Write("MAIN.nCounter", int32(11)); err != nil {
+	if err := c.WriteAny("MAIN.nCounter", int32(11)); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 	if v := s.Symbols()["MAIN.nCounter"].Value; !bytes.Equal(v, []byte{11, 0, 0, 0}) {
@@ -125,7 +125,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 	if err := c.WriteByHandle(h3, []byte{1, 0}); !errors.Is(err, ads.ErrAccessDenied) {
 		t.Errorf("WriteByHandle read-only = %v, want ErrAccessDenied", err)
 	}
-	if err := c.Write("MAIN.roConst", uint16(1)); !errors.Is(err, ads.ErrAccessDenied) {
+	if err := c.WriteAny("MAIN.roConst", uint16(1)); !errors.Is(err, ads.ErrAccessDenied) {
 		t.Errorf("Write read-only = %v, want ErrAccessDenied", err)
 	}
 	if v := s.Symbols()["MAIN.roConst"].Value; !bytes.Equal(v, []byte{0x02, 0x01}) {
@@ -142,12 +142,12 @@ func TestClientFullAPIMatrix(t *testing.T) {
 		"MAIN.byFlag":   {2, 1, ads.DTBool},
 		"MAIN.roConst":  {3, 2, ads.DTWord},
 	} {
-		e, err := c.SymbolInfo(name)
+		e, err := c.ReadSymbol(name)
 		if err != nil {
-			t.Fatalf("SymbolInfo %s: %v", name, err)
+			t.Fatalf("ReadSymbol %s: %v", name, err)
 		}
 		if e.IOffset != want.handle || e.Size != want.size || e.DataType != want.dtype {
-			t.Errorf("SymbolInfo %s = %+v, want handle %d size %d type %#x",
+			t.Errorf("ReadSymbol %s = %+v, want handle %d size %d type %#x",
 				name, e, want.handle, want.size, want.dtype)
 		}
 	}
@@ -198,7 +198,7 @@ func TestClientFullAPIMatrix(t *testing.T) {
 	if _, err := c.ReadState(); !errors.Is(err, ads.ErrClosed) {
 		t.Errorf("ReadState after Close = %v, want ads.ErrClosed", err)
 	}
-	if _, err := c.Read("MAIN.nCounter"); !errors.Is(err, ads.ErrClosed) {
+	if _, err := c.ReadAny("MAIN.nCounter"); !errors.Is(err, ads.ErrClosed) {
 		t.Errorf("Read after Close = %v, want ads.ErrClosed", err)
 	}
 }

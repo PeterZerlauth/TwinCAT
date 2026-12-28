@@ -17,8 +17,8 @@ func TestCreateHandleRelease(t *testing.T) {
 	}
 }
 
-// TestSymbolInfo: 0xF009 info by name.
-func TestSymbolInfo(t *testing.T) {
+// TestReadSymbol: 0xF009 info by name.
+func TestReadSymbol(t *testing.T) {
 	c := connect(t)
 	e := symInfo(t, c)
 	if e.Name == "" {

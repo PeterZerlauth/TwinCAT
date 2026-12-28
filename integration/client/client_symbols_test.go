@@ -46,7 +46,7 @@ func TestClientReadWrite(t *testing.T) {
 	}
 
 	// A typed read sees the same post-write value.
-	v, err := c.Read("MAIN.nCounter")
+	v, err := c.ReadAny("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -87,14 +87,14 @@ func TestClientStringSymbols(t *testing.T) {
 	c := newTestClient(t, r)
 
 	// Reads decode to Go strings (up to first NUL).
-	v, err := c.Read("MAIN.greeting")
+	v, err := c.ReadAny("MAIN.greeting")
 	if err != nil {
 		t.Fatalf("Read STRING: %v", err)
 	}
 	if str, ok := v.(string); !ok || str != "hello" {
 		t.Errorf("Read STRING = %#v, want \"hello\"", v)
 	}
-	v, err = c.Read("MAIN.wname")
+	v, err = c.ReadAny("MAIN.wname")
 	if err != nil {
 		t.Fatalf("Read WSTRING: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestClientStringSymbols(t *testing.T) {
 
 	// Typed writes encode into the fixed buffer;
 	// the table holds the exact wire bytes.
-	if err := c.Write("MAIN.greeting", "bye"); err != nil {
+	if err := c.WriteAny("MAIN.greeting", "bye"); err != nil {
 		t.Fatalf("Write STRING: %v", err)
 	}
 	sym, err := s.Table().Get("MAIN.greeting")
@@ -114,7 +114,7 @@ func TestClientStringSymbols(t *testing.T) {
 	if want := []byte("bye\x00\x00\x00\x00"); !bytes.Equal(sym.Value, want) {
 		t.Errorf("server STRING value = %v, want %q", sym.Value, want)
 	}
-	v, err = c.Read("MAIN.greeting")
+	v, err = c.ReadAny("MAIN.greeting")
 	if err != nil {
 		t.Fatalf("re-read STRING: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestClientStringSymbols(t *testing.T) {
 		t.Errorf("re-read STRING = %#v, want \"bye\"", v)
 	}
 
-	if err := c.Write("MAIN.wname", "ho"); err != nil {
+	if err := c.WriteAny("MAIN.wname", "ho"); err != nil {
 		t.Fatalf("Write WSTRING: %v", err)
 	}
 	sym, err = s.Table().Get("MAIN.wname")
@@ -132,7 +132,7 @@ func TestClientStringSymbols(t *testing.T) {
 	if want := []byte{0x68, 0x00, 0x6F, 0x00, 0x00, 0x00}; !bytes.Equal(sym.Value, want) {
 		t.Errorf("server WSTRING value = %v, want %v (\"ho\" UTF-16LE + NUL)", sym.Value, want)
 	}
-	v, err = c.Read("MAIN.wname")
+	v, err = c.ReadAny("MAIN.wname")
 	if err != nil {
 		t.Fatalf("re-read WSTRING: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestClientStringSymbols(t *testing.T) {
 	}
 
 	// Over-long text is rejected before the wire.
-	if err := c.Write("MAIN.greeting", "toolong!"); err == nil {
+	if err := c.WriteAny("MAIN.greeting", "toolong!"); err == nil {
 		t.Error("Write of an over-long STRING should fail")
 	}
 
@@ -195,7 +195,7 @@ func TestClientBigTypeSymbols(t *testing.T) {
 	c := newTestClient(t, r)
 
 	// The typed Read decodes to the raw memory image.
-	v, err := c.Read("MAIN.pt")
+	v, err := c.ReadAny("MAIN.pt")
 	if err != nil {
 		t.Fatalf("Read BIGTYPE: %v", err)
 	}
@@ -218,7 +218,7 @@ func TestClientBigTypeSymbols(t *testing.T) {
 
 	// Typed Write passes the image through;
 	// the table holds the exact wire bytes.
-	if err := c.Write("MAIN.pt", []byte{5, 6, 7, 8}); err != nil {
+	if err := c.WriteAny("MAIN.pt", []byte{5, 6, 7, 8}); err != nil {
 		t.Fatalf("Write BIGTYPE: %v", err)
 	}
 	sym, err := s.Table().Get("MAIN.pt")
@@ -228,7 +228,7 @@ func TestClientBigTypeSymbols(t *testing.T) {
 	if !bytes.Equal(sym.Value, []byte{5, 6, 7, 8}) {
 		t.Errorf("server BIGTYPE value = %x, want 05060708", sym.Value)
 	}
-	v, err = c.Read("MAIN.pt")
+	v, err = c.ReadAny("MAIN.pt")
 	if err != nil {
 		t.Fatalf("re-read BIGTYPE: %v", err)
 	}
@@ -237,12 +237,12 @@ func TestClientBigTypeSymbols(t *testing.T) {
 	}
 
 	// A wrong-length image fails before the wire.
-	if err := c.Write("MAIN.pt", []byte{1, 2}); err == nil {
+	if err := c.WriteAny("MAIN.pt", []byte{1, 2}); err == nil {
 		t.Error("Write of a short BIGTYPE image should fail")
 	}
 
 	// Read-only BIGTYPE symbols reject writes.
-	if err := c.Write("MAIN.roPt", []byte{1, 2}); !errors.Is(err, ads.ErrAccessDenied) {
+	if err := c.WriteAny("MAIN.roPt", []byte{1, 2}); !errors.Is(err, ads.ErrAccessDenied) {
 		t.Errorf("Write read-only BIGTYPE: err = %v, want ErrAccessDenied", err)
 	}
 
@@ -282,7 +282,7 @@ func TestClientRawWriteByName(t *testing.T) {
 	if err := c.WriteRaw(ads.IGrpSymValByName, 0, payload); err != nil {
 		t.Fatalf("WriteRaw 0xF004: %v", err)
 	}
-	v, err := c.Read("MAIN.nCounter")
+	v, err := c.ReadAny("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read nCounter: %v", err)
 	}
@@ -326,14 +326,14 @@ func TestClientDownloadSymbols(t *testing.T) {
 	if err := c.DownloadSymbols(fresh); err != nil {
 		t.Fatalf("DownloadSymbols: %v", err)
 	}
-	info, err := c.SymbolInfo("MAIN.dlNew")
+	info, err := c.ReadSymbol("MAIN.dlNew")
 	if err != nil {
-		t.Fatalf("SymbolInfo after download: %v", err)
+		t.Fatalf("ReadSymbol after download: %v", err)
 	}
 	if info.Name != "MAIN.dlNew" || info.DataType != ads.DTDInt || info.Size != 4 {
 		t.Errorf("info after download = %+v", info)
 	}
-	v, err := c.Read("MAIN.dlNew")
+	v, err := c.ReadAny("MAIN.dlNew")
 	if err != nil {
 		t.Fatalf("Read after download: %v", err)
 	}
@@ -361,12 +361,12 @@ func TestClientDownloadSymbols(t *testing.T) {
 	if err := c.DownloadSymbols(ro); err != nil {
 		t.Fatalf("DownloadSymbols(read-only): %v", err)
 	}
-	if err := c.Write("MAIN.dlRO", int32(7)); !errors.Is(err, ads.ErrAccessDenied) {
+	if err := c.WriteAny("MAIN.dlRO", int32(7)); !errors.Is(err, ads.ErrAccessDenied) {
 		t.Errorf("write to read-only download = %v, want ErrAccessDenied", err)
 	}
 
 	// Re-download at the same size keeps the value.
-	if err := c.Write("MAIN.nCounter", int32(99)); err != nil {
+	if err := c.WriteAny("MAIN.nCounter", int32(99)); err != nil {
 		t.Fatalf("Write MAIN.nCounter: %v", err)
 	}
 	again := []ads.SymbolEntry{
@@ -375,7 +375,7 @@ func TestClientDownloadSymbols(t *testing.T) {
 	if err := c.DownloadSymbols(again); err != nil {
 		t.Fatalf("re-download: %v", err)
 	}
-	v, err = c.Read("MAIN.nCounter")
+	v, err = c.ReadAny("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read after re-download: %v", err)
 	}

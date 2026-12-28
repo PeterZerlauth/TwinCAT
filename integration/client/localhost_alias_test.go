@@ -26,7 +26,7 @@ func TestLocalhostAliasDispatch(t *testing.T) {
 		t.Fatalf("Connect(localhost alias): %v", err)
 	}
 
-	v, err := c.Read("MAIN.nCounter")
+	v, err := c.ReadAny("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read via alias: %v", err)
 	}
@@ -34,10 +34,10 @@ func TestLocalhostAliasDispatch(t *testing.T) {
 		t.Errorf("Read = %#v, want int32(42)", v)
 	}
 
-	if err := c.Write("MAIN.nCounter", int32(7)); err != nil {
+	if err := c.WriteAny("MAIN.nCounter", int32(7)); err != nil {
 		t.Fatalf("Write via alias: %v", err)
 	}
-	v, err = c.Read("MAIN.nCounter")
+	v, err = c.ReadAny("MAIN.nCounter")
 	if err != nil {
 		t.Fatalf("Read after write: %v", err)
 	}

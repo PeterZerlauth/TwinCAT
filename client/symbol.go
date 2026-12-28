@@ -152,9 +152,9 @@ func (c *Client) DataTypes() ([]uint32, error) {
 	return out, nil
 }
 
-// SymbolInfo returns the info entry for one symbol
+// ReadSymbol returns the info entry for one symbol
 // (0xF009) and caches it under the handle.
-func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error) {
+func (c *Client) ReadSymbol(name string) (ads.SymbolEntry, error) {
 	handle, err := c.CreateHandle(name)
 	if err != nil {
 		return ads.SymbolEntry{}, err
@@ -173,7 +173,7 @@ func (c *Client) SymbolInfo(name string) (ads.SymbolEntry, error) {
 	}
 	if rr.Result != 0 {
 		c.invalidateName(name)
-		return ads.SymbolEntry{}, ads.Check(rr.Result, "client.SymbolInfo")
+		return ads.SymbolEntry{}, ads.Check(rr.Result, "client.ReadSymbol")
 	}
 	entries, err := ads.ParseSymbolEntries(rr.Data)
 	if err != nil {
@@ -212,7 +212,7 @@ func (c *Client) DownloadSymbols(entries []ads.SymbolEntry) error {
 }
 
 // symInfoFor returns the symbol info for name,
-// fetching it via SymbolInfo when not cached.
+// fetching it via ReadSymbol when not cached.
 func (c *Client) symInfoFor(name string) (ads.SymbolEntry, error) {
 	handle, err := c.CreateHandle(name)
 	if err != nil {
@@ -224,7 +224,7 @@ func (c *Client) symInfoFor(name string) (ads.SymbolEntry, error) {
 	if ok {
 		return *e, nil
 	}
-	return c.SymbolInfo(name)
+	return c.ReadSymbol(name)
 }
 
 // cachePut records a name→handle pair and its reverse.

@@ -51,9 +51,9 @@ func testSymbol() string { return env("REALTC_SYMBOL", "MAIN.byByte") }
 // symInfo fetches the test symbol's info entry.
 func symInfo(t *testing.T, c *client.Client) ads.SymbolEntry {
 	t.Helper()
-	e, err := c.SymbolInfo(testSymbol())
+	e, err := c.ReadSymbol(testSymbol())
 	if err != nil {
-		t.Fatalf("SymbolInfo(%s): %v", testSymbol(), err)
+		t.Fatalf("ReadSymbol(%s): %v", testSymbol(), err)
 	}
 	return e
 }
@@ -162,7 +162,7 @@ func TestReadRaw(t *testing.T) {
 // TestReadTyped: typed Read on the test symbol.
 func TestReadTyped(t *testing.T) {
 	c := connect(t)
-	v, err := c.Read(testSymbol())
+	v, err := c.ReadAny(testSymbol())
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -263,7 +263,7 @@ func TestWriteTyped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadByHandle: %v", err)
 	}
-	if err := c.Write(testSymbol(), uint8(42)); err != nil {
+	if err := c.WriteAny(testSymbol(), uint8(42)); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 	back, err := c.ReadByHandle(h, 1)

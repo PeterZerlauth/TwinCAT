@@ -109,7 +109,7 @@ func TestListSymbolsAPI(t *testing.T) {
 
 // --- symbol info and typed I/O
 
-func TestSymbolInfoAndTypedIO(t *testing.T) {
+func TestReadSymbolAndTypedIO(t *testing.T) {
 	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DTDInt)
 	value := []byte{42, 0, 0, 0}
 
@@ -142,20 +142,20 @@ func TestSymbolInfoAndTypedIO(t *testing.T) {
 		return nil
 	})
 
-	entry, err := c.SymbolInfo("MAIN.n")
+	entry, err := c.ReadSymbol("MAIN.n")
 	if err != nil {
-		t.Fatalf("SymbolInfo: %v", err)
+		t.Fatalf("ReadSymbol: %v", err)
 	}
 	if entry.Name != "MAIN.n" || entry.Type != "DINT" || entry.IOffset != 2 ||
 		entry.Size != 4 || entry.DataType != ads.DTDInt {
-		t.Errorf("SymbolInfo = %+v", entry)
+		t.Errorf("ReadSymbol = %+v", entry)
 	}
 	if atomic.LoadInt32(&infoHits) != 1 {
-		t.Errorf("SymbolInfo wire hits = %d, want 1", infoHits)
+		t.Errorf("ReadSymbol wire hits = %d, want 1", infoHits)
 	}
 
 	// Read uses the cached info.
-	v, err := c.Read("MAIN.n")
+	v, err := c.ReadAny("MAIN.n")
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestSymbolInfoAndTypedIO(t *testing.T) {
 	}
 
 	// Write encodes int32(9) and writes by handle.
-	if err := c.Write("MAIN.n", int32(9)); err != nil {
+	if err := c.WriteAny("MAIN.n", int32(9)); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
 	if atomic.LoadInt32(&writeHits) != 1 {
@@ -175,13 +175,13 @@ func TestSymbolInfoAndTypedIO(t *testing.T) {
 	}
 
 	// A wrong Go type fails before the wire.
-	if err := c.Write("MAIN.n", "not an int"); err == nil {
+	if err := c.WriteAny("MAIN.n", "not an int"); err == nil {
 		t.Error("Write with a string for DINT should fail")
 	}
 
 	// Empty name fails before any wire traffic.
-	if _, err := c.SymbolInfo(""); err == nil {
-		t.Error("SymbolInfo(\"\") should fail")
+	if _, err := c.ReadSymbol(""); err == nil {
+		t.Error("ReadSymbol(\"\") should fail")
 	}
 
 	// Empty info blob: "no symbol info" error.
@@ -198,8 +198,8 @@ func TestSymbolInfoAndTypedIO(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := emptyInfo.SymbolInfo("MAIN.x"); err == nil {
-		t.Error("SymbolInfo with an empty blob should fail")
+	if _, err := emptyInfo.ReadSymbol("MAIN.x"); err == nil {
+		t.Error("ReadSymbol with an empty blob should fail")
 	}
 }
 
@@ -327,14 +327,14 @@ func TestStringTypedIO(t *testing.T) {
 	})
 
 	// Read decodes the NUL-terminated buffers to Go strings.
-	v, err := c.Read("MAIN.greeting")
+	v, err := c.ReadAny("MAIN.greeting")
 	if err != nil {
 		t.Fatalf("Read STRING: %v", err)
 	}
 	if s, ok := v.(string); !ok || s != "hello" {
 		t.Errorf("Read STRING = %#v, want \"hello\"", v)
 	}
-	v, err = c.Read("MAIN.name")
+	v, err = c.ReadAny("MAIN.name")
 	if err != nil {
 		t.Fatalf("Read WSTRING: %v", err)
 	}
@@ -343,10 +343,10 @@ func TestStringTypedIO(t *testing.T) {
 	}
 
 	// Write encodes into the fixed buffer.
-	if err := c.Write("MAIN.greeting", "bye"); err != nil {
+	if err := c.WriteAny("MAIN.greeting", "bye"); err != nil {
 		t.Fatalf("Write STRING: %v", err)
 	}
-	if err := c.Write("MAIN.name", "hi"); err != nil {
+	if err := c.WriteAny("MAIN.name", "hi"); err != nil {
 		t.Fatalf("Write WSTRING: %v", err)
 	}
 	if atomic.LoadInt32(&writeHits) != 2 {
@@ -354,11 +354,11 @@ func TestStringTypedIO(t *testing.T) {
 	}
 
 	// Over-long text fails before the wire.
-	if err := c.Write("MAIN.greeting", "toolong!"); err == nil {
+	if err := c.WriteAny("MAIN.greeting", "toolong!"); err == nil {
 		t.Error("Write of an over-long STRING should fail")
 	}
 	// A wrong Go type fails before the wire.
-	if err := c.Write("MAIN.name", int32(1)); err == nil {
+	if err := c.WriteAny("MAIN.name", int32(1)); err == nil {
 		t.Error("Write of an int to a WSTRING should fail")
 	}
 	if atomic.LoadInt32(&writeHits) != 2 {
@@ -404,7 +404,7 @@ func TestBigTypeTypedIO(t *testing.T) {
 	})
 
 	// Read decodes to the raw memory image.
-	v, err := c.Read("MAIN.pt")
+	v, err := c.ReadAny("MAIN.pt")
 	if err != nil {
 		t.Fatalf("Read BIGTYPE: %v", err)
 	}
@@ -417,7 +417,7 @@ func TestBigTypeTypedIO(t *testing.T) {
 	}
 
 	// Write passes the raw image through, exact size.
-	if err := c.Write("MAIN.pt", []byte{5, 6, 7, 8}); err != nil {
+	if err := c.WriteAny("MAIN.pt", []byte{5, 6, 7, 8}); err != nil {
 		t.Fatalf("Write BIGTYPE: %v", err)
 	}
 	if atomic.LoadInt32(&writeHits) != 1 {
@@ -425,10 +425,10 @@ func TestBigTypeTypedIO(t *testing.T) {
 	}
 
 	// Wrong length or type fails before the wire.
-	if err := c.Write("MAIN.pt", []byte{1, 2}); err == nil {
+	if err := c.WriteAny("MAIN.pt", []byte{1, 2}); err == nil {
 		t.Error("Write of a short BIGTYPE image should fail")
 	}
-	if err := c.Write("MAIN.pt", int32(1)); err == nil {
+	if err := c.WriteAny("MAIN.pt", int32(1)); err == nil {
 		t.Error("Write of an int to a BIGTYPE should fail")
 	}
 	if atomic.LoadInt32(&writeHits) != 1 {
