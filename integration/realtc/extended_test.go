@@ -50,25 +50,27 @@ func rpcCounter(t *testing.T, c *client.Client) {
 	t.Logf("%s = %d after the call", name, n)
 }
 
-// addIn/addOut mirror FB_RealtcRpc.Add's declaration.
+// addIn/addOut mirror FB_RealtcRpc.M_Add's declaration.
 type addIn struct{ A, B int32 }
 type addOut struct{ Sum int32 }
 
-// TestRpcMethodAdd: Add(20,22) must return 42; opt-in via
-// REALTC_RPC_ADD (instance: REALTC_RPC_ADD_SYM).
+// TestRpcMethodAdd: M_Add(20,22) must return 42; opt-in via
+// REALTC_RPC_ADD (instance: REALTC_RPC_ADD_SYM, method:
+// REALTC_RPC_ADD_METHOD, default M_Add).
 func TestRpcMethodAdd(t *testing.T) {
 	if !envSet("REALTC_RPC_ADD") {
 		t.Skip("set REALTC_RPC_ADD=1 to run")
 	}
 	c := connect(t)
 	fb := env("REALTC_RPC_ADD_SYM", "MAIN.fbRpc")
+	method := env("REALTC_RPC_ADD_METHOD", "M_Add")
 	in := addIn{A: 20, B: 22}
 	var out addOut
-	if err := c.InvokeRpcMethod(fb, "Add", &in, &out); err != nil {
-		t.Fatalf("InvokeRpcMethod Add: %v", err)
+	if err := c.InvokeRpcMethod(fb, method, &in, &out); err != nil {
+		t.Fatalf("InvokeRpcMethod %s: %v", method, err)
 	}
 	if out.Sum != 42 {
-		t.Fatalf("Add(20, 22): got %d, want 42", out.Sum)
+		t.Fatalf("%s(20, 22): got %d, want 42", method, out.Sum)
 	}
 }
 

@@ -1070,7 +1070,7 @@ the 53bdccb client work (TC3 RPC method calls + strings):
   "path#method" + CmdReadWrite on 0xF005) and reads back
   REALTC_RPC_COUNTER (MAIN.fbRpc.nCalls, DINT) to prove the method
   ran. New TestRpcMethodAdd covers a parameterised method:
-  Add(20,22) must return 42 (REALTC_RPC_ADD).
+  M_Add(20,22) must return 42 (REALTC_RPC_ADD).
 - **STRING/WSTRING coverage:** TestStringIO/TestWStringIO round-trip
   MAIN.sText/MAIN.sWText via WriteAny/ReadAny (write-gated;
   REALTC_STRING/REALTC_WSTRING).

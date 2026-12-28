@@ -2,8 +2,29 @@ package ads
 
 import "fmt"
 
-// Struct support: a STRUCT is a packed field image.
-// No alignment padding; layout is server-defined.
+// Struct support: a STRUCT is one BIGTYPE symbol
+// holding its fields' memory image. TC3 aligns members
+// naturally by default; pack_mode '1' packs them.
+
+// StructLayout selects how struct fields sit in memory.
+type StructLayout int
+
+const (
+	// LayoutPacked: fields back-to-back, no padding.
+	// TC3 DUTs with {attribute 'pack_mode' := '1'}.
+	LayoutPacked StructLayout = iota
+	// LayoutAligned: natural per-field alignment, the
+	// TC3 default DUT layout. Size rounds to max align.
+	LayoutAligned
+)
+
+// String names the layout for diagnostics.
+func (l StructLayout) String() string {
+	if l == LayoutAligned {
+		return "aligned"
+	}
+	return "packed"
+}
 
 // StructField declares one field of a PLC STRUCT.
 // Name is diagnostic; Size is the STRING buffer size.
@@ -61,54 +82,107 @@ func StructFieldSize(f StructField) (int, bool) {
 	}
 }
 
-// EncodeStructValue encodes values to a wire image.
-// Packed layout; inverse is DecodeStructValue.
-func EncodeStructValue(fields []StructField, values []any) ([]byte, error) {
-	if len(fields) != len(values) {
-		return nil, fmt.Errorf("ads: struct encode: %d fields but %d values", len(fields), len(values))
+// fieldAlign returns a field's natural alignment: its
+// size capped at 8; string buffers align to 1 byte.
+func fieldAlign(f StructField) (int, bool) {
+	switch f.DataType {
+	case DTString, DTWString:
+		return 1, true
 	}
-	out := make([]byte, 0)
+	n, ok := StructFieldSize(f)
+	if !ok {
+		return 0, false
+	}
+	if n > 8 {
+		return 8, true
+	}
+	return n, true
+}
+
+// structOffsets returns each field's image offset and
+// the total image size under the given layout.
+func structOffsets(layout StructLayout, fields []StructField) ([]int, int, error) {
+	offsets := make([]int, len(fields))
+	offset := 0
+	maxAlign := 1
 	for i, f := range fields {
 		size, ok := StructFieldSize(f)
 		if !ok {
-			return nil, fmt.Errorf("ads: struct encode: field %d (%s) has no fixed wire size", i, f.Name)
+			return nil, 0, fmt.Errorf("field %d (%s) has no fixed wire size", i, f.Name)
 		}
+		if layout == LayoutAligned {
+			align, _ := fieldAlign(f)
+			if offset%align != 0 {
+				offset += align - offset%align
+			}
+			if align > maxAlign {
+				maxAlign = align
+			}
+		}
+		offsets[i] = offset
+		offset += size
+	}
+	if layout == LayoutAligned && offset%maxAlign != 0 {
+		offset += maxAlign - offset%maxAlign
+	}
+	return offsets, offset, nil
+}
+
+// StructImageSize returns the image size the fields
+// occupy under the given layout.
+func StructImageSize(layout StructLayout, fields []StructField) (int, error) {
+	_, size, err := structOffsets(layout, fields)
+	if err != nil {
+		return 0, fmt.Errorf("ads: struct size: %w", err)
+	}
+	return size, nil
+}
+
+// EncodeStructValue encodes values to a wire image
+// under the given layout. Inverse: DecodeStructValue.
+func EncodeStructValue(layout StructLayout, fields []StructField, values []any) ([]byte, error) {
+	if len(fields) != len(values) {
+		return nil, fmt.Errorf("ads: struct encode: %d fields but %d values", len(fields), len(values))
+	}
+	offsets, size, err := structOffsets(layout, fields)
+	if err != nil {
+		return nil, fmt.Errorf("ads: struct encode: %w", err)
+	}
+	out := make([]byte, size)
+	for i, f := range fields {
 		b, err := RpcEncodeParam(f.DataType, f.Size, values[i])
 		if err != nil {
 			return nil, fmt.Errorf("ads: struct encode: field %d (%s): %w", i, f.Name, err)
 		}
-		if len(b) != size {
+		// structOffsets already validated the field size.
+		n, _ := StructFieldSize(f)
+		if len(b) != n {
 			return nil, fmt.Errorf("ads: struct encode: field %d (%s) encoded to %d bytes, want %d",
-				i, f.Name, len(b), size)
+				i, f.Name, len(b), n)
 		}
-		out = append(out, b...)
+		copy(out[offsets[i]:], b)
 	}
 	return out, nil
 }
 
-// DecodeStructValue decodes a packed STRUCT image.
-// Inverse of EncodeStructValue.
-func DecodeStructValue(fields []StructField, data []byte) ([]any, error) {
-	offset := 0
+// DecodeStructValue decodes a STRUCT image under the
+// given layout; padding gaps and trailing pad are skipped.
+func DecodeStructValue(layout StructLayout, fields []StructField, data []byte) ([]any, error) {
+	offsets, size, err := structOffsets(layout, fields)
+	if err != nil {
+		return nil, fmt.Errorf("ads: struct decode: %w", err)
+	}
+	if len(data) < size {
+		return nil, fmt.Errorf("ads: struct decode: image is %d bytes, layout needs %d", len(data), size)
+	}
 	out := make([]any, 0, len(fields))
 	for i, f := range fields {
-		size, ok := StructFieldSize(f)
-		if !ok {
-			return nil, fmt.Errorf("ads: struct decode: field %d (%s) has no fixed wire size", i, f.Name)
-		}
-		if offset+size > len(data) {
-			return nil, fmt.Errorf("ads: struct decode: field %d (%s) needs %d bytes at offset %d, image holds %d",
-				i, f.Name, size, offset, len(data))
-		}
-		v, err := RpcDecodeParam(f.DataType, data[offset:offset+size])
+		n, _ := StructFieldSize(f)
+		v, err := RpcDecodeParam(f.DataType, data[offsets[i]:offsets[i]+n])
 		if err != nil {
 			return nil, fmt.Errorf("ads: struct decode: field %d (%s): %w", i, f.Name, err)
 		}
 		out = append(out, v)
-		offset += size
-	}
-	if offset != len(data) {
-		return nil, fmt.Errorf("ads: struct decode: image is %d bytes, layout sums to %d", len(data), offset)
 	}
 	return out, nil
 }

@@ -18,11 +18,13 @@ var stFields = []ads.StructField{
 	ads.Field("value", ads.DTReal, float32(1.5)),
 }
 
-// stImage is the 15-byte wire image of stFields.
+// stImage is the 16-byte TC3-aligned image of stFields:
+// DINT@0, BOOL@4, STRING@5, pad@11, REAL@12.
 var stImage = []byte{
 	7, 0, 0, 0,
 	1,
 	'h', 'i', 0, 0, 0, 0,
+	0,
 	0x00, 0x00, 0xC0, 0x3F,
 }
 

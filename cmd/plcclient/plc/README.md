@@ -6,7 +6,7 @@ per object; import them into your PLC project in this order:
 
 1. `ST_RealtcTest.TcDUT` — the struct DUT behind `MAIN.stTest`.
 2. `FB_RealtcRpc.TcPOU` — the RPC function block behind `MAIN.fbRpc`,
-   with the `NoOp` and `Add` methods (`{attribute 'TcRpcEnable'}`).
+   with the `NoOp` and `M_Add` methods (`{attribute 'TcRpcEnable'}`).
 3. `MAIN.TcPOU` — the MAIN program with all test variables; it
    references both objects above, so import it last.
 

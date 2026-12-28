@@ -70,8 +70,8 @@ timeout `ads.DefaultTimeout` (5 s).
 | `WriteValue[T any](c *Client, name string, v T) error` | Generic typed write. |
 | `ReadArray(name string, elemDT uint32) ([]any, error)` | Read a fixed-size array element-wise. |
 | `WriteArray(name string, elemDT uint32, values []any) error` | Write a fixed-size array. |
-| `ReadStruct(name string, fields ...ads.StructField) ([]any, error)` | Read a BIGTYPE struct as positional packed members. |
-| `WriteStruct(name string, fields ...ads.StructField) error` | Write a BIGTYPE struct. |
+| `ReadStruct(name string, fields ...ads.StructField) ([]any, error)` | Read a BIGTYPE struct as positional members; the TC3 layout (aligned or `pack_mode` packed) is detected from the symbol's size. |
+| `WriteStruct(name string, fields ...ads.StructField) error` | Write a BIGTYPE struct (same size-detected layout). |
 | `ReadReflect(name string, ptr any) error` | Read into a Go value (non-nil pointer); the symbol's type and size must match the target's layout. |
 | `WriteReflect(name string, value any) error` | Write a Go value (pointer or plain); encoded by its type's layout. |
 

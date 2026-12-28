@@ -15,15 +15,15 @@ METHOD PUBLIC NoOp]]></Declaration>
         <ST><![CDATA[nCalls := nCalls + 1;]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Add" Id="{6c1f8b52-9d3e-4a07-b8c4-1e5f7a2d9b63}">
+    <Method Name="M_Add" Id="{6c1f8b52-9d3e-4a07-b8c4-1e5f7a2d9b63}">
       <Declaration><![CDATA[{attribute 'TcRpcEnable'}
-METHOD PUBLIC Add : DINT
+METHOD PUBLIC M_Add : DINT
 VAR_INPUT
     iA : DINT;
     iB : DINT;
 END_VAR]]></Declaration>
       <Implementation>
-        <ST><![CDATA[Add := iA + iB;]]></ST>
+        <ST><![CDATA[M_Add := iA + iB;]]></ST>
       </Implementation>
     </Method>
   </POU>

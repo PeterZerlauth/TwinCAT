@@ -18,11 +18,13 @@ var structFields = []ads.StructField{
 	ads.Field("value", ads.DTReal, float32(1.5)),
 }
 
-// structImage is the fields' 15-byte wire image.
+// structImage is the fields' 16-byte TC3-aligned image:
+// DINT@0, BOOL@4, STRING@5, pad@11, REAL@12.
 var structImage = []byte{
 	7, 0, 0, 0,
 	1,
 	'h', 'i', 0, 0, 0, 0,
+	0,
 	0x00, 0x00, 0xC0, 0x3F,
 }
 
@@ -193,5 +195,93 @@ func TestWriteStruct(t *testing.T) {
 	})
 	if err := scalar.WriteStruct("MAIN.n", structFields...); err == nil {
 		t.Error("WriteStruct on a DINT symbol should fail")
+	}
+}
+
+// layoutFields is the {DINT, BOOL, REAL} spec of the PLC's
+// MAIN.stTest: 9 bytes packed, 12 aligned.
+var layoutFields = []ads.StructField{
+	ads.Field("counter", ads.DTDInt, int32(7)),
+	ads.Field("flag", ads.DTBool, true),
+	ads.Field("scale", ads.DTReal, float32(2.5)),
+}
+
+var (
+	// Packed: Counter | Flag | Scale, no padding.
+	layoutPackedImage = []byte{7, 0, 0, 0, 1, 0x00, 0x00, 0x20, 0x40}
+	// Aligned: Counter@0, Flag@4, pad, Scale@8.
+	layoutAlignedImage = []byte{7, 0, 0, 0, 1, 0, 0, 0, 0x00, 0x00, 0x20, 0x40}
+)
+
+// TestStructLayoutDetect: the symbol's size picks the
+// layout — packed (pack_mode DUT), aligned (TC3 default),
+// or a loud failure when neither matches.
+func TestStructLayoutDetect(t *testing.T) {
+	cases := []struct {
+		name  string
+		size  uint32
+		image []byte
+		ok    bool
+	}{
+		{"packed", 9, layoutPackedImage, true},
+		{"aligned", 12, layoutAlignedImage, true},
+		{"unknown size", 10, nil, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var writeHits int32
+			c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
+				switch hdr.CmdId {
+				case ads.CmdRead:
+					group, _, size, _ := parseReadReq(t, payload)
+					switch group {
+					case ads.IGrpSymHndByName:
+						return &fakeResp{payload: readDataPayload(u32LE(2))}
+					case ads.IGrpSymInfoByNameEx:
+						return &fakeResp{payload: readDataPayload(
+							symEntryBlob("MAIN.st", "BIGTYPE", 200, tc.size, ads.DTBigType))}
+					case ads.IGrpSymValByHnd:
+						if size != tc.size {
+							t.Errorf("value read size = %d, want %d", size, tc.size)
+						}
+						return &fakeResp{payload: readDataPayload(tc.image)}
+					}
+				case ads.CmdWrite:
+					_, _, _, data := parseReadReq(t, payload)
+					atomic.AddInt32(&writeHits, 1)
+					if !bytes.Equal(data, tc.image) {
+						t.Errorf("write data = %x, want %x", data, tc.image)
+					}
+					return &fakeResp{payload: okResult4()}
+				}
+				return nil
+			})
+
+			got, err := c.ReadStruct("MAIN.st", layoutFields...)
+			if !tc.ok {
+				if err == nil {
+					t.Error("ReadStruct with an unmatched size should fail")
+				}
+				if err := c.WriteStruct("MAIN.st", layoutFields...); err == nil {
+					t.Error("WriteStruct with an unmatched size should fail")
+				}
+				if atomic.LoadInt32(&writeHits) != 0 {
+					t.Error("WriteStruct put a mismatched image on the wire")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ReadStruct: %v", err)
+			}
+			if len(got) != 3 || got[0] != int32(7) || got[1] != true || got[2] != float32(2.5) {
+				t.Errorf("ReadStruct = %v, want [7 true 2.5]", got)
+			}
+			if err := c.WriteStruct("MAIN.st", layoutFields...); err != nil {
+				t.Fatalf("WriteStruct: %v", err)
+			}
+			if atomic.LoadInt32(&writeHits) != 1 {
+				t.Errorf("write hits = %d, want 1", writeHits)
+			}
+		})
 	}
 }

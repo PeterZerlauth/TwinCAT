@@ -5,9 +5,9 @@ import (
 )
 
 // AddStructSymbol registers a struct as one
-// BIGTYPE symbol; fields pack into its image.
+// BIGTYPE symbol; fields use the TC3 default layout.
 func (t *SymbolTable) AddStructSymbol(name string, fields []ads.StructField, writable bool) (*Symbol, error) {
-	image, err := ads.EncodeStructValue(fields, ads.FieldValues(fields))
+	image, err := ads.EncodeStructValue(ads.LayoutAligned, fields, ads.FieldValues(fields))
 	if err != nil {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code, "add struct symbol: "+err.Error())
 	}

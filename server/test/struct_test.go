@@ -16,11 +16,13 @@ var structFields = []ads.StructField{
 	ads.Field("value", ads.DTReal, float32(1.5)),
 }
 
-// structImage is the wire image of the fields.
+// structImage is the TC3-aligned wire image of the fields:
+// DINT@0, BOOL@4, STRING@5, pad@11, REAL@12.
 var structImage = []byte{
 	7, 0, 0, 0,
 	1,
 	'h', 'i', 0, 0, 0, 0,
+	0,
 	0x00, 0x00, 0xC0, 0x3F,
 }
 
@@ -59,6 +61,7 @@ func TestAddStructSymbol(t *testing.T) {
 		9, 0, 0, 0,
 		0,
 		'x', 'y', 'z', 0, 0, 0,
+		0,
 		0x00, 0x00, 0x00, 0x00,
 	}
 	_, resp = call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 6, uint32(len(newImage)), newImage...))

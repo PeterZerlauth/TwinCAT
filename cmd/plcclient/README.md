@@ -64,7 +64,7 @@ every check as `[PASS]`/`[FAIL]`:
    (typed API + generic `ReadValue`/`WriteValue`).
 9. Struct read/write of `MAIN.stTest`.
 10. RPC method calls on `MAIN.fbRpc`: `NoOp` (with an `nCalls`
-    read-back proving it ran) and `Add(20, 22) == 42`.
+    read-back proving it ran) and `M_Add(20, 22) == 42`.
 11. Typed read/write of every remaining `MAIN` variable.
 12. Cycle notifications: register, receive samples, delete.
 13. WriteControl without changing the PLC state.

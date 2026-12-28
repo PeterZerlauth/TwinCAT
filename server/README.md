@@ -88,7 +88,7 @@ example lives in `cmd/adsserver`.
 | `AddStringSymbol(name string, size int, value string) error` | STRING buffer (+ read-only variant). |
 | `AddWStringSymbol(name string, size int, value string) error` | WSTRING buffer (UTF-16, size even ≥ 2; + read-only variant). |
 | `AddEnumSymbol(name, typeName string, baseDT uint32, value any) error` | Enum-typed symbol with an explicit PLC type name. |
-| `AddStructSymbol(name string, fields ...ads.StructField) error` | Struct BIGTYPE (+ read-only variant). |
+| `AddStructSymbol(name string, fields ...ads.StructField) error` | Struct BIGTYPE, TC3 default member alignment (+ read-only variant). |
 | `AddArraySymbol(name string, dataType uint32, values []any) error` | Fixed-size array BIGTYPE (+ read-only variant). |
 | `Table() *SymbolTable` | The backing table: `Add`, `Get`, `Set`, `ReadWrite`, `UploadInfo`, `UploadBlob`, `Download`, `InfoByName`. |
 | `Symbols() map[string]Symbol` | Deep-cloned snapshot of the table (name → symbol). |
