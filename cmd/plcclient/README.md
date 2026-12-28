@@ -6,8 +6,9 @@ values change — all over ADS, through your existing TwinCAT router.
 
 It is client-only: the TwinCAT router and the PLC must already be running
 (this repo's [router](../../router/README.md) is *not* involved). Think of it
-as a friendly stand-in for Beckhoff's `tcAdsTest`/AdsTool when you just want
-to verify one symbol or sanity-check a connection.
+as a lightweight stand-in for Beckhoff's `adstool` CLI — the external client
+the [integration harness](../../integration/README.md) drives — for when you
+just want to verify one symbol or sanity-check a connection.
 
 ## Requirements
 
