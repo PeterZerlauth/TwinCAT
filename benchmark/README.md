@@ -94,39 +94,41 @@ C++ client (`cxx/bench_client.cpp`) builds custom `AmsRequest` frames byte-for-b
 
 ## Results
 
-272 rows (136 cells × 2 clients), zero errors. **Parity geomean 1.27**
-(2026-12-28): Go leads AdsLib C++ overall — small payloads (1 B–1 KiB) run at
-~1.5x, while large (64 KiB–1 MiB) writes and read/writes remain the gap
-(~0.86x geomean; worst cells 0.65–0.69x: `write_name` 1 MiB c4, `rw_hnd`
-64 KiB c1). Push rate matches within a few percent (notify_push geomean
-0.98).
+272 rows (136 cells × 2 clients), zero errors. **Parity geomean 1.35**
+(2026-12-28c, the post read-into-buffer re-run): Go leads AdsLib C++
+overall — small payloads (1 B–1 KiB) run at ~1.9–2.7x, while large
+(64 KiB–1 MiB) writes and read/writes remain the gap (0.83x geomean
+over the 24 large write/rw cells; worst 0.67–0.69x: `write_hnd` and
+`write_name` 1 MiB c4). `rw_hnd` 64 KiB has left the worst list (+9–27%
+vs the 12-28b probe, consistent with the single-copy write path). Push
+rate matches within a few percent (notify_push geomean 0.98).
 
-**Environment caveat**: 2026-12-28 is the first run under the 4-core thermal
-cap (`GOMAXPROCS=4`). The in-process Go sweep shares one runtime, so its
-conc=64 cells run ~3x the pre-cap runs while the GOMAXPROCS-immune C++ client
-stays flat; the 1 MiB read cells also dipped 7–26% vs 2026-12-27b with no
-code explanation (the intervening server changes were write-path only).
-Re-measure on a cool machine before acting on 1 MiB numbers.
+**Environment caveat**: the 2026-12-28 runs are under the 4-core
+thermal cap (`GOMAXPROCS=4`). The in-process Go sweep shares one
+runtime, so its conc=64 cells run ~3x the pre-cap runs while the
+GOMAXPROCS-immune C++ client stays flat. Three same-day runs bracket
+the noise — 12-28: 1.27, 12-28b: 1.40, 12-28c: 1.35 — inside the
+documented ±0.15 run-to-run swing of the large cells.
 
 History: 2026-12-27 geomean 0.88. The shipped server work (copy-on-write
 values, copy-outside-lock large values, fused handle writes) lifted the write
 cells — in cap-controlled A/B probes, +41–67% at 64 B and +5–21% at 1 KiB —
-while the overall flip to 1.27 also carries the cap effect above. The trend
-is charted in `results/development.svg`.
+while the overall flip to 1.27+ also carries the cap effect above. The trend
+is charted in `results/development.svg` (seven runs).
 
 ### Size-swept throughput (Go % of C++ at conc=64)
 
 | Size | read_hnd | read_name | write_hnd | write_name | rw_hnd |
 |---|---|---|---|---|---|
-| 1 B | 260% | 255% | 272% | 266% | 275% |
-| 64 B | 287% | 282% | 249% | 256% | 264% |
-| 1 KiB | 194% | 187% | 185% | 188% | 175% |
-| 64 KiB | 122% | 91% | 98% | 73% | 78% |
-| 1 MiB | 110% | 78% | 84% | 77% | 69% |
+| 1 B | 244% | 250% | 250% | 266% | 249% |
+| 64 B | 251% | 257% | 247% | 244% | 247% |
+| 1 KiB | 202% | 197% | 214% | 240% | 190% |
+| 64 KiB | 89% | 95% | 85% | 89% | 81% |
+| 1 MiB | 79% | 78% | 72% | 71% | 81% |
 
-Fixed-size commands at conc=64: deviceinfo 273%, state 268%, hnd_by_name
-271%, syminfo 262%, list 273%, dtypes 267%, download 230%, notify 244%,
-notify_push 95%.
+Fixed-size commands at conc=64: deviceinfo 247%, state 255%, hnd_by_name
+252%, syminfo 239%, list 237%, dtypes 232%, download 225%, notify 236%,
+notify_push 97%.
 
 ## Microbenchmarks
 
