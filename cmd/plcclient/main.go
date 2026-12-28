@@ -18,7 +18,8 @@ import (
 )
 
 func main() {
-	netID := flag.String("netid", "", "PLC AMS NetId (6-dot decimal)")
+	netID := flag.String("netid", ads.NetIdLocalhost.String(),
+		"PLC AMS NetId (6-dot decimal; 'localhost' = 127.0.0.1.1.1)")
 	router := flag.String("router", "127.0.0.1:48898", "router TCP address")
 	port := flag.Uint("port", 851, "target AMS port (TC2 runtime: 801)")
 	symbol := flag.String("symbol", "MAIN.byByte", "target symbol name")
@@ -28,12 +29,16 @@ func main() {
 	os.Args = append([]string{os.Args[0]}, reorderKnown(os.Args[1:])...)
 	flag.Parse()
 
-	if *netID == "" || flag.NArg() == 0 {
+	if flag.NArg() == 0 {
 		usage()
 		os.Exit(2)
 	}
 	if *port > 65535 {
 		die("port %d out of range", *port)
+	}
+	target := netIDTarget(*netID)
+	if target == "" {
+		die("-netid is empty")
 	}
 
 	c, err := client.Dial(*router)
@@ -41,8 +46,8 @@ func main() {
 		die("dial router: %v", err)
 	}
 	defer func() { _ = c.Close() }()
-	if err := c.Connect(*netID, uint16(*port)); err != nil {
-		die("connect %s port %d: %v", *netID, *port, err)
+	if err := c.Connect(target, uint16(*port)); err != nil {
+		die("connect %s port %d: %v", target, *port, err)
 	}
 
 	args := flag.Args()
@@ -327,14 +332,24 @@ func reorderKnown(args []string) []string {
 	return append(out, rest...)
 }
 
+// netIDTarget maps the "localhost" alias to the
+// local-machine NetId 127.0.0.1.1.1.
+func netIDTarget(s string) string {
+	if strings.EqualFold(strings.TrimSpace(s), "localhost") {
+		return ads.NetIdLocalhost.String()
+	}
+	return s
+}
+
 func usage() {
-	fmt.Fprintf(os.Stderr, `usage: plcclient -netid <ams-netid> [flags] <command>
+	fmt.Fprintf(os.Stderr, `usage: plcclient [-netid <ams-netid>] [flags] <command>
 
 Flags may also follow the command word, e.g.
 "plcclient watch -for 5s".
 
 flags:
-  -netid    PLC AMS NetId (6-dot decimal, required)
+  -netid    PLC AMS NetId (default 127.0.0.1.1.1;
+            "localhost" is accepted as an alias)
   -router   router TCP address (default 127.0.0.1:48898)
   -port     target AMS port (default 851 = TC3 PLC;
             TwinCAT 2 runtime uses 801)
