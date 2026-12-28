@@ -79,7 +79,7 @@ func TestDeliverPushRestoresClientPort(t *testing.T) {
 		IGroup:    ads.IGrpSymValByHnd,
 		IOffset:   1,
 		CbSample:  4,
-		TransMode: ads.TransServerOnCha,
+		TransMode: uint32(ads.TransServerOnCha),
 	}.Encode()
 	r.handleFrame(cliAc, requestHeader(ads.CmdAddDevNote, 5, testNetId, 851, 30000, addPay), addPay)
 

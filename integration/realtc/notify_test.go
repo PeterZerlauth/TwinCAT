@@ -13,12 +13,12 @@ import (
 func TestNotificationCycle(t *testing.T) {
 	c := connect(t)
 	h := symHandle(t, c)
-	hNotify, ch, err := c.Notifications(testSymbol(),
+	hNotify, ch, err := c.AddNotification(testSymbol(),
 		ads.TransServerCycle, 100*time.Millisecond)
 	if err != nil {
-		t.Fatalf("Notifications: %v", err)
+		t.Fatalf("AddNotification: %v", err)
 	}
-	defer func() { _ = c.DelNotification(hNotify) }()
+	defer func() { _ = c.DeleteNotification(hNotify) }()
 	select {
 	case s := <-ch:
 		if s.Handle != h {
@@ -28,8 +28,8 @@ func TestNotificationCycle(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("no notification within 3s")
 	}
-	if err := c.DelNotification(hNotify); err != nil {
-		t.Fatalf("DelNotification: %v", err)
+	if err := c.DeleteNotification(hNotify); err != nil {
+		t.Fatalf("DeleteNotification: %v", err)
 	}
 }
 
@@ -44,13 +44,13 @@ func TestNotificationOnCha(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadByHandle: %v", err)
 	}
-	hNotify, ch, err := c.Notifications(testSymbol(),
+	hNotify, ch, err := c.AddNotification(testSymbol(),
 		ads.TransServerOnCha, 100*time.Millisecond)
 	if err != nil {
-		t.Fatalf("Notifications: %v", err)
+		t.Fatalf("AddNotification: %v", err)
 	}
 	defer func() {
-		_ = c.DelNotification(hNotify)
+		_ = c.DeleteNotification(hNotify)
 		_ = c.WriteByHandle(h, orig)
 	}()
 	if err := c.WriteByHandle(h, flip(orig)); err != nil {

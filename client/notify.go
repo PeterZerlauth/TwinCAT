@@ -9,17 +9,17 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// Device notifications: Notifications registers a symbol
-// watch (0x06); the server pushes samples via 0x08.
+// Device notifications: AddNotification registers a
+// symbol watch (0x06); the server pushes samples via 0x08.
 
 // notifyChanBuf is the per-notification channel buffer
 // size; a full channel drops the oldest sample.
 const notifyChanBuf = 64
 
-// Notifications registers a device notification for name
-// and returns its handle plus a sample channel.
-func (c *Client) Notifications(
-	name string, transMode uint32, cycleTime time.Duration,
+// AddNotification registers a device notification for
+// name and returns its handle plus a sample channel.
+func (c *Client) AddNotification(
+	name string, mode ads.TransMode, cycleTime time.Duration,
 ) (uint32, <-chan ads.Sample, error) {
 	if cycleTime < 0 {
 		return 0, nil, fmt.Errorf("client: negative cycle time %s", cycleTime)
@@ -34,9 +34,9 @@ func (c *Client) Notifications(
 		IGroup:    ads.IGrpSymValByHnd, // the only group the server serves
 		IOffset:   info.IOffset,
 		CbSample:  info.Size,
-		TransMode: transMode,
+		TransMode: uint32(mode),
 	}
-	if transMode == ads.TransServerCycle {
+	if mode == ads.TransServerCycle {
 		req.CycleTime = uint32(cycleTime / (100 * time.Nanosecond))
 	}
 
@@ -50,7 +50,7 @@ func (c *Client) Notifications(
 		return 0, nil, fmt.Errorf("client: short add-notification response: %d bytes", len(respPayload))
 	}
 	if result := binary.LittleEndian.Uint32(respPayload[0:4]); result != 0 {
-		return 0, nil, ads.Check(result, "client.Notifications")
+		return 0, nil, ads.Check(result, "client.AddNotification")
 	}
 	if len(respPayload) < 8 {
 		return 0, nil, fmt.Errorf("client: add-notification response without handle: %d bytes", len(respPayload))
@@ -73,9 +73,9 @@ func (c *Client) Notifications(
 	return h, ch, nil
 }
 
-// DelNotification cancels the notification with the given
-// handle and closes its channel.
-func (c *Client) DelNotification(handle uint32) error {
+// DeleteNotification cancels the notification with the
+// given handle and closes its channel.
+func (c *Client) DeleteNotification(handle uint32) error {
 	_, respPayload, err := c.request(ads.CmdDelDevNote, ads.DelDevNoteRequest{Handle: handle}.Encode())
 	if err != nil {
 		return err
@@ -89,7 +89,7 @@ func (c *Client) DelNotification(handle uint32) error {
 		c.unregNotification(handle)
 	}
 	if result != 0 {
-		return ads.Check(result, "client.DelNotification")
+		return ads.Check(result, "client.DeleteNotification")
 	}
 	return nil
 }

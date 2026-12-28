@@ -223,7 +223,7 @@ func TestNotificationsCycleDelivery(t *testing.T) {
 		IGroup:    ads.IGrpSymValByHnd,
 		IOffset:   1,
 		CbSample:  4,
-		TransMode: ads.TransServerCycle,
+		TransMode: uint32(ads.TransServerCycle),
 		CycleTime: 100000, // 10ms in 100ns wire units
 	}
 	c, push := newPushFake(t, time.Second, notifyHandler(t, "MAIN.nCounter", want, addDevNoteResp(0, 77)))
@@ -231,9 +231,9 @@ func TestNotificationsCycleDelivery(t *testing.T) {
 		t.Fatalf("Connect: %v", err)
 	}
 
-	h, ch, err := c.Notifications("MAIN.nCounter", ads.TransServerCycle, 10*time.Millisecond)
+	h, ch, err := c.AddNotification("MAIN.nCounter", ads.TransServerCycle, 10*time.Millisecond)
 	if err != nil {
-		t.Fatalf("Notifications: %v", err)
+		t.Fatalf("AddNotification: %v", err)
 	}
 	if h != 77 {
 		t.Fatalf("handle = %d, want 77", h)
@@ -277,16 +277,16 @@ func TestNotificationsOnCha(t *testing.T) {
 		IGroup:    ads.IGrpSymValByHnd,
 		IOffset:   1,
 		CbSample:  4,
-		TransMode: ads.TransServerOnCha,
+		TransMode: uint32(ads.TransServerOnCha),
 	}
 	c, push := newPushFake(t, time.Second, notifyHandler(t, "MAIN.byFlag", want, addDevNoteResp(0, 78)))
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
 
-	h, ch, err := c.Notifications("MAIN.byFlag", ads.TransServerOnCha, 0)
+	h, ch, err := c.AddNotification("MAIN.byFlag", ads.TransServerOnCha, 0)
 	if err != nil {
-		t.Fatalf("Notifications: %v", err)
+		t.Fatalf("AddNotification: %v", err)
 	}
 	push(0xdead, pushSample(h, []byte{1}))
 	s := recvSample(t, ch)
@@ -295,7 +295,7 @@ func TestNotificationsOnCha(t *testing.T) {
 	}
 
 	// A negative cycle time fails before the wire.
-	if _, _, err := c.Notifications("MAIN.byFlag", ads.TransServerOnCha, -time.Second); err == nil {
+	if _, _, err := c.AddNotification("MAIN.byFlag", ads.TransServerOnCha, -time.Second); err == nil {
 		t.Fatal("negative cycle time: err = nil, want error")
 	}
 }
@@ -318,9 +318,9 @@ func TestNotificationsErrors(t *testing.T) {
 		if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 			t.Fatalf("Connect: %v", err)
 		}
-		_, _, err := c.Notifications("MAIN.nope", ads.TransServerCycle, time.Millisecond)
+		_, _, err := c.AddNotification("MAIN.nope", ads.TransServerCycle, time.Millisecond)
 		if !errors.Is(err, ads.ErrSymbolNotFound) {
-			t.Fatalf("Notifications: err = %v, want ErrSymbolNotFound", err)
+			t.Fatalf("AddNotification: err = %v, want ErrSymbolNotFound", err)
 		}
 		if addSeen {
 			t.Error("ADD sent despite unknown symbol")
@@ -346,9 +346,9 @@ func TestNotificationsErrors(t *testing.T) {
 		if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 			t.Fatalf("Connect: %v", err)
 		}
-		_, _, err := c.Notifications("MAIN.nCounter", ads.TransServerCycle, time.Millisecond)
+		_, _, err := c.AddNotification("MAIN.nCounter", ads.TransServerCycle, time.Millisecond)
 		if !errors.Is(err, ads.ErrInvalidWatchSize) {
-			t.Fatalf("Notifications: err = %v, want ErrInvalidWatchSize", err)
+			t.Fatalf("AddNotification: err = %v, want ErrInvalidWatchSize", err)
 		}
 	})
 
@@ -372,9 +372,9 @@ func TestNotificationsErrors(t *testing.T) {
 		if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 			t.Fatalf("Connect: %v", err)
 		}
-		_, _, err := c.Notifications("MAIN.nCounter", ads.TransServerCycle, time.Millisecond)
+		_, _, err := c.AddNotification("MAIN.nCounter", ads.TransServerCycle, time.Millisecond)
 		if !errors.Is(err, ads.ErrPortNotRegistered) {
-			t.Fatalf("Notifications: err = %v, want ErrPortNotRegistered", err)
+			t.Fatalf("AddNotification: err = %v, want ErrPortNotRegistered", err)
 		}
 	})
 
@@ -397,19 +397,19 @@ func TestNotificationsErrors(t *testing.T) {
 		if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 			t.Fatalf("Connect: %v", err)
 		}
-		_, _, err := c.Notifications("MAIN.nCounter", ads.TransServerCycle, time.Millisecond)
+		_, _, err := c.AddNotification("MAIN.nCounter", ads.TransServerCycle, time.Millisecond)
 		if err == nil {
-			t.Fatal("Notifications: err = nil, want error for handleless ADD response")
+			t.Fatal("AddNotification: err = nil, want error for handleless ADD response")
 		}
 	})
 }
 
-func TestDelNotification(t *testing.T) {
+func TestDeleteNotification(t *testing.T) {
 	want := ads.AddDevNoteRequest{
 		IGroup:    ads.IGrpSymValByHnd,
 		IOffset:   1,
 		CbSample:  4,
-		TransMode: ads.TransServerCycle,
+		TransMode: uint32(ads.TransServerCycle),
 		CycleTime: 100000,
 	}
 	notify := notifyHandler(t, "MAIN.nCounter", want, addDevNoteResp(0, 77))
@@ -425,12 +425,12 @@ func TestDelNotification(t *testing.T) {
 		t.Fatalf("Connect: %v", err)
 	}
 
-	h, ch, err := c.Notifications("MAIN.nCounter", ads.TransServerCycle, 10*time.Millisecond)
+	h, ch, err := c.AddNotification("MAIN.nCounter", ads.TransServerCycle, 10*time.Millisecond)
 	if err != nil {
-		t.Fatalf("Notifications: %v", err)
+		t.Fatalf("AddNotification: %v", err)
 	}
-	if err := c.DelNotification(h); err != nil {
-		t.Fatalf("DelNotification: %v", err)
+	if err := c.DeleteNotification(h); err != nil {
+		t.Fatalf("DeleteNotification: %v", err)
 	}
 	if string(delPayload) != string(ads.DelDevNoteRequest{Handle: 77}.Encode()) {
 		t.Errorf("DEL payload = %v, want handle 77", delPayload)
@@ -440,16 +440,16 @@ func TestDelNotification(t *testing.T) {
 	select {
 	case _, ok := <-ch:
 		if ok {
-			t.Error("channel still open after DelNotification")
+			t.Error("channel still open after DeleteNotification")
 		}
 	case <-time.After(time.Second):
-		t.Fatal("channel not closed after DelNotification")
+		t.Fatal("channel not closed after DeleteNotification")
 	}
 	c.stateMu.Lock()
 	n := len(c.notifies)
 	c.stateMu.Unlock()
 	if n != 0 {
-		t.Errorf("registry holds %d entries after DelNotification, want 0", n)
+		t.Errorf("registry holds %d entries after DeleteNotification, want 0", n)
 	}
 
 	// An unknown handle fails and closes its channel.
@@ -467,8 +467,8 @@ func TestDelNotification(t *testing.T) {
 	c2.stateMu.Lock()
 	c2.notifies[999] = ch2
 	c2.stateMu.Unlock()
-	if err := c2.DelNotification(999); !errors.Is(err, ads.ErrNotifyHandleInvalid) {
-		t.Fatalf("DelNotification unknown handle: err = %v, want ErrNotifyHandleInvalid", err)
+	if err := c2.DeleteNotification(999); !errors.Is(err, ads.ErrNotifyHandleInvalid) {
+		t.Fatalf("DeleteNotification unknown handle: err = %v, want ErrNotifyHandleInvalid", err)
 	}
 	select {
 	case _, ok := <-ch2:
@@ -483,8 +483,8 @@ func TestDelNotification(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if err := c.DelNotification(77); !errors.Is(err, ads.ErrClosed) {
-		t.Fatalf("DelNotification after Close: err = %v, want ads.ErrClosed", err)
+	if err := c.DeleteNotification(77); !errors.Is(err, ads.ErrClosed) {
+		t.Fatalf("DeleteNotification after Close: err = %v, want ads.ErrClosed", err)
 	}
 }
 
@@ -493,15 +493,15 @@ func TestNotificationsClose(t *testing.T) {
 		IGroup:    ads.IGrpSymValByHnd,
 		IOffset:   1,
 		CbSample:  4,
-		TransMode: ads.TransServerOnCha,
+		TransMode: uint32(ads.TransServerOnCha),
 	}
 	c := newFakeClient(t, time.Second, notifyHandler(t, "MAIN.nCounter", want, addDevNoteResp(0, 77)))
 	if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
-	_, ch, err := c.Notifications("MAIN.nCounter", ads.TransServerOnCha, 0)
+	_, ch, err := c.AddNotification("MAIN.nCounter", ads.TransServerOnCha, 0)
 	if err != nil {
-		t.Fatalf("Notifications: %v", err)
+		t.Fatalf("AddNotification: %v", err)
 	}
 	if err := c.Close(); err != nil {
 		t.Fatalf("Close: %v", err)

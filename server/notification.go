@@ -20,13 +20,13 @@ const minCycleTime = 10000
 // notification is one registered device notification.
 // Immutable after registration except lastValue.
 type notification struct {
-	handle       uint32   // hNotify: non-zero, unique among live notifications
-	symbolName   string   // watched symbol (for ONCHA change matching)
-	symbolHandle uint32   // symbol handle: re-reads the current value by it
-	transMode    uint32   // ads.TransServerCycle or ads.TransServerOnCha
-	cycleTime    uint32   // push interval in 100ns units (cycle mode only)
-	target       ads.Addr // push destination: the ADD request's source addr
-	lastValue    []byte   // value of the last push (ONCHA change guard)
+	handle       uint32        // hNotify: non-zero, unique among live notifications
+	symbolName   string        // watched symbol (for ONCHA change matching)
+	symbolHandle uint32        // symbol handle: re-reads the current value by it
+	transMode    ads.TransMode // TransServerCycle or TransServerOnCha
+	cycleTime    uint32        // push interval in 100ns units (cycle mode only)
+	target       ads.Addr      // push destination: the ADD request's source addr
+	lastValue    []byte        // value of the last push (ONCHA change guard)
 	ticker       *time.Ticker
 	done         chan struct{}
 }
@@ -73,7 +73,8 @@ func (s *Server) handleAddDevNote(src ads.Addr, payload []byte) []byte {
 	if err != nil {
 		return s.resultPayload(errorCode(err))
 	}
-	if req.TransMode != ads.TransServerCycle && req.TransMode != ads.TransServerOnCha {
+	mode := ads.TransMode(req.TransMode)
+	if mode != ads.TransServerCycle && mode != ads.TransServerOnCha {
 		return s.resultPayload(ads.ErrTransModeNotSupported.Code)
 	}
 	if req.IGroup != ads.IGrpSymValByHnd {
@@ -88,7 +89,7 @@ func (s *Server) handleAddDevNote(src ads.Addr, payload []byte) []byte {
 	if req.CbSample < uint32(len(sym.Value)) {
 		return s.resultPayload(ads.ErrInvalidWatchSize.Code)
 	}
-	if req.TransMode == ads.TransServerCycle && req.CycleTime < minCycleTime {
+	if mode == ads.TransServerCycle && req.CycleTime < minCycleTime {
 		return s.resultPayload(ads.ErrDeviceInvalidParam.Code)
 	}
 
@@ -108,7 +109,7 @@ func (s *Server) handleAddDevNote(src ads.Addr, payload []byte) []byte {
 		handle:       h,
 		symbolName:   sym.Name,
 		symbolHandle: sym.Handle,
-		transMode:    req.TransMode,
+		transMode:    mode,
 		cycleTime:    req.CycleTime,
 		target:       src,
 		lastValue:    append(make([]byte, 0, len(sym.Value)), sym.Value...),

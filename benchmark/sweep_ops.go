@@ -160,7 +160,7 @@ func measureGoPush(command string, conc int, warmup, measured time.Duration, set
 				time.Sleep(20 * time.Millisecond)
 				continue
 			}
-			h, ch, err := c.Notifications(notifySymbol, ads.TransServerCycle, pushCycle)
+			h, ch, err := c.AddNotification(notifySymbol, ads.TransServerCycle, pushCycle)
 			if err != nil {
 				_ = c.Close()
 				lastErr = err
@@ -218,7 +218,7 @@ func measureGoPush(command string, conc int, warmup, measured time.Duration, set
 	res.p99us = percentile(meas.lat, 0.99)
 
 	for _, w := range workers {
-		_ = w.c.DelNotification(w.h)
+		_ = w.c.DeleteNotification(w.h)
 		_ = w.c.Close()
 	}
 	return res
@@ -330,11 +330,11 @@ func goOpFactory(command string, size int, setup *sweepSetup) opFactory { //noli
 	case "notify":
 		return func(c *client.Client) (func() error, error) {
 			return func() error {
-				h, _, err := c.Notifications(notifySymbol, ads.TransServerCycle, notifyCycle)
+				h, _, err := c.AddNotification(notifySymbol, ads.TransServerCycle, notifyCycle)
 				if err != nil {
 					return err
 				}
-				return c.DelNotification(h)
+				return c.DeleteNotification(h)
 			}, nil
 		}
 

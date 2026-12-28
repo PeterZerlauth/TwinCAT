@@ -19,12 +19,12 @@ func TestClientNotificationsOnCha(t *testing.T) {
 	c := newTestClient(t, r)
 
 	start := time.Now()
-	h, ch, err := c.Notifications("MAIN.nCounter", ads.TransServerOnCha, 0)
+	h, ch, err := c.AddNotification("MAIN.nCounter", ads.TransServerOnCha, 0)
 	if err != nil {
-		t.Fatalf("Notifications: %v", err)
+		t.Fatalf("AddNotification: %v", err)
 	}
 	if h == 0 {
-		t.Fatal("Notifications returned handle 0")
+		t.Fatal("AddNotification returned handle 0")
 	}
 
 	// A write that changes the value pushes one sample.
@@ -70,8 +70,8 @@ func TestClientNotificationsOnCha(t *testing.T) {
 	}
 
 	// DEL closes the channel; no samples in flight.
-	if err := c.DelNotification(h); err != nil {
-		t.Fatalf("DelNotification: %v", err)
+	if err := c.DeleteNotification(h); err != nil {
+		t.Fatalf("DeleteNotification: %v", err)
 	}
 	select {
 	case _, ok := <-ch:
@@ -96,9 +96,9 @@ func TestClientStringNotifications(t *testing.T) {
 	c := newTestClient(t, r)
 
 	// STRING(6) buffer: 7 bytes (text + NUL + pad).
-	h, ch, err := c.Notifications("MAIN.greeting", ads.TransServerOnCha, 0)
+	h, ch, err := c.AddNotification("MAIN.greeting", ads.TransServerOnCha, 0)
 	if err != nil {
-		t.Fatalf("Notifications STRING: %v", err)
+		t.Fatalf("AddNotification STRING: %v", err)
 	}
 	if err := c.Write("MAIN.greeting", "world"); err != nil {
 		t.Fatalf("Write STRING: %v", err)
@@ -133,14 +133,14 @@ func TestClientStringNotifications(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 
-	if err := c.DelNotification(h); err != nil {
-		t.Fatalf("DelNotification STRING: %v", err)
+	if err := c.DeleteNotification(h); err != nil {
+		t.Fatalf("DeleteNotification STRING: %v", err)
 	}
 
 	// WSTRING(2) buffer: 6 bytes (UTF-16LE + NUL).
-	wh, wch, err := c.Notifications("MAIN.wname", ads.TransServerOnCha, 0)
+	wh, wch, err := c.AddNotification("MAIN.wname", ads.TransServerOnCha, 0)
 	if err != nil {
-		t.Fatalf("Notifications WSTRING: %v", err)
+		t.Fatalf("AddNotification WSTRING: %v", err)
 	}
 	if err := c.Write("MAIN.wname", "ho"); err != nil {
 		t.Fatalf("Write WSTRING: %v", err)
@@ -163,8 +163,8 @@ func TestClientStringNotifications(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no ONCHA sample after WSTRING write")
 	}
-	if err := c.DelNotification(wh); err != nil {
-		t.Fatalf("DelNotification WSTRING: %v", err)
+	if err := c.DeleteNotification(wh); err != nil {
+		t.Fatalf("DeleteNotification WSTRING: %v", err)
 	}
 }
 
@@ -178,9 +178,9 @@ func TestClientNotificationsCycle(t *testing.T) {
 
 	c := newTestClient(t, r)
 
-	h, ch, err := c.Notifications("MAIN.byFlag", ads.TransServerCycle, 20*time.Millisecond)
+	h, ch, err := c.AddNotification("MAIN.byFlag", ads.TransServerCycle, 20*time.Millisecond)
 	if err != nil {
-		t.Fatalf("Notifications: %v", err)
+		t.Fatalf("AddNotification: %v", err)
 	}
 
 	// The 20ms ticker should push at least twice.
@@ -208,8 +208,8 @@ loop:
 
 	// DEL stops the ticker and closes the channel.
 	// In-flight ticks may race the DEL and drop.
-	if err := c.DelNotification(h); err != nil {
-		t.Fatalf("DelNotification: %v", err)
+	if err := c.DeleteNotification(h); err != nil {
+		t.Fatalf("DeleteNotification: %v", err)
 	}
 	closed := false
 	drainDeadline := time.After(2 * time.Second)
@@ -234,24 +234,24 @@ func TestClientNotificationsErrors(t *testing.T) {
 	c := newTestClient(t, r)
 
 	// Unknown symbol: resolution fails before ADD.
-	if _, _, err := c.Notifications("MAIN.nope", ads.TransServerCycle, time.Millisecond); !errors.Is(err, ads.ErrSymbolNotFound) {
-		t.Errorf("Notifications unknown symbol: err = %v, want ErrSymbolNotFound", err)
+	if _, _, err := c.AddNotification("MAIN.nope", ads.TransServerCycle, time.Millisecond); !errors.Is(err, ads.ErrSymbolNotFound) {
+		t.Errorf("AddNotification unknown symbol: err = %v, want ErrSymbolNotFound", err)
 	}
 
 	// Cycle time below the server's 1ms floor.
-	if _, _, err := c.Notifications("MAIN.nCounter", ads.TransServerCycle, 500*time.Microsecond); !errors.Is(err, ads.ErrDeviceInvalidParam) {
-		t.Errorf("Notifications fast cycle: err = %v, want ErrDeviceInvalidParam", err)
+	if _, _, err := c.AddNotification("MAIN.nCounter", ads.TransServerCycle, 500*time.Microsecond); !errors.Is(err, ads.ErrDeviceInvalidParam) {
+		t.Errorf("AddNotification fast cycle: err = %v, want ErrDeviceInvalidParam", err)
 	}
 
 	// Unsupported trans mode.
-	if _, _, err := c.Notifications("MAIN.nCounter", 99, 0); !errors.Is(err, ads.ErrTransModeNotSupported) {
-		t.Errorf("Notifications bad trans mode: err = %v, want ErrTransModeNotSupported", err)
+	if _, _, err := c.AddNotification("MAIN.nCounter", 99, 0); !errors.Is(err, ads.ErrTransModeNotSupported) {
+		t.Errorf("AddNotification bad trans mode: err = %v, want ErrTransModeNotSupported", err)
 	}
 
 	// Close closes every live sample channel.
-	_, ch, err := c.Notifications("MAIN.nCounter", ads.TransServerOnCha, 0)
+	_, ch, err := c.AddNotification("MAIN.nCounter", ads.TransServerOnCha, 0)
 	if err != nil {
-		t.Fatalf("Notifications: %v", err)
+		t.Fatalf("AddNotification: %v", err)
 	}
 	if err := c.Close(); err != nil {
 		t.Fatalf("Close: %v", err)

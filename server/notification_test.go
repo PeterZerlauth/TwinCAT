@@ -52,12 +52,12 @@ func notifConn(t *testing.T, s *Server) chan pushFrame {
 }
 
 // addReq builds a CmdAddDevNote request payload.
-func addReq(igrp, iofs, cbSample, transMode, cycleTime uint32) []byte {
+func addReq(igrp, iofs, cbSample uint32, transMode ads.TransMode, cycleTime uint32) []byte {
 	return ads.AddDevNoteRequest{
 		IGroup:    igrp,
 		IOffset:   iofs,
 		CbSample:  cbSample,
-		TransMode: transMode,
+		TransMode: uint32(transMode),
 		CycleTime: cycleTime,
 	}.Encode()
 }

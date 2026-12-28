@@ -24,8 +24,8 @@
 | `SymbolList` | ✅ | `ListSymbols`, `DataTypes` |
 | `DownloadSymbols` | ✅ | `DownloadSymbols` |
 | `RPCInvoke` | ✅ | `InvokeRpc` struct API with full wire format (0xF00D/0xF00E) |
-| `AddNotification` | ✅ | `Notifications` with SERVERCYCLE/ONCHA |
-| `DelNotification` | ✅ | `DelNotification` |
+| `AddNotification` | ✅ | `AddNotification` with SERVERCYCLE/ONCHA |
+| `DelNotification` | ✅ | `DeleteNotification` |
 | `File operations` | ✅ | `OpenFile`, `DeleteFile`, `RenameFile`, `FindFirst`/`FindNext`/`Find` |
 | `StartProcess` / `SetNumProc` | ✅ | `StartProcess`, `SetNumProc` |
 

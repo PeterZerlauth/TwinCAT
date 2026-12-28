@@ -3,6 +3,14 @@
 ## [Unreleased — 2026-12-28]
 
 ### Changed
+- **Notification API renames + typed transmission mode**:
+  `Client.Notifications` → `Client.AddNotification`,
+  `Client.DelNotification` → `Client.DeleteNotification` (API review;
+  names now mirror AdsLib's Add/DelNotification pair). The transmission
+  mode parameter is now the `ads.TransMode` enum instead of a bare
+  `uint32` (`ads.TransServerCycle`, `ads.TransServerOnCha`, …); the wire
+  struct field stays `uint32` with an explicit conversion at the
+  boundary, so no wire bytes change.
 - **Frame-buffer reuse on the write/forward hot path**: new
   `ads.EncodeFrameSplitInto` writes one frame into a caller-owned buffer
   — byte-identical to `EncodeFrameSplit`, but it reuses the capacity when

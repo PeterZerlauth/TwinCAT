@@ -97,15 +97,16 @@ Handles are cached per connection (mirroring `AdsVariable<T>`) and dropped on
 |---|---|
 | `ReadState() (State, error)` | `{AdsState, DevState uint16}` via CmdReadState. |
 | `ReadDeviceInfo() (DeviceInfo, error)` | `{Name string; Version, Revision uint8; Build uint16}`. |
-| `Notifications(name string, transMode uint32, cycleTime time.Duration) (uint32, <-chan ads.Sample, error)` | Register a device notification; returns the handle and a sample channel. |
-| `DelNotification(handle uint32) error` | Cancel a notification. |
+| `AddNotification(name string, mode ads.TransMode, cycleTime time.Duration) (uint32, <-chan ads.Sample, error)` | Register a device notification; returns the handle and a sample channel. |
+| `DeleteNotification(handle uint32) error` | Cancel a notification. |
 
-Transmission modes: `ads.TransServerCycle` (3, periodic) and
-`ads.TransServerOnCha` (4, on change) are the server-driven modes; see
-`ads/cmd.go` for the full list. Samples carry `{Timestamp, Handle, Value}`;
-a slow consumer never blocks the reader — overflow drops the oldest
-undelivered sample. `Close` closes every live channel; cancelling
-server-side requires `DelNotification` before closing.
+Transmission modes are the `ads.TransMode` enum: `ads.TransServerCycle`
+(3, periodic) and `ads.TransServerOnCha` (4, on change) are the
+server-driven modes; see `ads/cmd.go` for the full list. Samples carry
+`{Timestamp, Handle, Value}`; a slow consumer never blocks the reader —
+overflow drops the oldest undelivered sample. `Close` closes every live
+channel; cancelling server-side requires `DeleteNotification` before
+closing.
 
 ## RPC methods
 

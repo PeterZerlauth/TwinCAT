@@ -71,13 +71,16 @@ const (
 	IGrpSysServSetNumProc   uint32 = 1200
 )
 
+// TransMode is a notification transmission mode.
+type TransMode uint32
+
 // Device notification transmission modes (AdsDef.h).
 const (
-	TransNoTrans     uint32 = 0
-	TransClientCycle uint32 = 1
-	TransClientOnCha uint32 = 2
-	TransServerCycle uint32 = 3
-	TransServerOnCha uint32 = 4
+	TransNoTrans     TransMode = 0
+	TransClientCycle TransMode = 1
+	TransClientOnCha TransMode = 2
+	TransServerCycle TransMode = 3
+	TransServerOnCha TransMode = 4
 )
 
 // Device data offsets within index group IGrpDeviceData.
