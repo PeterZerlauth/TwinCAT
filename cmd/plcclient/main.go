@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
@@ -222,16 +223,10 @@ func main() {
 	if !testResult(report, "List PLC data types", err) {
 		failed = true
 	} else {
+		// Recursive dump with wire offsets: the ground
+		// truth for struct layout and FB prolog checks.
 		for _, dt := range types {
-			reportf(report, "- `%s` (%s, %d bytes, base 0x%X)\n",
-				dt.Name, dt.TypeName, dt.Size, dt.BaseTypeId)
-			for _, sub := range dt.SubEntries {
-				reportf(report, "  - field `%s: %s` (%d bytes)\n",
-					sub.Name, sub.TypeName, sub.Size)
-			}
-			for _, ev := range dt.EnumValues {
-				reportf(report, "  - enum value `%s` = %v\n", ev.Name, ev.Value)
-			}
+			printDataType(report, dt, 0)
 		}
 		reportf(report, "\nTotal data types: %d\n", len(types))
 	}
@@ -558,6 +553,28 @@ func main() {
 func reportf(report *os.File, format string, args ...any) {
 	fmt.Printf(format, args...)
 	fmt.Fprintf(report, format, args...)
+}
+
+// printDataType dumps one data type entry with its wire
+// offset, base type and flags; sub-entries recurse, each
+// level indented by two spaces.
+func printDataType(report *os.File, dt ads.DataTypeEntry, depth int) {
+	pad := strings.Repeat("  ", depth)
+	reportf(report, "%s- `%s` (%s, %d bytes, offset %d, base 0x%X, flags 0x%X)\n",
+		pad, dt.Name, dt.TypeName, dt.Size, dt.Offset, dt.BaseTypeId, dt.Flags)
+	for _, d := range dt.ArrayDim {
+		reportf(report, "%s  - array [%d..%d], %d elements\n",
+			pad, d.LowerBound, d.LowerBound+d.Elements-1, d.Elements)
+	}
+	for _, sub := range dt.SubEntries {
+		printDataType(report, sub, depth+1)
+	}
+	for _, a := range dt.Attributes {
+		reportf(report, "%s  - attribute `%s: %s`\n", pad, a.Name, a.Value)
+	}
+	for _, ev := range dt.EnumValues {
+		reportf(report, "%s  - enum value `%s` = %v\n", pad, ev.Name, ev.Value)
+	}
 }
 
 func testResult(report *os.File, name string, err error) bool {
