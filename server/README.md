@@ -99,6 +99,17 @@ ticker. Teardown on `Stop`/serve exit.
 | `SetProcessSpawning(enabled bool)` | Gate for STARTPROCESS (500) / SETNUMPROC (1200); default off. |
 | `SharedCores() uint32` | Shared-core count currently set for SETNUMPROC. |
 
+## Protocol logging
+
+`Logging(on bool)` toggles this server's protocol logging; **off by
+default**. When on, every inbound request frame prints to stderr with a
+`[dispatch]` prefix (source NetId:port, command, payload length) —
+`dispatch` is the single point both `Serve` and `HandleFrame` route
+through, so both entry points are covered. Debugging aid only (console,
+no file logging); call sites are guarded by `Enabled()`, so the hot path
+stays allocation-free while off. The server's logger is independent of
+the client's and router's.
+
 ## Command coverage
 
 READ / WRITE / READ_WRITE / READ_STATE / WRITE_CONTROL / READ_DEVICE_INFO;

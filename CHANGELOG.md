@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased — 2026-12-27]
+## [Unreleased — 2026-12-28]
 
 ### Changed
 - **Struct-based RPC API replaces `InvokeRpcMethod`**: the client exposes
@@ -112,6 +112,15 @@
 - **`server/README.md` and `router/README.md`**: public API references
   matching `client/README.md`; root README links and documentation map
   updated.
+- **Opt-in protocol logging** (`logging/` package): new root `logging/`
+  package with a toggleable `*Logger` (stderr, `[function]` line prefix,
+  `Enabled()` guard for allocation-free hot paths); client, server, and
+  router each hold their own instance and expose `Logging(on bool)`
+  (**off by default**, independent per package). Wired call sites: client
+  `Connect`/`portConnect`/`requestSplit`/`Close`, server `dispatch` (all
+  inbound frames, covering `Serve` and `HandleFrame`), router `dispatch`
+  (all inbound frames, local + remote). Debugging aid only; no behavior
+  change while off (full gate set + cxx harness 55/0/0 re-verified).
 
 ### Fixed
 - **Data race in the server arena allocator** (found by `go test -race`): the

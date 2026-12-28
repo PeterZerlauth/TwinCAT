@@ -167,3 +167,22 @@ pairs with `server.RegisterRpc2`.
   throughput use one client per target/connection.
 - Stale responses (late answers of timed-out requests) are discarded, never
   fatal — the waiter keeps waiting until its deadline.
+
+## Protocol logging
+
+`Logging(on bool)` toggles this client's protocol logging; **off by
+default**. When on, the target bind, the router handshake, every
+request/response frame, and `Close` print to stderr, each line prefixed
+with the calling function:
+
+```text
+[Connect] target=127.0.0.1.1.1 port=26000
+[portConnect] router=169.168.0.1.1.1 port=30000
+[requestSplit] -> cmd=0x0007 len=12 invokeId=1
+[requestSplit] <- invokeId=1 flags=0x4 err=0x0 len=8
+```
+
+Debugging aid only — console (stderr) output, no file logging. Call sites
+are guarded by `Enabled()`, so the hot path stays allocation-free while
+off. Each client holds its own logger; the client, server, and router
+toggles are independent.

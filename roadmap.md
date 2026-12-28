@@ -370,7 +370,7 @@ github.com/PeterZerlauth/TwinCAT
 ├─ roadmap.md              (this file — master plan)
 ├─ GO-PORT-ANALYSIS.md     (C++ analysis, all files)
 ├─ ads/                    (protocol package + roadmap.md)
-├─ logging/                (shared logger package — planned 2026-12-28)
+├─ logging/                (shared logger package — 2026-12-28)
 ├─ router/                 (router service + roadmap.md)
 ├─ client/                 (sync client + roadmap.md)
 ├─ server/                 (ADS server + roadmap.md)
@@ -752,7 +752,7 @@ Resolution options (hardening, not a release blocker):
 Status: open; no known exposure (pin enforced + tested). Tracked as a
 hardening item.
 
-## Protocol logging — planned (2026-12-28)
+## Protocol logging — implemented (2026-12-28)
 
 User request: an advanced protocol log across all three packages, **off by
 default**, activated per package with `client.Logging(true)`,
@@ -761,11 +761,30 @@ output, no extras; every line starts with `[functionName] ...`.
 Debugging aid only (user, 2026-12-28): simple console logging, **no file
 logging**.
 
+Status (done 2026-12-28): `logging/` package + all three wirings landed
+(`9bccfad` package; `2813e78` client; `1a33071` server; `a63bc4f` router).
+Wired call sites (the core event boundaries):
+
+- **client:** `Connect` (target bind), `portConnect` (router NetId +
+  assigned port), `requestSplit` (request `->` and response `<-` frames:
+  cmd/len/invokeId, then invokeId/flags/err/len), `Close`.
+- **server:** `dispatch` (every inbound request frame: src/cmd/len) — the
+  single point both `Serve` and `HandleFrame` route through.
+- **router:** `dispatch` (every inbound request frame:
+  target/cmd/len/invokeId) — the single entry point for local and remote
+  routing.
+
+Deliberately deferred: notification push logging (noisy at the 1 ms cycle
+floor — resolves the open question below) and the wider coverage sketch
+below (registration, symbol-table changes, TLS handshake, file/process
+ops); add call sites there only if a debugging need arises. All gates
+green after wiring: gofmt, vet, race suite, staticcheck, cxx harness
+55/0/0 (logging off = zero behavior change).
+
 Design sketch (exploration 2026-12-28; structure fixed by user decisions
 2026-12-28 — shared logger *package* (code) in a root `logging/` folder,
 but client/server/router each hold their OWN logger instance, never one
-instance shared across all three; package created 2026-12-28, wiring
-pending):
+instance shared across all three; implemented 2026-12-28):
 
 - **API:** package-level `Logging(enabled bool)` in each package, toggling
   a package-held `*logging.Logger` — each package creates its own instance,
@@ -806,8 +825,9 @@ pending):
     consumers, so the logger becomes public module API — accepted.
   - ~60–100 call sites across the three packages.
 - **Implementation order:** (1) `logging/` folder + package + tests —
-  DONE 2026-12-28 (`logging/logging.go`); (2) wire client; (3) wire
-  server; (4) wire router — gates after each step.
+  DONE 2026-12-28 (`logging/logging.go`); (2) wire client — DONE
+  (`2813e78`); (3) wire server — DONE (`1a33071`); (4) wire router — DONE
+  (`a63bc4f`) — gates after each step.
 - **Tests:** `logging/` package tests (prefix format, caller-name
   extraction, toggle, silence when off); per-package toggle test — swap
   `os.Stderr`, assert the `[fn]` prefix, assert silence when off;
@@ -816,9 +836,10 @@ pending):
 - **Gates:** full suite + cxx harness (logging off = zero behavior change);
   quick benchmark A/B to confirm no off-path regression on the hot paths.
 - **Open questions:** `-log` flag on the three `cmd/` binaries (without one
-  the shipped binaries cannot be toggled without a code edit)? stdout vs
-  stderr? log every notification push (noisy at the 1 ms cycle floor) or
-  only register/cancel + drops?
+  the shipped binaries cannot be toggled without a code edit) — still open;
+  stdout vs stderr — resolved: stderr (stdout stays clean for service use);
+  log every notification push — resolved: skipped for now (noisy at the
+  1 ms cycle floor).
 
 ## First release checklist
 

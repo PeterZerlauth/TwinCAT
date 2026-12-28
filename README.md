@@ -84,6 +84,9 @@ The server and client libraries are just as usable on their own:
   fingerprint pinning, shared CA, and username/password auth (S1–S4),
   covered end-to-end by integration tests. Pre-shared keys (S5) remain a
   documented gap — see [SECURE_ADS_SPEC.md](SECURE_ADS_SPEC.md).
+- **Protocol logging** (opt-in): `Logging(true)` on the client, server, or
+  router prints request frames to stderr for debugging; off by default and
+  allocation-free while off. Each package holds its own logger instance.
 
 ## Verified against Beckhoff's own clients
 

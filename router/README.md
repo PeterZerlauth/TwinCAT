@@ -104,3 +104,14 @@ The server TLS policy (certificate, SharedCA client verification) is loaded
 once at router startup. The full S1–S4 secure-ADS design lives in
 [../SECURE_ADS_SPEC.md](../SECURE_ADS_SPEC.md) and
 [roadmap.md](roadmap.md).
+
+## Protocol logging
+
+`Logging(on bool)` toggles this router's protocol logging; **off by
+default**. When on, every inbound request frame prints to stderr with a
+`[dispatch]` prefix (target NetId:port, command, payload length, invoke
+id) — the single entry point for both local and remote routing. This is
+separate from the router's always-on operational lines (errors and
+warnings only). Debugging aid only (console, no file logging); call sites
+are guarded by `Enabled()`, so the hot path stays allocation-free while
+off.
