@@ -15,20 +15,16 @@ opening AMS ports on it. This repository mirrors that shape:
 
 - **[Router](router/README.md)** (`router/`) — one per PC (TCP :48898): AMS
   port namespace, frame routing, router↔router TLS (Secure ADS), JSON config.
-  API: [router/README.md](router/README.md) · design:
-  [router/roadmap.md](router/roadmap.md)
+  API: [router/README.md](router/README.md)
 - **[Server](server/README.md)** (`server/`) — an ADS server with an
   in-memory symbol table: add symbols in Go, any ADS client reads and writes
   them. Full command set, notifications, RPC, file access, handler hooks.
-  API: [server/README.md](server/README.md) · design:
-  [server/roadmap.md](server/roadmap.md)
+  API: [server/README.md](server/README.md)
 - **[Client](client/README.md)** (`client/`) — a synchronous client (one
   outstanding request per port), mirroring AdsLib's `AdsSyncApi` style.
-  API: [client/README.md](client/README.md) · design:
-  [client/roadmap.md](client/roadmap.md)
-- **[Protocol](ads/roadmap.md)** (`ads/`) — the wire format itself: AMS
+  API: [client/README.md](client/README.md)
+- **[Protocol](ads/)** — the wire format itself: AMS
   NetIds, headers, frames, symbol entries, data types, RPC codecs.
-  Details: [ads/roadmap.md](ads/roadmap.md)
 
 Runnable services: `cmd/adsrouter`, `cmd/adsserver`, `cmd/adsclient`.
 
@@ -69,8 +65,7 @@ arrays, packed structs), RPC (0xF00D/0xF00E), jailed file service, SysServ
 state + reconfig, opt-in process spawning, Secure ADS (router↔router TLS,
 S1–S4; pre-shared keys S5 are a documented gap — see
 [SECURE_ADS_SPEC.md](SECURE_ADS_SPEC.md)), and opt-in protocol logging
-(`Logging(true)`, off by default). Design history lives in the per-package
-roadmaps below.
+(`Logging(true)`, off by default).
 
 ## Verified & benchmarked
 
@@ -94,15 +89,10 @@ golangci-lint run                      # lint gate (CI runs it on Linux)
 
 | Document | What's in it |
 |---|---|
-| [roadmap.md](roadmap.md) | Master plan: milestones, phases, design decisions |
-| [ads/roadmap.md](ads/roadmap.md) | Wire protocol details (steps A1–A7) |
 | [router/README.md](router/README.md) | Router public API + config format |
-| [router/roadmap.md](router/roadmap.md) | Router service: ports, routes, dispatch, TLS (R1–R8) |
 | [client/README.md](client/README.md) | Client public API reference |
-| [client/roadmap.md](client/roadmap.md) | Client design history (C1–C7) |
 | [server/README.md](server/README.md) | Server public API reference |
-| [server/roadmap.md](server/roadmap.md) | Server: symbol table, handler, notifications (S1–S10) |
-| [SECURE_ADS_SPEC.md](SECURE_ADS_SPEC.md) | Secure ADS (TLS) specification + S1–S6 roadmap |
+| [SECURE_ADS_SPEC.md](SECURE_ADS_SPEC.md) | Secure ADS (TLS) specification |
 | [GO-PORT-ANALYSIS.md](GO-PORT-ANALYSIS.md) | File-by-file analysis of the C++ reference |
 | [benchmark/README.md](benchmark/README.md) | Benchmark harness, wire parity, results |
 | [CHANGELOG.md](CHANGELOG.md) | Version history |
