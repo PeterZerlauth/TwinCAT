@@ -35,6 +35,12 @@
   regenerated (`parity.svg`, nine-run `development.svg`).
 
 ### Changed
+- **Breaking server RPC rename**: `server.RegisterRpc2` → `server.RegisterRpc`
+  (and `server/rpc2.go`/`rpc2_test.go` → `rpc_reflect.go`/`rpc_reflect_test.go`,
+  error prefix `rpc2:` → `rpc:`) — the "2" suffix was a historical artifact;
+  the client side is already `client.InvokeRpc`. Pure rename: no behavior or
+  wire change; all call sites, tests, and the READMEs updated in the same
+  commit.
 - **Breaking client raw-I/O rename**: `client.ReadRaw` → `client.Read`,
   `client.WriteRaw` → `client.Write`, and the companion `client.ReadRawInto`
   → `client.ReadInto` — C# parity (Beckhoff's raw pair is `Read(ig, io,
@@ -145,7 +151,7 @@
   exclusion rules. CI runs it on Linux. ~65 files fixed (errcheck, unconvert,
   forcetypeassert, prealloc, nestif, lll, …); no wire/behavior change.
 - **RPC registration**: the manual `RpcMethod`/`RpcParam`/`RegisterRpcMethod` are now
-  unexported implementation details; `RegisterRpc2` is the only public registration
+  unexported implementation details; `RegisterRpc` is the only public registration
   API. The examples (`cmd/adsserver`) and tests were migrated to it. The wire format
   and the client's `InvokeRpcMethod` are unchanged.
 - **README.md reworked for humans**: plain-prose overview, working quick start,
@@ -190,8 +196,8 @@
 - **LICENSE (GPL-3.0)** at repo root + README license section. The vendored
   `third_party/ADS/` C++ reference stays under its own MIT license (Beckhoff);
   MIT→GPL-3.0 inclusion is one-way compatible and the tree keeps its notice.
-- **Generic RPC registration `server.RegisterRpc2`**: the public, type-safe way to
-  host an RPC method — `RegisterRpc2(s, "MAIN.calc", "Sum", func(a, b int32) int32 {…})`.
+- **Generic RPC registration `server.RegisterRpc`**: the public, type-safe way to
+  host an RPC method — `RegisterRpc(s, "MAIN.calc", "Sum", func(a, b int32) int32 {…})`.
   It reflects over the handler's signature: any number of inputs, automatic Go→ADS type
   mapping (bool, int8/16/32/64, uint8/16/32/64, float32/64, and a void return), and
   descriptive registration-time errors for unsupported types. Variable-size types

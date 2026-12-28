@@ -134,7 +134,7 @@ Field types must match the declaration: Go scalars (named types convert to
 their base), `string` for STRING/WSTRING (or exact-size `[N]byte` /
 `[N]uint16` char arrays), and `[]byte` for BIGTYPE. All validation happens
 before any wire traffic, so shape errors cost no round trips. Server side
-pairs with `server.RegisterRpc2`.
+pairs with `server.RegisterRpc`.
 
 ## File service
 

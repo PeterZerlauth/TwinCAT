@@ -8,9 +8,9 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// RegisterRpc2 registers fn as an RPC method on the
+// RegisterRpc registers fn as an RPC method on the
 // server, reflecting over fn's signature.
-func RegisterRpc2(s *Server, symbolPath, methodName string, fn any) error {
+func RegisterRpc(s *Server, symbolPath, methodName string, fn any) error {
 	if fn == nil {
 		return symError(ads.ErrDeviceInvalidParam.Code,
 			fmt.Sprintf("register rpc %s.%s: nil handler", symbolPath, methodName))
@@ -67,11 +67,11 @@ func RegisterRpc2(s *Server, symbolPath, methodName string, fn any) error {
 				// handler's fixed char-array parameter with it.
 				sv, ok := v.(string)
 				if !ok {
-					return nil, nil, fmt.Errorf("rpc2: argument %d: want string, got %T", i, v)
+					return nil, nil, fmt.Errorf("rpc: argument %d: want string, got %T", i, v)
 				}
 				av, err := stringToCharArray(sv, ft.In(i))
 				if err != nil {
-					return nil, nil, fmt.Errorf("rpc2: argument %d: %w", i, err)
+					return nil, nil, fmt.Errorf("rpc: argument %d: %w", i, err)
 				}
 				argv[i] = av
 				continue
@@ -80,7 +80,7 @@ func RegisterRpc2(s *Server, symbolPath, methodName string, fn any) error {
 			if av.Type() != ft.In(i) {
 				if !av.Type().ConvertibleTo(ft.In(i)) {
 					return nil, nil, fmt.Errorf(
-						"rpc2: argument %d: %s is not convertible to %s",
+						"rpc: argument %d: %s is not convertible to %s",
 						i, av.Type(), ft.In(i))
 				}
 				av = av.Convert(ft.In(i))
@@ -97,7 +97,7 @@ func RegisterRpc2(s *Server, symbolPath, methodName string, fn any) error {
 			// string the wire codec re-encodes for the response.
 			s, err := charArrayToString(rv)
 			if err != nil {
-				return nil, nil, fmt.Errorf("rpc2: return: %w", err)
+				return nil, nil, fmt.Errorf("rpc: return: %w", err)
 			}
 			return s, nil, nil
 		}

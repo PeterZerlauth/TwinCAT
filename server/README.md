@@ -102,7 +102,7 @@ name-based groups).
 
 ## RPC methods
 
-`RegisterRpc2(s *Server, symbolPath, methodName string, fn any) error`
+`RegisterRpc(s *Server, symbolPath, methodName string, fn any) error`
 reflects over `fn`'s signature to build a 0xF00E declaration; clients invoke
 it with `Client.InvokeRpc`. Supported parameter types are ADS scalars and
 fixed char arrays (bare `string`/`[]byte` are not registerable).

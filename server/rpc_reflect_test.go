@@ -6,25 +6,25 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// RegisterRpc2 tests.
+// RegisterRpc tests.
 
-// rpc2Call invokes a method over the wire.
-func rpc2Call(t *testing.T, s *Server, path, method string, args ...[]byte) []byte {
+// rpcReflectCall invokes a method over the wire.
+func rpcReflectCall(t *testing.T, s *Server, path, method string, args ...[]byte) []byte {
 	t.Helper()
 	_, resp := call(t, s, ads.CmdReadWrite,
 		rwPayload(ads.IGrpRpcCall, 0, 1<<16, rpcCallData(path, method, args...)...))
 	return rpcRespData(t, resp)
 }
 
-func TestRegisterRpc2Sum(t *testing.T) {
+func TestRegisterRpcSum(t *testing.T) {
 	s := rpcTestServer(t)
-	if err := RegisterRpc2(s, "MAIN.calc", "Sum",
+	if err := RegisterRpc(s, "MAIN.calc", "Sum",
 		func(a, b int32) int32 { return a + b }); err != nil {
 		t.Fatalf("register: %v", err)
 	}
 	a, _ := ads.RpcEncodeParam(ads.DTDInt, 0, int32(3))
 	b, _ := ads.RpcEncodeParam(ads.DTDInt, 0, int32(4))
-	data := rpc2Call(t, s, "MAIN.calc", "Sum", a, b)
+	data := rpcReflectCall(t, s, "MAIN.calc", "Sum", a, b)
 	// {retLen=4, int32 7, outCount=0}
 	if u32At(data, 0) != 4 {
 		t.Fatalf("retLen = %d, want 4", u32At(data, 0))
@@ -37,36 +37,36 @@ func TestRegisterRpc2Sum(t *testing.T) {
 	}
 }
 
-func TestRegisterRpc2ZeroArgs(t *testing.T) {
+func TestRegisterRpcZeroArgs(t *testing.T) {
 	s := rpcTestServer(t)
-	if err := RegisterRpc2(s, "MAIN.calc", "Answer",
+	if err := RegisterRpc(s, "MAIN.calc", "Answer",
 		func() int32 { return 42 }); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	data := rpc2Call(t, s, "MAIN.calc", "Answer")
+	data := rpcReflectCall(t, s, "MAIN.calc", "Answer")
 	if u32At(data, 0) != 4 || u32At(data, 4) != 42 {
 		t.Errorf("data = %v, want {4, 42}", data[:8])
 	}
 }
 
-func TestRegisterRpc2Void(t *testing.T) {
+func TestRegisterRpcVoid(t *testing.T) {
 	s := rpcTestServer(t)
-	if err := RegisterRpc2(s, "MAIN.calc", "Touch",
+	if err := RegisterRpc(s, "MAIN.calc", "Touch",
 		func(a int32) {}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
 	a, _ := ads.RpcEncodeParam(ads.DTDInt, 0, int32(1))
-	data := rpc2Call(t, s, "MAIN.calc", "Touch", a)
+	data := rpcReflectCall(t, s, "MAIN.calc", "Touch", a)
 	// {retLen=0, outCount=0}
 	if len(data) != 8 || u32At(data, 0) != 0 || u32At(data, 4) != 0 {
 		t.Errorf("data = %v, want {0, 0}", data)
 	}
 }
 
-func TestRegisterRpc2TypeMapping(t *testing.T) {
+func TestRegisterRpcTypeMapping(t *testing.T) {
 	s := rpcTestServer(t)
 	// One method per supported input type.
-	if err := RegisterRpc2(s, "MAIN.calc", "Mix",
+	if err := RegisterRpc(s, "MAIN.calc", "Mix",
 		func(b bool, i8 int8, i16 int16, i32 int32, i64 int64,
 			u8 uint8, u16 uint16, u32 uint32, u64 uint64,
 			f32 float32, f64 float64) float64 {
@@ -108,7 +108,7 @@ func TestRegisterRpc2TypeMapping(t *testing.T) {
 	for i, dt := range want {
 		wire[i] = enc(dt, args[i])
 	}
-	data := rpc2Call(t, s, "MAIN.calc", "Mix", wire...)
+	data := rpcReflectCall(t, s, "MAIN.calc", "Mix", wire...)
 	if u32At(data, 0) != 8 {
 		t.Fatalf("retLen = %d, want 8", u32At(data, 0))
 	}
@@ -124,9 +124,9 @@ func TestRegisterRpc2TypeMapping(t *testing.T) {
 // myDInt is a named int32.
 type myDInt int32
 
-func TestRegisterRpc2NamedTypes(t *testing.T) {
+func TestRegisterRpcNamedTypes(t *testing.T) {
 	s := rpcTestServer(t)
-	if err := RegisterRpc2(s, "MAIN.calc", "Double",
+	if err := RegisterRpc(s, "MAIN.calc", "Double",
 		func(a myDInt) myDInt { return a * 2 }); err != nil {
 		t.Fatalf("register: %v", err)
 	}
@@ -135,13 +135,13 @@ func TestRegisterRpc2NamedTypes(t *testing.T) {
 		t.Fatalf("named type not mapped to DTDInt: %+v", m)
 	}
 	a, _ := ads.RpcEncodeParam(ads.DTDInt, 0, int32(21))
-	data := rpc2Call(t, s, "MAIN.calc", "Double", a)
+	data := rpcReflectCall(t, s, "MAIN.calc", "Double", a)
 	if u32At(data, 0) != 4 || u32At(data, 4) != 42 {
 		t.Errorf("data = %v, want {4, 42}", data[:8])
 	}
 }
 
-func TestRegisterRpc2Errors(t *testing.T) {
+func TestRegisterRpcErrors(t *testing.T) {
 	s := rpcTestServer(t)
 	cases := []struct {
 		name string
@@ -162,7 +162,7 @@ func TestRegisterRpc2Errors(t *testing.T) {
 		{"unknown symbol", "MAIN.nope", func() int32 { return 0 }, ads.ErrSymbolNotFound.Code},
 	}
 	for _, c := range cases {
-		err := RegisterRpc2(s, c.path, "Meth", c.fn)
+		err := RegisterRpc(s, c.path, "Meth", c.fn)
 		if err == nil {
 			t.Errorf("%s: expected an error", c.name)
 			continue
@@ -172,21 +172,21 @@ func TestRegisterRpc2Errors(t *testing.T) {
 		}
 	}
 	// An empty method name is rejected.
-	if err := RegisterRpc2(s, "MAIN.calc", "", func() int32 { return 0 }); err == nil {
+	if err := RegisterRpc(s, "MAIN.calc", "", func() int32 { return 0 }); err == nil {
 		t.Errorf("empty method name: expected an error")
 	}
 	// Duplicate registration is rejected.
-	if err := RegisterRpc2(s, "MAIN.calc", "Dup", func() int32 { return 1 }); err != nil {
+	if err := RegisterRpc(s, "MAIN.calc", "Dup", func() int32 { return 1 }); err != nil {
 		t.Fatalf("first register: %v", err)
 	}
-	if err := RegisterRpc2(s, "MAIN.calc", "Dup", func() int32 { return 2 }); err == nil ||
+	if err := RegisterRpc(s, "MAIN.calc", "Dup", func() int32 { return 2 }); err == nil ||
 		errorCode(err) != ads.ErrDeviceExists.Code {
 		t.Errorf("duplicate: err = %v, want ErrDeviceExists", err)
 	}
 }
 
-// TestRegisterRpc2StringArray serves [N]byte as STRING.
-func TestRegisterRpc2StringArray(t *testing.T) {
+// TestRegisterRpcStringArray serves [N]byte as STRING.
+func TestRegisterRpcStringArray(t *testing.T) {
 	s := rpcTestServer(t)
 
 	type Name80 [81]byte // STRING(80): 81 bytes = 80 chars + NUL
@@ -203,8 +203,8 @@ func TestRegisterRpc2StringArray(t *testing.T) {
 		copy(out[:], enc)
 		return out
 	}
-	if err := RegisterRpc2(s, "MAIN.calc", "Greet", greet); err != nil {
-		t.Fatalf("RegisterRpc2: %v", err)
+	if err := RegisterRpc(s, "MAIN.calc", "Greet", greet); err != nil {
+		t.Fatalf("RegisterRpc: %v", err)
 	}
 
 	m := s.lookupRpcMethod("MAIN.calc", "Greet")
@@ -222,7 +222,7 @@ func TestRegisterRpc2StringArray(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode arg: %v", err)
 	}
-	data := rpc2Call(t, s, "MAIN.calc", "Greet", arg)
+	data := rpcReflectCall(t, s, "MAIN.calc", "Greet", arg)
 	if got := u32At(data, 0); got != 81 {
 		t.Fatalf("retLen = %d, want 81", got)
 	}
@@ -231,14 +231,14 @@ func TestRegisterRpc2StringArray(t *testing.T) {
 	}
 }
 
-// TestRegisterRpc2WStringArray serves [N]uint16.
-func TestRegisterRpc2WStringArray(t *testing.T) {
+// TestRegisterRpcWStringArray serves [N]uint16.
+func TestRegisterRpcWStringArray(t *testing.T) {
 	s := rpcTestServer(t)
 
 	type WName40 [41]uint16 // WSTRING(40): 41 UTF-16 units = 82 bytes
 	echo := func(in WName40) WName40 { return in }
-	if err := RegisterRpc2(s, "MAIN.calc", "EchoW", echo); err != nil {
-		t.Fatalf("RegisterRpc2: %v", err)
+	if err := RegisterRpc(s, "MAIN.calc", "EchoW", echo); err != nil {
+		t.Fatalf("RegisterRpc: %v", err)
 	}
 
 	m := s.lookupRpcMethod("MAIN.calc", "EchoW")
@@ -256,7 +256,7 @@ func TestRegisterRpc2WStringArray(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode arg: %v", err)
 	}
-	data := rpc2Call(t, s, "MAIN.calc", "EchoW", arg)
+	data := rpcReflectCall(t, s, "MAIN.calc", "EchoW", arg)
 	if got := u32At(data, 0); got != 82 {
 		t.Fatalf("retLen = %d, want 82", got)
 	}
@@ -265,8 +265,8 @@ func TestRegisterRpc2WStringArray(t *testing.T) {
 	}
 }
 
-// TestRegisterRpc2CharArraysRejected: bad element types.
-func TestRegisterRpc2CharArraysRejected(t *testing.T) {
+// TestRegisterRpcCharArraysRejected: bad element types.
+func TestRegisterRpcCharArraysRejected(t *testing.T) {
 	s := rpcTestServer(t)
 
 	bad := []struct {
@@ -279,7 +279,7 @@ func TestRegisterRpc2CharArraysRejected(t *testing.T) {
 		{"int32 return", func() [4]int32 { return [4]int32{} }},
 	}
 	for _, tc := range bad {
-		if err := RegisterRpc2(s, "MAIN.calc", "Bad_"+tc.name, tc.fn); err == nil ||
+		if err := RegisterRpc(s, "MAIN.calc", "Bad_"+tc.name, tc.fn); err == nil ||
 			errorCode(err) != ads.ErrDeviceInvalidParam.Code {
 			t.Errorf("%s: err = %v, want ErrDeviceInvalidParam", tc.name, err)
 		}

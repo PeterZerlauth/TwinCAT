@@ -11,17 +11,17 @@ import (
 )
 
 // rpcServer adds the BIGTYPE symbol and two methods
-// registered via RegisterRpc2 (scalars only).
+// registered via RegisterRpc (scalars only).
 func rpcServer(t *testing.T, s *server.Server) {
 	t.Helper()
 	if _, err := s.Table().Add("MAIN.calc", ads.DTBigType, make([]byte, 8), true); err != nil {
 		t.Fatalf("Add MAIN.calc: %v", err)
 	}
-	if err := server.RegisterRpc2(s, "MAIN.calc", "Sum",
+	if err := server.RegisterRpc(s, "MAIN.calc", "Sum",
 		func(a, b int32) int32 { return a + b }); err != nil {
 		t.Fatalf("register Sum: %v", err)
 	}
-	if err := server.RegisterRpc2(s, "MAIN.calc", "Scale",
+	if err := server.RegisterRpc(s, "MAIN.calc", "Scale",
 		func(x float64, n int32) float64 { return x * float64(n) }); err != nil {
 		t.Fatalf("register Scale: %v", err)
 	}
@@ -134,7 +134,7 @@ func TestClientRpcStringRoundTrip(t *testing.T) {
 	r := startRouter(t, netID)
 	s := startGoServer(t, r)
 	rpcServer(t, s)
-	if err := server.RegisterRpc2(s, "MAIN.calc", "Greet", greet); err != nil {
+	if err := server.RegisterRpc(s, "MAIN.calc", "Greet", greet); err != nil {
 		t.Fatalf("register Greet: %v", err)
 	}
 	c := newTestClient(t, r)
