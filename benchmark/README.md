@@ -1,14 +1,22 @@
-# ADS Benchmark Harness — Go vs C++ AdsLib vs C# full stack
+# ADS Benchmark Harness — Go vs C++ AdsLib vs C# Full Stack
 
-Benchmarks the Go ADS stack against the vendored C++ AdsLib reference and a
-C# full-stack baseline: full command set × payload size (1 B–1 MiB) × client
-concurrency (1–64). Opt-in — no benchmark runs in the default `go test ./...`
-gate.
+Benchmarks the Go ADS stack (`client/` + `router/` + `server/`) against two
+reference stacks over the full command set × payload size (1 B–1 MiB) ×
+client concurrency (1–64):
+
+- **C++ AdsLib** — the vendored Beckhoff reference client (`third_party/ADS/`),
+  driven through the same Go router + server as the Go client (client-vs-client).
+- **C# full stack** — Beckhoff's own `AmsTcpIpRouter` + `AdsSymbolicServer` +
+  `AdsClient` in one process (stack-vs-stack).
+
+Opt-in: the sweep is a standalone driver (`run.sh`), and the in-process
+microbenchmarks sit behind the `benchmark` build tag — nothing here runs in
+the default `go test ./...` gate.
 
 ## Results
 
 Run **2026-12-28e** — 387 cells (136 go + 140 cxx + 111 cs), zero go/cxx
-errors. Two comparisons, two topologies:
+errors:
 
 | Comparison | What it measures | Result |
 |---|---|---|
@@ -28,6 +36,20 @@ Throughput ratio per workload (Go ÷ C++, geomean per group; green = Go faster,
 red = C++ faster, dashed line = even):
 
 ![Go versus C++ AdsLib throughput ratio per workload - green bars are workloads where the Go client is faster, red bars where C++ is faster](results/parity.svg)
+
+Nine-run trend (2026-12-23 → 2026-12-28e; throughput panels + parity geomean):
+
+![Go vs C++ AdsLib throughput and parity geomean trend across nine benchmark runs](results/development.svg)
+
+The four pre-2026-12-28 runs bracketed **0.88–0.92×** — Go was the slower
+stack overall. Two server optimizations flipped it: copy-on-write values with
+no-copy read views (`acb8d39`) and copying large values outside the table lock
+(`e2cad61`). The five 2026-12-28 runs bracket **1.27 / 1.40 / 1.35 / 1.40 /
+1.41**. The 12-28d run adds client/router frame-buffer reuse on the write path
+(`b22a5ca`): pure-write large-payload parity (write_hnd/write_name, ≥ 64 KiB)
+rose from 0.83× to 0.97× with no small-payload regression. That reuse is
+router-side, so it lifted the C++ large-payload cells ~1.5× too — the
+signature of shared frame allocation, not machine drift.
 
 ### Go vs C# full stack
 
@@ -77,47 +99,187 @@ name-based operations. Some cells are N/A or truncated for C#:
   fairness caveat, not a regression. Both clients share the one Go router, so
   router-side changes move both sides.
 
-## Running
+## What the harness measures
 
-```bash
-./benchmark/run.sh           # full run: 250 ms warmup + 1 s measured per cell
-./benchmark/run.sh -quick    # smoke run: 50 ms warmup + 200 ms measured
-./benchmark/run.sh -go-only  # skip the C++ client side
-./benchmark/run.sh -cs-only  # run only the C# full-stack baseline
-./benchmark/run.sh -no-cs    # skip the C# full-stack side
+### Topology
+
+```
+Go client  ──┐
+             ├──> Go router (192.168.100.10.1.1) ──> Go server (AMS port 851)
+C++ client ──┘          client-vs-client
+
+C# AdsClient ──> C# AmsTcpIpRouter (42.42.42.42.1.1) ──> C# BenchServer
+                stack-vs-stack, all in one process (loopback 127.0.0.1:48900)
 ```
 
-Driver flags pass through: `-out <path>` (merged CSV, default
-`results/latest.csv`) and `-maxconc <n>` (cap concurrency levels). The C++
-side needs `integration/server/build/AdsLib/libAdsLib.a` — one-time
-`./integration/server/cxx/build.sh` (requires cmake); without it `run.sh`
-warns and falls back to `-go-only`. The C# side needs the .NET 8 SDK; without
-`dotnet` on PATH `run.sh` warns and falls back to `-no-cs`. The harness builds
-on demand via `benchmark/cs/build.sh` (offline after the first NuGet restore).
+### Fixture
 
-## Harness
+One shared symbol table + one Go server (`BENCHSERVER`, AMS port 851) under
+router NetId `192.168.100.10.1.1`:
 
-- **Fixture**: one shared symbol table + one Go server (AMS port 851) under
-  router NetId `192.168.100.10.1.1`. Symbols are `BENCH.size*` BIGTYPEs
-  (1 B … 1 MiB) plus `BENCH.i32`; both clients walk the identical command
-  sequence — see `sweep_ops.go` (Go) and `cxx/bench_client.cpp` (C++).
-- **Wire parity**: the public C API can't express name-tail READs
-  (0xF004/0xF009), so the C++ client hand-builds `AmsRequest` frames
-  byte-for-byte; the Go client matches via its public API + `ReadSymbol`.
-  One router per worker mirrors AdsLib's one-in-flight-request-per-port model.
-- **Measurement**: closed-loop workers, each with its own connection;
-  warmup discarded; `ops/s = total ops / window`; nearest-rank percentiles
-  over merged per-op latencies; `-race` off.
-- **Results**: dated CSVs in `results/` (latest run: 387 rows = 136 go +
-  140 cxx + 111 cs cells, columns
-  `client,command,size,concurrency,ops_per_sec,p50_us,p99_us,errors`).
-  The pristine C++ harness still measures `control` (the Go sweep has no
-  counterpart); every graph and parity number excludes it, as they always
-  have.
+- `BENCH.size1` … `BENCH.size1048576` — BIGTYPE payload symbols
+  (1 B, 64 B, 1 KiB, 64 KiB, 1 MiB)
+- `BENCH.i32` — DINT notification target (initial value 7)
 
-## Microbenchmarks
+Write payloads are deterministic (`byte(i*7+13)` per position). The C# side
+mirrors the `BENCH.size<N>` naming on its own server under its own router.
 
-In-process `testing.B` benchmarks (build tag `benchmark`): frame
-encode/decode, symbol lookups, server handler paths, and full
-router-dispatch round trips including large-payload read/write. Run with
-`go test -tags benchmark ./benchmark/` (16 benchmarks).
+### Command reference
+
+14 commands: 9 fixed (size 0), 5 payload-swept (every size × concurrency),
+plus the push-rate probe. Wire ops are the Go client's; the C++ client builds
+the identical frames by hand (see Wire parity).
+
+| Command | Wire op | Go client API | go | cxx | cs |
+|---|---|---|---|---|---|
+| `deviceinfo` | `CmdReadDeviceInfo` | `ReadDeviceInfo` | ✓ | ✓ | ✓ |
+| `state` | `CmdReadState` | `ReadState` | ✓ | ✓ | ✓ |
+| `hnd_by_name` | READ_WRITE `0xF003` | `ReadWrite(IGrpSymHndByName, …)` | ✓ | ✓ | ✓ |
+| `syminfo` | READ `0xF009` | `ReadSymbol` | ✓ | ✓ | n/a¹ |
+| `list` | READ `0xF00C` + `0xF00B` | `Read` ×2 | ✓ | ✓ | n/a¹ |
+| `dtypes` | `list` + client-side type dedup | — | ✓ | ✓ | n/a¹ |
+| `download` | WRITE `0xF00A` | `Write` | ✓ | ✓ | n/a¹ |
+| `notify` | ADD+DEL device notification (SERVERCYCLE, 10 ms) | `AddNotification` / `DeleteNotification` | ✓ | ✓ | ✓ |
+| `notify_push` | server pushes at the 1 ms floor; workers drain | `AddNotification` + channel drain | ✓ | ✓ | ✓ |
+| `read_hnd` | READ `0xF005` | `ReadByHandle` | ✓ | ✓ | ✓ |
+| `write_hnd` | WRITE `0xF005` | `WriteByHandle` | ✓ | ✓ | ✓² |
+| `rw_hnd` | READ_WRITE `0xF005` | `ReadWriteByHandle` | ✓ | ✓ | ✓² |
+| `read_name` | READ `0xF004` (name tail) | `ReadByName` | ✓ | ✓ | ✓ |
+| `write_name` | WRITE `0xF004` (NUL name + payload) | `Write` | ✓ | ✓ | ✓² |
+
+¹ C# client/server gaps — see Results.  ² truncated by the C#
+router-registration drop under 1 MiB writes.
+
+The pristine C++ harness also measures `control` (WRITE_CONTROL) — 4 cells the
+Go sweep has no counterpart for; every graph and parity number excludes it,
+as they always have.
+
+### Wire parity
+
+The public AdsLib C API can't express name-tail READs (`0xF004`/`0xF009`), so
+the C++ client hand-builds `AmsRequest` frames byte-for-byte
+(`cxx/bench_client.cpp`); the Go client matches via its public API +
+`ReadSymbol`. Both walk the identical command sequence. One router per worker
+mirrors AdsLib's one-in-flight-request-per-port model.
+
+### Measurement methodology
+
+- Closed-loop workers, each with its own connection.
+- Warmup discarded; measured window 250 ms (full) or 50 ms + 200 ms (`-quick`).
+- `ops/s = total ops / window`; nearest-rank p50/p99 over merged per-op
+  latencies.
+- `-race` off (it would distort throughput); the correctness gate is the
+  separate `go test -race ./...` suite.
+
+## Running
+
+### Prerequisites
+
+| Side | Needs |
+|---|---|
+| Go client (always) | Go toolchain |
+| C++ AdsLib client | one-time `./integration/server/cxx/build.sh` (cmake + g++) producing `integration/server/build/AdsLib/libAdsLib.a`; `benchmark/cxx/build.sh` then compiles the client against it |
+| C# full stack | .NET 8 SDK; `benchmark/cs/build.sh` restores the NuGet packages on first build (incremental and offline afterwards) |
+
+### The sweep
+
+```bash
+./benchmark/run.sh            # full run: 250 ms warmup + 1 s measured per cell
+./benchmark/run.sh -quick     # smoke run: 50 ms warmup + 200 ms measured
+./benchmark/run.sh -go-only   # skip the C++ client side
+./benchmark/run.sh -cxx-only  # skip the Go client side
+./benchmark/run.sh -cs-only   # run only the C# full-stack baseline
+./benchmark/run.sh -no-cs     # skip the C# full-stack side
+```
+
+`run.sh` builds the driver (`benchmark/bench_driver`, gitignored) and passes
+every flag through to it. Driver flags: `-out <path>` (merged CSV, default
+`results/latest.csv`) and `-maxconc <n>` (cap concurrency levels; e.g.
+`-maxconc 16` drops the 64-worker level to cut CPU load). Missing
+prerequisites degrade with a notice: no `libAdsLib.a` → runs `-go-only`; no
+`dotnet` on PATH → runs `-no-cs`.
+
+### Microbenchmarks
+
+In-process `testing.B` benchmarks (build tag `benchmark`), 16 in
+`micro_test.go`:
+
+- Frame encode/decode (2)
+- Symbol lookups: by name, by handle, info-by-name, upload blob (4)
+- Server handler paths: read-by-handle, read-write, read-state (3)
+- Router-dispatch round trips: read, read-into, read/write large payloads (5)
+- Payload reads: fresh vs reused buffers (2)
+
+```bash
+go test -tags benchmark -bench . ./benchmark/
+```
+
+Plus `TestConcurrentWriteScaling` (`concurrent_test.go`): an in-process
+throughput-vs-writer-count probe that indicts server table-lock contention.
+
+```bash
+go test -tags benchmark -run TestConcurrentWriteScaling -v ./benchmark
+```
+
+## Interpreting results
+
+The driver prints a per-cell table and writes one merged CSV (default
+`results/latest.csv`):
+
+```
+client,command,size,concurrency,ops_per_sec,p50_us,p99_us,errors
+```
+
+- `client`: `go` / `cxx` / `cs`; `size` 0 = fixed command, else payload bytes;
+  `errors` counts failed ops inside the window.
+- Dated runs (`results/2026-12-28e.csv`, …) are manual copies of `latest.csv`
+  kept as the historical record — nine runs are checked in, from 2026-12-23.
+- The three SVGs (`parity.svg`, `go_vs_cs.svg`, `development.svg`) are
+  checked-in artifacts; the repo carries no chart generator.
+
+### What this proves — and what it doesn't
+
+**Proves:** client, router, and server throughput under one shared fixture, on
+one machine, at the recorded runs.
+
+**Doesn't prove:** behavior against a real TwinCAT PLC (that is
+`integration/realtc`, build tag `realtc`, run against real hardware); latency
+under race detection (the sweep runs `-race` off); or fairness of the C#
+comparison beyond its documented topology (stack-vs-stack by design).
+
+## Harness layout
+
+| File | Role |
+|---|---|
+| `run.sh` | entry point: builds the driver, applies fallbacks, runs the sweep |
+| `main.go` | driver: fixture, flags, cell loop, CSV merge, stdout table |
+| `sweep.go` | sweep dimensions: sizes, concurrencies, command order, windows |
+| `sweep_ops.go` | Go client op closures (one per command) + push probe |
+| `sweep_report.go` | CSV fields, percentiles, deterministic payload |
+| `doc.go` | package doc |
+| `micro_test.go` | the 16 in-process benchmarks (tag `benchmark`) |
+| `concurrent_test.go` | write-scaling probe (tag `benchmark`) |
+| `cxx/bench_client.cpp` | AdsLib C++ client, hand-built frames |
+| `cxx/build.sh` | compiles the C++ client against `libAdsLib.a` |
+| `cs/Program.cs` | C# driver: stack start, cell loop |
+| `cs/Sweep.cs` | measurement workers (ops + push) |
+| `cs/BenchServer.cs` | C# symbol-server fixture |
+| `cs/bench_cs.csproj` | NuGet refs (`Beckhoff.TwinCAT.Ads` 8.0.123) |
+| `cs/build.sh` | `dotnet build` wrapper |
+| `results/` | dated CSVs, `latest.csv`, three SVG charts |
+
+## Adding a command
+
+1. Register it in `sweep.go` — `commandOrder`, plus `fixedCommands` (size 0)
+   or `sizeCommands` (swept over every size).
+2. Add its op closure in `sweep_ops.go` (`goOpFactory`).
+3. Mirror the wire sequence in `cxx/bench_client.cpp` (op function + dispatch
+   chain) — hand-built frames where the public C API falls short.
+4. Mirror it in `cs/Program.cs` (cell loop + `RunCell` case).
+5. Re-run `./benchmark/run.sh` and refresh the charts with your own tooling.
+
+## Further reading
+
+- `deep_dive_cpp_vs_go.md` — the full C++ AdsLib vs Go comparison; §5 covers
+  the benchmark topology rationale (shared router + server, C# baseline).
+- `roadmap.md` — Phase 4 (benchmark) status and history.
