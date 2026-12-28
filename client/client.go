@@ -54,6 +54,11 @@ type Client struct {
 	// mutated under reqMu inside roundTrip.
 	respTimer *time.Timer
 
+	// writeBuf is the reused request-frame buffer;
+	// mutated under reqMu inside roundTrip. It skips the
+	// per-request frame make on the write hot path.
+	writeBuf []byte
+
 	// Symbol caches under stateMu; cleared when the
 	// port closes (handles are port-scoped).
 	handles    map[string]uint32
@@ -277,7 +282,8 @@ func (c *Client) roundTrip(
 	if err := conn.SetWriteDeadline(time.Now().Add(timeout)); err != nil {
 		return respFrame{}, fmt.Errorf("client: set deadline: %w", err)
 	}
-	frame := ads.EncodeFrameSplit(hdr, pre, data)
+	frame := ads.EncodeFrameSplitInto(c.writeBuf, hdr, pre, data)
+	c.writeBuf = frame
 	n, err := conn.Write(frame)
 	_ = conn.SetWriteDeadline(time.Time{})
 	if err != nil {
