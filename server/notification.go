@@ -114,6 +114,9 @@ func (s *Server) handleAddDevNote(src ads.Addr, payload []byte) []byte {
 		lastValue:    append(make([]byte, 0, len(sym.Value)), sym.Value...),
 	}
 	s.notifies[h] = n
+	if n.transMode == ads.TransServerOnCha {
+		s.onchaWatchers.Add(1)
+	}
 	if n.transMode == ads.TransServerCycle {
 		// Start under notifyMu so the ticker exists
 		// before DEL or teardown can see the notification.
@@ -137,6 +140,9 @@ func (s *Server) handleDelDevNote(payload []byte) []byte {
 	n, ok := s.notifies[h]
 	if ok {
 		delete(s.notifies, h)
+		if n.transMode == ads.TransServerOnCha {
+			s.onchaWatchers.Add(-1)
+		}
 		n.stop()
 	}
 	s.notifyMu.Unlock()
@@ -192,6 +198,11 @@ func (s *Server) runCycleNotifier(n *notification, ticker *time.Ticker) {
 // notifyChanged pushes the new value to ONCHA
 // notifications watching name whose value changed.
 func (s *Server) notifyChanged(name string, value []byte) {
+	// Fast path: zero ONCHA watchers means the scan
+	// below would find nothing; skip the mutex too.
+	if s.onchaWatchers.Load() == 0 {
+		return
+	}
 	type send struct {
 		target ads.Addr
 		handle uint32
@@ -258,5 +269,6 @@ func (s *Server) stopNotifications() {
 		n.stop()
 	}
 	s.notifies = make(map[uint32]*notification)
+	s.onchaWatchers.Store(0)
 	s.connW = nil
 }

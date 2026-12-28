@@ -158,16 +158,13 @@ func (t *SymbolTable) valueByName(name string) ([]byte, error) {
 	return s.Value, nil
 }
 
-// nameByHandle returns the symbol name for handle h
-// without copying its value. Unknown handles give
-// ErrSymbolNotFound.
-func (t *SymbolTable) nameByHandle(h uint32) (string, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+// lookupHandle resolves handle h to its symbol.
+// Caller holds t.mu; unknown h gives not-found.
+func (t *SymbolTable) lookupHandle(h uint32) (*Symbol, error) {
 	if h == 0 || int(h) > len(t.order) || t.order[h-1].Handle != h {
-		return "", symError(ads.ErrSymbolNotFound.Code, fmt.Sprintf("get handle %d", h))
+		return nil, symError(ads.ErrSymbolNotFound.Code, fmt.Sprintf("get handle %d", h))
 	}
-	return t.order[h-1].Name, nil
+	return t.order[h-1], nil
 }
 
 // Release validates a handle; it is not recycled.

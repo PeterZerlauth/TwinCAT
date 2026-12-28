@@ -116,3 +116,82 @@ func (t *SymbolTable) setTwoPhase(verb, name string, value []byte) (old, fresh [
 	s.Value = fresh
 	return old, fresh, nil
 }
+
+// setByHandle writes value to the symbol behind
+// handle h and returns its name for notifications.
+func (t *SymbolTable) setByHandle(h uint32, value []byte) (string, error) {
+	name, _, err := t.applyByHandle("set", h, value)
+	return name, err
+}
+
+// readWriteByHandle applies value to the symbol behind
+// handle h, returning its name and the published value.
+func (t *SymbolTable) readWriteByHandle(h uint32, value []byte) (string, []byte, error) {
+	return t.applyByHandle("read/write", h, value)
+}
+
+// applyByHandle validates h and publishes value; small
+// values take one lock hold, large ones two.
+func (t *SymbolTable) applyByHandle(verb string, h uint32, value []byte) (string, []byte, error) {
+	if len(value) < cowCopyThreshold {
+		return t.setHandleOneHold(verb, h, value)
+	}
+	return t.setHandleTwoPhase(verb, h, value)
+}
+
+// setHandleOneHold validates h and publishes a copy of
+// value under a single lock hold, returning the name
+// and the published array.
+func (t *SymbolTable) setHandleOneHold(verb string, h uint32, value []byte) (string, []byte, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	s, err := t.lookupHandle(h)
+	if err != nil {
+		return "", nil, err
+	}
+	if !s.Writable {
+		return "", nil, symError(ads.ErrAccessDenied.Code, verb+" read-only symbol "+strconv.Quote(s.Name))
+	}
+	if len(value) != len(s.Value) {
+		return "", nil, setSizeErr(verb, s.Name, len(s.Value), len(value))
+	}
+	s.Value = append(make([]byte, 0, len(value)), value...)
+	return s.Name, s.Value, nil
+}
+
+// setHandleTwoPhase copies value outside the lock, then
+// revalidates and publishes it under the lock.
+func (t *SymbolTable) setHandleTwoPhase(verb string, h uint32, value []byte) (string, []byte, error) {
+	t.mu.Lock()
+	s, err := t.lookupHandle(h)
+	if err != nil {
+		t.mu.Unlock()
+		return "", nil, err
+	}
+	if !s.Writable {
+		t.mu.Unlock()
+		return "", nil, symError(ads.ErrAccessDenied.Code, verb+" read-only symbol "+strconv.Quote(s.Name))
+	}
+	if len(value) != len(s.Value) {
+		t.mu.Unlock()
+		return "", nil, setSizeErr(verb, s.Name, len(s.Value), len(value))
+	}
+	t.mu.Unlock()
+
+	// COW copy outside the lock: value is request-local,
+	// so the copy races with nothing.
+	fresh := append(make([]byte, 0, len(value)), value...)
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	// A concurrent symbol download may have resized or
+	// locked the symbol; revalidate before publishing.
+	if !s.Writable {
+		return "", nil, symError(ads.ErrAccessDenied.Code, verb+" read-only symbol "+strconv.Quote(s.Name))
+	}
+	if len(value) != len(s.Value) {
+		return "", nil, setSizeErr(verb, s.Name, len(s.Value), len(value))
+	}
+	s.Value = fresh
+	return s.Name, fresh, nil
+}

@@ -187,15 +187,10 @@ func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 	// Value writes trigger ONCHA notifications.
 	switch iGroup {
 	case ads.IGrpSymValByHnd:
-		// Resolve the handle to a name without cloning
-		// the value; SetWithOld re-validates under lock.
-		name, err := s.table.nameByHandle(iOffset)
+		// Resolve and write share one lock hold; the
+		// name feeds the ONCHA notification.
+		name, err := s.table.setByHandle(iOffset, data)
 		if err != nil {
-			return err
-		}
-		// SetWithOld's old copy is bookkeeping here;
-		// ONCHA baselines live in notifyChanged.
-		if _, err := s.table.SetWithOld(name, data); err != nil {
 			return err
 		}
 		s.notifyChanged(name, data)
@@ -325,18 +320,13 @@ func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
 		}
 		return clampRead(value, req.ReadSize), nil
 	case ads.IGrpSymValByHnd:
-		// Resolve the handle to a name without cloning;
-		// ReadWrite revalidates under the table lock.
-		name, err := s.table.nameByHandle(req.IOffset)
+		// Resolve and write share one lock hold; the
+		// write publishes before the read returns.
+		name, out, err := s.table.readWriteByHandle(req.IOffset, req.WriteData)
 		if err != nil {
 			return nil, err
 		}
-		// The write publishes before the read returns;
 		// ONCHA fires on the written value.
-		out, err := s.table.ReadWrite(name, req.WriteData)
-		if err != nil {
-			return nil, err
-		}
 		s.notifyChanged(name, out)
 		return clampRead(out, req.ReadSize), nil
 	case ads.IGrpRpcCall:

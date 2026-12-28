@@ -75,11 +75,12 @@ type Server struct {
 
 	// notifyMu guards the notification registry.
 	// connW is nil until Serve registers it.
-	notifyMu     sync.Mutex
-	notifies     map[uint32]*notification // hNotify → notification
-	nextNotify   uint32                   // last hNotify allocated (0 = none yet)
-	connW        *connWriter              // set by Serve, guarded by notifyMu
-	pushInvokeID atomic.Uint32            // invoke ids for pushes (never 0)
+	notifyMu      sync.Mutex
+	notifies      map[uint32]*notification // hNotify → notification
+	nextNotify    uint32                   // last hNotify allocated (0 = none yet)
+	connW         *connWriter              // set by Serve, guarded by notifyMu
+	pushInvokeID  atomic.Uint32            // invoke ids for pushes (never 0)
+	onchaWatchers atomic.Int32             // ONCHA count; notifyChanged fast path
 }
 
 // NewServer creates a server in state CONFIG.
