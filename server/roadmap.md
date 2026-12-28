@@ -649,7 +649,7 @@ the server. Full investigation: GO-PORT-ANALYSIS.md §16.
 Key findings so far:
 - **Discovery**: RPC-enabled symbols are flagged via
   `ADSSYMBOLFLAG_TCCOMIFACEPTR` (bit 4) in `AdsSymbolEntry.flags`; type
-  definitions uploaded via 0xF00E can carry attributes describing RPC
+  definitions uploaded via 0xF012 can carry attributes describing RPC
   capabilities.
 - **Invocation**: not a plain memory read/write — a method call on a PLC
   object, targeting a symbol path + method name with serialized parameters

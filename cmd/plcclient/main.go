@@ -149,7 +149,28 @@ func main() {
 		reportf(report, "- Number of data types: %d\n", len(dataTypes))
 	}
 
-	// 8. Read and write an array.
+	// 8. List the PLC's named data types (0xF00E upload).
+	fmt.Fprintf(report, "\n### PLC Data Types\n\n")
+
+	types, err := c.ListDataTypes()
+	if !testResult(report, "List PLC data types", err) {
+		failed = true
+	} else {
+		for _, dt := range types {
+			reportf(report, "- `%s` (%s, %d bytes, base 0x%X)\n",
+				dt.Name, dt.TypeName, dt.Size, dt.BaseTypeId)
+			for _, sub := range dt.SubEntries {
+				reportf(report, "  - field `%s: %s` (%d bytes)\n",
+					sub.Name, sub.TypeName, sub.Size)
+			}
+			for _, ev := range dt.EnumValues {
+				reportf(report, "  - enum value `%s` = %v\n", ev.Name, ev.Value)
+			}
+		}
+		reportf(report, "\nTotal data types: %d\n", len(types))
+	}
+
+	// 9. Read and write an array.
 	fmt.Fprintf(report, "\n### Array Read/Write\n\n")
 
 	// MAIN.arrDint is ARRAY[0..3] OF DINT: 16 bytes.
@@ -173,7 +194,7 @@ func main() {
 		}
 	}
 
-	// 9. Create a symbol handle and test handle-based reads/writes.
+	// 10. Create a symbol handle and test handle-based reads/writes.
 	fmt.Fprintf(report, "\n### Handle-Based Read/Write\n\n")
 
 	handle, err := c.CreateHandle("MAIN.byByte")
@@ -218,7 +239,7 @@ func main() {
 		}
 	}
 
-	// 10. Atomic handle resolution: CmdReadWrite on
+	// 11. Atomic handle resolution: CmdReadWrite on
 	// 0xF003 (the C++ AdsLib pattern).
 	fmt.Fprintf(report, "\n### Atomic Handle Resolution\n\n")
 	reportf(report, "- TC3 serves atomic RW on 0xF003 (name to handle); "+
@@ -241,7 +262,7 @@ func main() {
 		}
 	}
 
-	// 11. Read and write directly by symbol name.
+	// 12. Read and write directly by symbol name.
 	fmt.Fprintf(report, "\n### Name-Based Raw Read/Write\n\n")
 
 	if sym.Size == 0 {
@@ -274,7 +295,7 @@ func main() {
 		}
 	}
 
-	// 12. String and WSTRING round-trips.
+	// 13. String and WSTRING round-trips.
 	fmt.Fprintf(report, "\n### String Read/Write\n\n")
 
 	stringTests := []struct{ name, text string }{
@@ -319,7 +340,7 @@ func main() {
 		}
 	}
 
-	// 13. Struct read/write (MAIN.stTest).
+	// 14. Struct read/write (MAIN.stTest).
 	fmt.Fprintf(report, "\n### Struct Read/Write\n\n")
 
 	stFields := []ads.StructField{
@@ -344,7 +365,7 @@ func main() {
 		}
 	}
 
-	// 14. PLC method calls (TC3 RPC via 0xF005 handles).
+	// 15. PLC method calls (TC3 RPC via 0xF005 handles).
 	fmt.Fprintf(report, "\n### PLC Method Calls\n\n")
 
 	if err := c.InvokeRpcMethod("MAIN.fbRpc", "NoOp", nil, nil); !testResult(report, "InvokeRpcMethod NoOp", err) {
@@ -380,7 +401,7 @@ func main() {
 		}
 	}
 
-	// 15. Write and read the remaining MAIN variables.
+	// 16. Write and read the remaining MAIN variables.
 	fmt.Fprintf(report, "\n### Remaining Variables\n\n")
 
 	varTests := []struct {
@@ -410,7 +431,7 @@ func main() {
 		}
 	}
 
-	// 16. Delete the symbol handle.
+	// 17. Delete the symbol handle.
 	if handleCreated {
 		err = c.DeleteHandle(handle)
 		if !testResult(report, "DeleteHandle MAIN.byByte", err) {
@@ -418,7 +439,7 @@ func main() {
 		}
 	}
 
-	// 17. Register, receive and delete an ADS notification.
+	// 18. Register, receive and delete an ADS notification.
 	fmt.Fprintf(report, "\n### ADS Notifications\n\n")
 
 	notificationHandle, samples, err := c.AddNotification(
@@ -451,7 +472,7 @@ func main() {
 		}
 	}
 
-	// 18. Exercise WriteControl without changing the PLC
+	// 19. Exercise WriteControl without changing the PLC
 	// state: write back the state read from this PLC.
 	fmt.Fprintf(report, "\n### ADS Control\n\n")
 

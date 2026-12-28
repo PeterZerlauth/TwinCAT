@@ -12,7 +12,7 @@ type RpcParamInfo struct {
 	Size     int
 }
 
-// RpcMethodInfo is a 0xF00E method declaration.
+// RpcMethodInfo is a 0xF012 method declaration.
 type RpcMethodInfo struct {
 	Ret RpcParamInfo
 	In  []RpcParamInfo
@@ -43,7 +43,7 @@ func EncodeRpcMethodInfo(m RpcMethodInfo) []byte {
 	return b
 }
 
-// ParseRpcMethodInfo parses a 0xF00E declaration.
+// ParseRpcMethodInfo parses a 0xF012 declaration.
 func ParseRpcMethodInfo(b []byte) (RpcMethodInfo, error) {
 	var m RpcMethodInfo
 	off := 0

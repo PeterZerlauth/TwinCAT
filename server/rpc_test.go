@@ -18,7 +18,7 @@ func rpcTestServer(t *testing.T) *Server {
 	return s
 }
 
-// rpcCallData builds a 0xF00D write data block.
+// rpcCallData builds a 0xF011 write data block.
 func rpcCallData(path, method string, args ...[]byte) []byte {
 	var b []byte
 	b = append(b, path...)

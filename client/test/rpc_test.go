@@ -25,7 +25,7 @@ func appendU32(b []byte, v uint32) []byte {
 	return append(b, byte(v), byte(v>>8), byte(v>>16), byte(v>>24))
 }
 
-// rpcInfoData builds a 0xF00E method-info response.
+// rpcInfoData builds a 0xF012 method-info response.
 func rpcInfoData(retDT, retSize uint32, in, out []testParamInfo) []byte {
 	var b []byte
 	b = appendU32(b, retDT)
@@ -78,7 +78,7 @@ func TestInvokeRpcSum(t *testing.T) {
 			infoReqs++
 			group, _, _, tail := parseReadReq(t, payload)
 			if group != ads.IGrpRpcMethodInfo {
-				t.Errorf("info group = 0x%X, want 0xF00E", group)
+				t.Errorf("info group = 0x%X, want 0xF012", group)
 			}
 			if string(tail) != "MAIN.calc\x00Sum\x00" {
 				t.Errorf("info tail = %q, want MAIN.calc\\0Sum\\0", tail)
@@ -90,7 +90,7 @@ func TestInvokeRpcSum(t *testing.T) {
 			callReqs++
 			group, _, readSize, _, writeData := parseReadWriteReq(t, payload)
 			if group != ads.IGrpRpcCall {
-				t.Errorf("call group = 0x%X, want 0xF00D", group)
+				t.Errorf("call group = 0x%X, want 0xF011", group)
 			}
 			if readSize == 0 {
 				t.Errorf("call readSize = 0")

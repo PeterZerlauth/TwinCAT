@@ -116,6 +116,7 @@ pair, `n` counts the read-back bytes).
 | `ReadSymbol(name string) (ads.SymbolEntry, error)` | One symbol's type/size/flags. |
 | `DownloadSymbols(entries []ads.SymbolEntry) error` | Client-side symbol download (0xF00A); clears the caches on success. |
 | `DataTypes() ([]uint32, error)` | Data types the server supports. |
+| `ListDataTypes() ([]ads.DataTypeEntry, error)` | The server's named PLC data types (0xF00E blob; upload info via 0xF00F with 0xF00C fallback). |
 
 Handles are cached per connection (mirroring `AdsVariable<T>`) and dropped on
 `Connect`, `DownloadSymbols`, and `Close`.
@@ -149,8 +150,8 @@ err := c.InvokeRpc("MAIN.plcInstance", "Sum", &in, &out)
 ```
 
 `InvokeRpc(symbolPath, methodName string, in, out any) error` invokes a method
-on the RPC object at `symbolPath`; declarations are learned via 0xF00E and
-cached, the call rides 0xF00D. `in` and `out` are pointers to structs whose
+on the RPC object at `symbolPath`; declarations are learned via 0xF012 and
+cached, the call rides 0xF011. `in` and `out` are pointers to structs whose
 fields map positionally onto the declared parameters — the first `out` field
 receives the return value when the method declares one, the rest are the OUT
 parameters. Pass `nil` (or a nil pointer) for a side that declares nothing.
@@ -165,7 +166,7 @@ pairs with `server.RegisterRpc`.
 
 `InvokeRpcMethod(symbolPath, methodName string, in, out any) error` calls a
 method on a **real TwinCAT 3 PLC** — the mechanism TC3 actually exposes.
-(`InvokeRpc`'s 0xF00D/0xF00E pair is this stack's Go-server convention;
+(`InvokeRpc`'s 0xF011/0xF012 pair is this stack's Go-server convention;
 TC3 assigns those index groups to symbol download and DT upload.) The
 method handle comes from `CreateHandle("<symbolPath>#<methodName>")`, the
 call is one CmdReadWrite on 0xF005 carrying the raw concatenated IN

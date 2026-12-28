@@ -10,7 +10,7 @@ import (
 )
 
 // RPC invocation is a server-defined wire convention.
-// Calls ride 0xF00D; declarations ride 0xF00E.
+// Calls ride 0xF011; declarations ride 0xF012.
 
 // rpcParam declares one RPC method parameter.
 // Name is docs-only; the wire carries type and size.
@@ -134,7 +134,7 @@ func (s *Server) lookupRpcMethod(path, method string) *rpcMethod {
 	return s.rpcMethods[rpcKey{path: path, method: method}]
 }
 
-// rpcMethodInfo serves the 0xF00E declarations.
+// rpcMethodInfo serves the 0xF012 declarations.
 // They let a client encode its arguments.
 func (s *Server) rpcMethodInfo(tail []byte, size uint32) ([]byte, error) {
 	path, rest, err := splitRpcNames(tail)
@@ -176,7 +176,7 @@ func rpcParamWireSize(p rpcParam) int {
 	return p.Size
 }
 
-// rpcCall serves 0xF00D: invoke one RPC method.
+// rpcCall serves 0xF011: invoke one RPC method.
 // Args ride the write data; results the read data.
 func (s *Server) rpcCall(req ads.ReadWriteRequest) ([]byte, error) {
 	path, rest, err := splitRpcNames(req.WriteData)

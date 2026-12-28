@@ -3,9 +3,14 @@ package server
 import (
 	"encoding/binary"
 	"fmt"
+	"strconv"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
+
+// utf8CodePage is the v3 upload-info encoding code page;
+// all wire strings are UTF-8 (C# InstancePathEncoding).
+const utf8CodePage = 65001
 
 // handleRead serves one CmdRead request.
 // Errors use an 8-byte read-error payload shape.
@@ -126,8 +131,28 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		binary.LittleEndian.PutUint32(b[0:4], count)
 		binary.LittleEndian.PutUint32(b[4:8], blobSize)
 		return clampRead(b, size), nil
+	case ads.IGrpSymUploadInfo2:
+		// 0xF00F: v3 upload info; a short read is the
+		// invalid-size error (C# AdsSymbolicServer).
+		if size < 64 {
+			return nil, symError(ads.ErrInvalidSize.Code,
+				"read upload info2: size < 64")
+		}
+		symCount, symSize, dtCount, dtSize := s.table.UploadInfo2()
+		flags := uint32(0)
+		if strconv.IntSize == 64 {
+			flags |= ads.UploadFlag64BitPlatform
+		}
+		// Base types are not in the blob; clients fall
+		// back to their built-in type set.
+		return ads.EncodeUploadInfoV3(symCount, symSize,
+			dtCount, dtSize, utf8CodePage, flags), nil
+	case ads.IGrpSymDTUpload:
+		// 0xF00E: data type blob; the low 31 bits of the
+		// offset resume at that entry index.
+		return clampRead(s.table.TypesBlob(iOffset, size), size), nil
 	case ads.IGrpRpcMethodInfo:
-		// 0xF00E: parameter declarations of one RPC method.
+		// 0xF012: parameter declarations of one RPC method.
 		return s.rpcMethodInfo(tail, size)
 	case ads.IGrpSysServState:
 		// 240: packed AdsSysServState; only offset 0 served.
@@ -352,7 +377,7 @@ func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
 		s.notifyChanged(name, out)
 		return clampRead(out, req.ReadSize), nil
 	case ads.IGrpRpcCall:
-		// 0xF00D: invoke one RPC method; args in the
+		// 0xF011: invoke one RPC method; args in the
 		// write data, results in the read data.
 		return s.rpcCall(req)
 	case ads.IGrpSysServFOpen, ads.IGrpSysServFClose, ads.IGrpSysServFRead,

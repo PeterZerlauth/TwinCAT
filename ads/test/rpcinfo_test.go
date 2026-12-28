@@ -27,7 +27,7 @@ func TestRpcMethodInfoRoundTrip(t *testing.T) {
 	}
 }
 
-// Exact bytes: the 0xF00E wire layout is pinned.
+// Exact bytes: the 0xF012 wire layout is pinned.
 func TestEncodeRpcMethodInfoBytes(t *testing.T) {
 	m := ads.RpcMethodInfo{
 		Ret: ads.RpcParamInfo{DataType: 0x03, Size: 4},

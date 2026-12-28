@@ -3,6 +3,21 @@
 ## [Unreleased — 2026-12-28]
 
 ### Added
+- **PLC data type upload (server + client)**: the server grows a named
+  data type registry — `server.AddDataType` / `SymbolTable.AddDataType`
+  register `ads.DataTypeEntry` values (structs with sub-entries, arrays
+  with dimensions, enums with value images, attributes). New wire groups:
+  `0xF00E` SYM_DT_UPLOAD serves the packed type blob (chunked, resuming
+  by entry index via the offset's high bit — the C# `TypeEntryMarshaler`
+  packing rule including the 42-byte minimum-lookahead), and `0xF00F`
+  UPLOADINFO2 returns the v3 upload info (symbol + data type counts,
+  blob sizes, UTF-8 code page; a short read is the invalid-size error,
+  matching `AdsSymbolicServer`). `ads` gains the codec —
+  `ParseDataTypeEntries`/`EncodeDataTypeEntries`, `ParseUploadInfo`
+  (v1/v2/v3) — tolerant of opaque trailing sections (refactor/deref/
+  extended-flags) real PLCs emit. Client `ListDataTypes()` mirrors
+  `ListSymbols`: reads the upload info (0xF00F, falling back to legacy
+  0xF00C), then the blob in 64 KiB chunks, verifying the count.
 - **`client.ReadWriteInto` / `client.ReadWriteByHandleInto`**: the
   CmdReadWrite read-back decodes straight into a caller buffer (read size
   = `len(buf)`), completing the zero-alloc Into family (`ReadByNameInto`,
@@ -42,6 +57,15 @@
   regenerated (`parity.svg`, nine-run `development.svg`).
 
 ### Changed
+- **Breaking: RPC index groups moved 0xF00D/0xF00E → 0xF011/0xF012**:
+  real TwinCAT firmware claims 0xF00D (SYM_DOWNLOAD2), 0xF00E
+  (SYM_DT_UPLOAD) and 0xF00F (UPLOADINFO2) for its symbol/type system,
+  so this stack's custom RPC call/method-info groups had to move off
+  them (`IGrpRpcCall` = 0xF011, `IGrpRpcMethodInfo` = 0xF012 — free per
+  AdsDef.h). Pure group-number change: the wire payloads are untouched,
+  and all Go code references the groups by named constant. Pre-1.0
+  breaking, sanctioned while VERSION is 0.5.0-pre; a Go client and a Go
+  server from this repo stay in sync automatically.
 - **Breaking struct layout rework — TC3 alignment + `pack_mode`**: TC3
   DUTs lay members out with natural per-member alignment by default
   (`{attribute 'pack_mode' := '1'}` packs); the positional struct API

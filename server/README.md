@@ -88,6 +88,7 @@ example lives in `cmd/adsserver`.
 | `AddStringSymbol(name string, size int, value string) error` | STRING buffer (+ read-only variant). |
 | `AddWStringSymbol(name string, size int, value string) error` | WSTRING buffer (UTF-16, size even ≥ 2; + read-only variant). |
 | `AddEnumSymbol(name, typeName string, baseDT uint32, value any) error` | Enum-typed symbol with an explicit PLC type name. |
+| `AddDataType(entry ads.DataTypeEntry) error` | Named PLC data type for the upload registry (0xF00E/0xF00F); duplicates rejected. |
 | `AddStructSymbol(name string, fields ...ads.StructField) error` | Struct BIGTYPE, TC3 default member alignment (+ read-only variant). |
 | `AddArraySymbol(name string, dataType uint32, values []any) error` | Fixed-size array BIGTYPE (+ read-only variant). |
 | `Table() *SymbolTable` | The backing table: `Add`, `Get`, `Set`, `ReadWrite`, `UploadInfo`, `UploadBlob`, `Download`, `InfoByName`. |
@@ -123,7 +124,7 @@ name-based groups).
 ## RPC methods
 
 `RegisterRpc(s *Server, symbolPath, methodName string, fn any) error`
-reflects over `fn`'s signature to build a 0xF00E declaration; clients invoke
+reflects over `fn`'s signature to build a 0xF012 declaration; clients invoke
 it with `Client.InvokeRpc`. Supported parameter types are ADS scalars and
 fixed char arrays (bare `string`/`[]byte` are not registerable).
 
@@ -157,7 +158,7 @@ the client's and router's.
 
 READ / WRITE / READ_WRITE / READ_STATE / WRITE_CONTROL / READ_DEVICE_INFO;
 symbol groups 0xF003–0xF00C (handle, name/value, info, version, download,
-upload); RPC 0xF00D/0xF00E; device data 0xF100; system service state 240;
+upload); RPC 0xF011/0xF012; device data 0xF100; system service state 240;
 file service 120–133; process groups 500/1200.
 
 ## Help

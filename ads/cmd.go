@@ -42,10 +42,14 @@ const (
 	IGrpSymDownload     uint32 = 0xF00A
 	IGrpSymUpload       uint32 = 0xF00B
 	IGrpSymUploadInfo   uint32 = 0xF00C
+	IGrpSymDownload2    uint32 = 0xF00D // SYM_DOWNLOAD2 (TC3)
+	IGrpSymDTUpload     uint32 = 0xF00E // data type blob (TC3)
+	IGrpSymUploadInfo2  uint32 = 0xF00F // upload info v2/v3 (TC3)
 	// Server-defined RPC index groups (no AdsLib support;
-	// wire format is our own convention).
-	IGrpRpcCall        uint32 = 0xF00D
-	IGrpRpcMethodInfo  uint32 = 0xF00E
+	// wire format is our own convention). Moved off the TC3
+	// 0xF00D/0xF00E groups so those serve real ADS protocol.
+	IGrpRpcCall        uint32 = 0xF011
+	IGrpRpcMethodInfo  uint32 = 0xF012
 	IGrpSumupRead      uint32 = 0xF080
 	IGrpSumupWrite     uint32 = 0xF081
 	IGrpSumupReadWrite uint32 = 0xF082

@@ -571,12 +571,12 @@ question: take JSON in/out to be generic? Is there a better solution?
 
 ### Wire reality (investigated 2026-12-27)
 
-- RPC parameters are **binary PLC types**: 0xF00E declares `{DataType, Size}`
-  per parameter — **no names** (`ads/rpcinfo.go`) — and 0xF00D carries raw
+- RPC parameters are **binary PLC types**: 0xF012 declares `{DataType, Size}`
+  per parameter — **no names** (`ads/rpcinfo.go`) — and 0xF011 carries raw
   bytes. `ads.RpcEncodeParam` maps scalars → fixed-width ints/floats,
   STRING/WSTRING → sized char buffers, BIGTYPE → **opaque raw bytes** (structs
   and arrays carry no field schema on the wire).
-- JSON is therefore only self-describing for scalars + STRING. The 0xF00E
+- JSON is therefore only self-describing for scalars + STRING. The 0xF012
   declaration disambiguates JSON numbers per parameter (DINT vs LINT vs REAL),
   so a JSON facade is *feasible* for scalar/STRING methods — but BIGTYPE stays
   opaque (no schema to map into/out of), and positional mapping is the only
@@ -590,7 +590,7 @@ question: take JSON in/out to be generic? Is there a better solution?
 
 1. **Struct-based typed API (recommended candidate).** Mirror the server-side
    `RegisterRpc2` ergonomics on the client: define in/out Go structs, the
-   client reflects over them and converts per the 0xF00E declaration —
+   client reflects over them and converts per the 0xF012 declaration —
    e.g. `InvokeRpcStruct(path, method, in any, outPtr any) error`. Positional
    struct fields map 1:1 to declaration order (names don't exist on the wire).
    Compile-checked shapes, no assertions at call sites, no wire change. Cost:
@@ -1078,6 +1078,50 @@ the 53bdccb client work (TC3 RPC method calls + strings):
   InvokeRpc; plcclient README refreshed (run.ps1 only — run.sh was
   deleted — fixed the realtc_test_symbols.st link, 13-point suite
   list); .gitignore comment fixed; the .st env-var mapping updated.
+
+## PLC data type upload + RPC group move (2026-12-28)
+
+Goal: `client.ListDataTypes()` — the C# `SymbolLoader.Datatypes`
+equivalent (a real PLC shows 29 symbols / 65 data types, see
+`cmd/plcclient/work.md`).
+
+- **RPC index groups moved 0xF00D/0xF00E → 0xF011/0xF012.** Decoding
+  TwinCAT.Ads 8.0.123 showed real firmware claims 0xF00D
+  (SYM_DOWNLOAD2), 0xF00E (SYM_DT_UPLOAD) and 0xF00F (UPLOADINFO2)
+  for its symbol/type system — this stack's custom RPC groups had to
+  move off them (0xF011/0xF012 are free per AdsDef.h). Payloads
+  unchanged; every Go reference uses the named constants, so the move
+  propagated automatically (only comments/message strings needed a
+  sweep). The C++ harness never used the old groups — cxx integration
+  stayed green. Pre-1.0 breaking, sanctioned (VERSION 0.5.0-pre).
+- **Upload info codec** (`ads/uploadinfo.go`): v1 (8 B, 0xF00C), v2
+  (24 B), v3 (64 B, 0xF00F — symbol + data type counts, blob sizes,
+  code page, flags). Server emits v3 with UTF-8 code page 65001 and
+  the 64-bit-platform flag; base types are *not* in the blob (the C#
+  client registers its built-ins when the flag is clear). A 0xF00F
+  read shorter than 64 B is error 1797 (ErrInvalidSize), matching
+  `AdsSymbolicServer`.
+- **Data type blob** (`ads/datatype.go`): `DataTypeEntry` + strict
+  parser/encoder for the 0xF00E wire format (verified against
+  `AdsDataTypeEntry.Unmarshal`): 42-byte header, root strings are
+  bytes+NUL with the u16 lengths in the header only (same convention
+  as the 0xF00C symbol blob), array dims, recursive sub-entries, then
+  flag-gated sections in C# order — GUID, copy mask, methods
+  (skipped via the self-delimiting u32 walk), attributes (two u8
+  lengths, then name/value), enums (u8-length names + Size-byte value
+  images). Opaque trailing sections (refactor/deref/extFlags/
+  softProtect) are tolerated — the entry chain advances by
+  entryLength, which is what real PLCs require.
+- **Server** (`server/typedefs.go`): `AddDataType` registry (deep
+  copy, duplicate/empty-name rejection) + `TypesBlob` chunking that
+  mirrors `TypeEntryMarshaler`: greedy pack, resume by entry index in
+  the offset's low 31 bits (high bit = resume), and the C#
+  42-byte minimum-lookahead stop.
+- **Client** (`client/datatype.go`): `ListDataTypes()` — upload info
+  via 0xF00F with 0xF00C fallback on any failure (C#
+  ReadWithFallback), then the blob in 64 KiB chunks with a stall
+  guard and a final count check. No handle/name caching (types have
+  no handles); `ListSymbols` untouched (benchmark-sensitive).
 
 ## First release checklist
 

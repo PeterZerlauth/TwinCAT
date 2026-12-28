@@ -345,8 +345,8 @@ Added after the original C1–C7 scope, all target-bound (no `ads.Addr`):
   error` for BIGTYPE structs (positional packed members).
 - **`rpc.go` / `rpc_struct.go`** — `InvokeRpc(symbolPath, methodName string,
   in, out any) error` takes struct pointers whose fields map positionally
-  onto the 0xF00E declaration; declarations are learned via 0xF00E and cached,
-  the call rides 0xF00D (CmdReadWrite).
+  onto the 0xF012 declaration; declarations are learned via 0xF012 and cached,
+  the call rides 0xF011 (CmdReadWrite).
 - **`adsfile.go`** — file service (`SysServAccess` equivalent): `OpenFile`,
   `DeleteFile`, `RenameFile`, `FindFirst`, `FindNext`, `Find` (walk).
 - **`startprocess.go`** — `StartProcess(application, directory, commandline

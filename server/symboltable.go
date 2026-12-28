@@ -40,6 +40,10 @@ type SymbolTable struct {
 	mu      sync.Mutex
 	symbols map[string]*Symbol
 	order   []*Symbol // insertion order; order[h-1].Handle == h
+	// types is the named PLC data type registry served
+	// via 0xF00E/0xF00F; typeOrder keeps wire order.
+	types     map[string]*ads.DataTypeEntry
+	typeOrder []*ads.DataTypeEntry
 }
 
 // NewSymbolTable returns an empty table.

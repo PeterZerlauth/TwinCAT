@@ -8,14 +8,14 @@ import (
 )
 
 // RPC method invocation: declarations are learned
-// via 0xF00E; the call rides 0xF00D (CmdReadWrite).
+// via 0xF012; the call rides 0xF011 (CmdReadWrite).
 
 // rpcInfoReadSize is the read size requested for
-// method-info queries (0xF00E).
+// method-info queries (0xF012).
 const rpcInfoReadSize = 1 << 16
 
 // rpcCallReadSize is the read size for method
-// invocations (0xF00D); responses are self-delimiting.
+// invocations (0xF011); responses are self-delimiting.
 const rpcCallReadSize = 1 << 16
 
 // rpcParamInfo is the cached declaration of one RPC
@@ -39,7 +39,7 @@ type rpcKey struct {
 }
 
 // rpcInfoFor returns a method's cached parameter
-// declarations, querying 0xF00E when missing.
+// declarations, querying 0xF012 when missing.
 func (c *Client) rpcInfoFor(key rpcKey) (*rpcMethodInfo, error) {
 	c.stateMu.Lock()
 	info, ok := c.rpcInfo[key]
@@ -84,7 +84,7 @@ func (c *Client) invalidateRpcInfo(key rpcKey) {
 	c.stateMu.Unlock()
 }
 
-// parseRpcMethodInfo parses the 0xF00E declaration
+// parseRpcMethodInfo parses the 0xF012 declaration
 // via the shared ads codec.
 func parseRpcMethodInfo(b []byte) (*rpcMethodInfo, error) {
 	m, err := ads.ParseRpcMethodInfo(b)
@@ -105,7 +105,7 @@ func parseRpcMethodInfo(b []byte) (*rpcMethodInfo, error) {
 	return info, nil
 }
 
-// parseRpcSegments splits a 0xF00D response into
+// parseRpcSegments splits a 0xF011 response into
 // raw return and OUT byte segments.
 func parseRpcSegments(b []byte, info *rpcMethodInfo) ([]byte, [][]byte, error) {
 	r := rpcReader{b: b}
@@ -170,7 +170,7 @@ func (r *rpcReader) take(n uint32) ([]byte, error) {
 // done reports whether the payload is fully consumed.
 func (r *rpcReader) done() bool { return len(r.b) == 0 }
 
-// buildRpcCall assembles the 0xF00D write payload:
+// buildRpcCall assembles the 0xF011 write payload:
 // path, method, then length-prefixed arguments.
 func buildRpcCall(symbolPath, methodName string, args [][]byte) []byte {
 	var b []byte
