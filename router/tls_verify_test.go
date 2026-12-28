@@ -5,10 +5,12 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"math/big"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -189,5 +191,98 @@ func TestTLSPolicyVerifiers(t *testing.T) {
 	}
 	if cfg.VerifyPeerCertificate == nil {
 		t.Error("SharedCA+IgnoreCn: VerifyPeerCertificate not set")
+	}
+}
+
+// startPlainTLSServer handshakes conns on a TLS listener.
+func startPlainTLSServer(t *testing.T, certFile, keyFile string) string {
+	t.Helper()
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		t.Fatalf("load key pair: %v", err)
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{cert}})
+	if err != nil {
+		t.Fatalf("tls listen: %v", err)
+	}
+	t.Cleanup(func() { ln.Close() })
+
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go handshakeAndClose(c)
+		}
+	}()
+	return ln.Addr().String()
+}
+
+// handshakeAndClose runs the server handshake, then closes.
+func handshakeAndClose(c net.Conn) {
+	defer c.Close()
+	if tc, ok := c.(*tls.Conn); ok {
+		_ = tc.Handshake()
+	}
+}
+
+// TestTLSPolicySelfSignedHandshake: pin check over dial.
+// Accepts the pinned cert, refuses any other fingerprint.
+func TestTLSPolicySelfSignedHandshake(t *testing.T) {
+	certFile, keyFile := writeSelfSignedCert(t)
+	addr := startPlainTLSServer(t, certFile, keyFile)
+
+	tc := &TlsConfig{Mode: "SelfSigned", Fingerprint: certFingerprint(t, certFile, keyFile)}
+	cfg, err := tc.TLSPolicy()
+	if err != nil {
+		t.Fatalf("TLSPolicy: %v", err)
+	}
+	conn, err := tls.Dial("tcp", addr, cfg)
+	if err != nil {
+		t.Fatalf("pinned handshake: %v", err)
+	}
+	conn.Close()
+
+	bad := &TlsConfig{Mode: "SelfSigned", Fingerprint: strings.Repeat("00", 32)}
+	cfg, err = bad.TLSPolicy()
+	if err != nil {
+		t.Fatalf("TLSPolicy: %v", err)
+	}
+	if conn, err := tls.Dial("tcp", addr, cfg); err == nil {
+		conn.Close()
+		t.Error("wrong fingerprint accepted, want refusal")
+	}
+}
+
+// TestTLSPolicySharedCAHandshake: chain vs hostname.
+// IgnoreCn skips the hostname; the chain still verifies.
+func TestTLSPolicySharedCAHandshake(t *testing.T) {
+	certFile, keyFile := writeSelfSignedCert(t)
+	addr := startPlainTLSServer(t, certFile, keyFile)
+
+	// IgnoreCn: chain verifies, hostname does not. The
+	// cert doubles as its own CA (shared self-signed cert).
+	ic := &TlsConfig{Mode: "SharedCA", CaFile: certFile, IgnoreCn: true}
+	cfg, err := ic.TLSPolicy()
+	if err != nil {
+		t.Fatalf("TLSPolicy: %v", err)
+	}
+	conn, err := tls.Dial("tcp", addr, cfg)
+	if err != nil {
+		t.Fatalf("IgnoreCn handshake: %v", err)
+	}
+	conn.Close()
+
+	// Without IgnoreCn: the cert's CN is test-router and
+	// it carries no SANs, so dialing the IP must refuse.
+	nc := &TlsConfig{Mode: "SharedCA", CaFile: certFile}
+	cfg, err = nc.TLSPolicy()
+	if err != nil {
+		t.Fatalf("TLSPolicy: %v", err)
+	}
+	if conn, err := tls.Dial("tcp", addr, cfg); err == nil {
+		conn.Close()
+		t.Error("hostname mismatch accepted without IgnoreCn, want refusal")
 	}
 }
