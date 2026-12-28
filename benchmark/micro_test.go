@@ -409,6 +409,54 @@ func BenchmarkRouterDispatchReadLarge(b *testing.B) {
 	}
 }
 
+// BenchmarkRouterDispatchWriteLarge measures a full
+// client->router->server CmdWrite round trip with a large
+// payload: the write_hnd weak-cell path.
+func BenchmarkRouterDispatchWriteLarge(b *testing.B) {
+	for _, size := range []int{64 << 10, 1 << 20} {
+		b.Run(fmt.Sprintf("%dKiB", size>>10), func(b *testing.B) {
+			netID := microNetID(b)
+			r := router.NewRouterWithNetId(netID, "127.0.0.1:0")
+			if err := r.Start(); err != nil {
+				b.Fatalf("start router: %v", err)
+			}
+			defer r.Stop()
+
+			s := server.NewServer("WRBIG", microServerPort)
+			sym, err := s.Table().Add("WRBIG.big", ads.DTBigType, make([]byte, size), true)
+			if err != nil {
+				b.Fatalf("add symbol: %v", err)
+			}
+			conn, err := net.Dial("tcp", r.Address())
+			if err != nil {
+				b.Fatalf("dial router: %v", err)
+			}
+			if err := s.Register(conn); err != nil {
+				b.Fatalf("register server: %v", err)
+			}
+			go func() { _ = s.Serve(conn) }()
+
+			c, err := client.Dial(r.Address())
+			if err != nil {
+				b.Fatalf("dial client: %v", err)
+			}
+			defer c.Close()
+			if err := c.Connect(microNetIDStr, microServerPort); err != nil {
+				b.Fatalf("connect client: %v", err)
+			}
+
+			payload := makePayload(size)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if err := c.WriteByHandle(sym.Handle, payload); err != nil {
+					b.Fatalf("write: %v", err)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkRouterDispatchReadInto compares the full read
 // round trip with and without a decode target: "alloc"
 // allocates a fresh response payload, "into" decodes
