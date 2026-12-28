@@ -152,13 +152,22 @@ func (c *Client) DataTypes() ([]uint32, error) {
 	return out, nil
 }
 
-// ReadSymbol returns the info entry for one symbol
-// (0xF009) and caches it under the handle.
+// ReadSymbol returns the info entry for one symbol.
+// Checks cache first (populated by ListSymbols), then
+// falls back to 0xF009 if not cached.
 func (c *Client) ReadSymbol(name string) (ads.SymbolEntry, error) {
 	handle, err := c.CreateHandle(name)
 	if err != nil {
 		return ads.SymbolEntry{}, err
 	}
+
+	// Check cache first (populated by ListSymbols).
+	c.stateMu.Lock()
+	if entry, ok := c.symInfo[handle]; ok {
+		c.stateMu.Unlock()
+		return *entry, nil
+	}
+	c.stateMu.Unlock()
 
 	req := ads.ReadRequest{IGroup: ads.IGrpSymInfoByNameEx, Size: symbolInfoReadSize}
 	payload := append(req.Encode(), []byte(name)...)
