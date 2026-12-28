@@ -7,27 +7,32 @@ gate.
 
 ## Which is faster?
 
-**The Go client — 1.40× the C++ AdsLib throughput overall** (geomean over
-136 cells, 2026-12-28d run, zero errors):
+**The Go client — 1.41× the C++ AdsLib throughput overall** (geomean over
+136 cells, 2026-12-28e run, zero go/cxx errors):
 
 | Workload | Go vs C++ |
 |---|---|
-| Small payloads (1 B–1 KiB) | **1.69× geomean, up to 2.7×** |
-| Fixed commands (state, deviceinfo, syminfo, list, …) | **1.7–2.0×** (per-command geomeans) |
-| Large payloads (64 KiB–1 MiB) | **0.89× — the gap** (worst cell 0.69×: 64 KiB reads, conc 4) |
-| Notification push rate | parity (0.97×) |
+| Small payloads (1 B–1 KiB) | **1.72× geomean, up to 2.7×** |
+| Fixed commands (state, deviceinfo, syminfo, list, …) | **1.65–1.91×** (per-command geomeans) |
+| Large payloads (64 KiB–1 MiB) | **0.92× — the gap** (worst cell 0.66×: read_name 1 MiB, conc 64) |
+| Notification push rate | parity (0.96×) |
 
 Throughput ratio per workload (Go ÷ C++, geomean per group; green = Go
 faster, red = C++ faster, dashed line = even):
 
 ![Go versus C++ AdsLib throughput ratio per workload - green bars are workloads where the Go client is faster, red bars where C++ is faster](results/parity.svg)
 
-Eight-run trend (throughput panels + parity geomean):
+Nine-run trend (throughput panels + parity geomean):
 
-![Go vs C++ AdsLib throughput and parity geomean trend across eight benchmark runs](results/development.svg)
+![Go vs C++ AdsLib throughput and parity geomean trend across nine benchmark runs](results/development.svg)
+
+**Stack vs stack**: against the C# full-stack baseline (Beckhoff's own
+router + server + client), the Go stack leads 3.2–20.2× per command —
+see the C# full-stack baseline section below.
 
 **Noise and history**: run-to-run swing is ±0.15 on the large cells; the
-four 2026-12-28 runs bracketed the geomean at 1.27 / 1.40 / 1.35 / 1.40.
+five 2026-12-28 runs bracketed the geomean at 1.27 / 1.40 / 1.35 /
+1.40 / 1.41.
 Those runs sit under a 4-core thermal cap (`GOMAXPROCS=4`) that flattens
 the Go side's conc=64 cells while the cap-immune C++ client stays flat —
 a fairness caveat, not a regression. Before 2026-12-28 the geomean was
@@ -66,14 +71,17 @@ on demand via `benchmark/cs/build.sh` (offline after the first NuGet restore).
   sequence — see `sweep_ops.go` (Go) and `cxx/bench_client.cpp` (C++).
 - **Wire parity**: the public C API can't express name-tail READs
   (0xF004/0xF009), so the C++ client hand-builds `AmsRequest` frames
-  byte-for-byte; the Go client matches via its public API + `SymbolInfo`.
+  byte-for-byte; the Go client matches via its public API + `ReadSymbol`.
   One router per worker mirrors AdsLib's one-in-flight-request-per-port model.
 - **Measurement**: closed-loop workers, each with its own connection;
   warmup discarded; `ops/s = total ops / window`; nearest-rank percentiles
   over merged per-op latencies; `-race` off.
-- **Results**: dated CSVs in `results/` (272 rows = 136 cells × 2 clients,
-  columns `client,command,size,concurrency,ops_per_sec,p50_us,p99_us,errors`).
-  `control` was dropped 2026-12-28 and is excluded from the graph.
+- **Results**: dated CSVs in `results/` (latest run: 387 rows = 136 go +
+  140 cxx + 111 cs cells, columns
+  `client,command,size,concurrency,ops_per_sec,p50_us,p99_us,errors`).
+  The pristine C++ harness still measures `control` (the Go sweep has no
+  counterpart); every graph and parity number excludes it, as they always
+  have.
 
 ### C# full-stack baseline
 
@@ -99,9 +107,32 @@ to that point — so the cs baseline ends at the first such cell. Reads,
 notifications, and all sub-1 MiB writes are captured. See
 `deep_dive_cpp_vs_go.md` §5 for the topology rationale.
 
+Measured results (2026-12-28e run; geomean over each command's measured
+cells — the sweep stops at the 1 MiB write drop, so `rw_hnd` and
+`write_name` carry no 1 MiB cells and `write_hnd` is missing one):
+
+| Command | C# full stack | Go stack | Go ÷ C# |
+|---|---|---|---|
+| deviceinfo | 15.7k ops/s | 82.8k ops/s | 5.3× |
+| state | 19.5k | 85.8k | 4.4× |
+| hnd_by_name | 18.7k | 85.4k | 4.6× |
+| notify | 4.58k | 28.5k | 6.2× |
+| notify_push | 800 pushes/s | 7.46k | 9.3× |
+| read_hnd | 7.75k | 26.1k | 3.4× |
+| read_name | 1.26k | 25.5k | 20.2× |
+| write_hnd | 11.9k | 37.5k | 3.2× |
+| write_name | 4.82k | 53.5k | 11.1× |
+| rw_hnd | 13.9k | 45.7k | 3.3× |
+
+The Go column runs the same shared fixture the C++ column uses (one Go
+router + server), so this is stack-vs-stack, not client-vs-client: the C#
+side brings its own router and server in one process. The vendor stack
+runs 3–6× behind on ordinary commands and 11–20× behind on name-based
+operations.
+
 ## Microbenchmarks
 
 In-process `testing.B` benchmarks (build tag `benchmark`): frame
 encode/decode, symbol lookups, server handler paths, and full
 router-dispatch round trips including large-payload read/write. Run with
-`go test -tags benchmark ./benchmark/` (15 benchmarks).
+`go test -tags benchmark ./benchmark/` (16 benchmarks).
