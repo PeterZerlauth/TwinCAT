@@ -10,12 +10,17 @@ import (
 	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/logging"
 )
 
 // Client is a synchronous ADS client bound to one router.
 // Create with NewClient or Dial; unusable zero value.
 type Client struct {
 	conn net.Conn
+
+	// log is this client's own protocol logger, off by
+	// default; assigned once in NewClient, never nil.
+	log *logging.Logger
 
 	// reqMu allows one outstanding request per client.
 	reqMu sync.Mutex
@@ -62,6 +67,7 @@ type Client struct {
 // dials the router lazily; Dial connects up front.
 func NewClient() *Client {
 	return &Client{
+		log:        logging.New(),
 		timeout:    ads.DefaultTimeout,
 		resp:       make(chan ads.Frame, 16),
 		closedCh:   make(chan struct{}),
@@ -72,6 +78,10 @@ func NewClient() *Client {
 		notifies:   make(map[uint32]chan ads.Sample),
 	}
 }
+
+// Logging turns this client's protocol logging on or
+// off; off by default. Console (stderr) output only.
+func (c *Client) Logging(on bool) { c.log.Enable(on) }
 
 // Timeout returns the current per-request deadline.
 func (c *Client) Timeout() time.Duration {
@@ -123,6 +133,9 @@ func (c *Client) Connect(netId string, port uint16) error {
 	c.connected = true
 	c.stateMu.Unlock()
 
+	if c.log.Enabled() {
+		c.log.Logf("target=%s port=%d", nid, port)
+	}
 	c.reset()
 	return nil
 }
@@ -146,6 +159,9 @@ func (c *Client) reset() {
 // and future requests. Safe to call repeatedly.
 func (c *Client) Close() error {
 	c.closeOnce.Do(func() {
+		if c.log.Enabled() {
+			c.log.Logf("closing")
+		}
 		c.stateMu.Lock()
 		c.connected = false
 		conn := c.conn
@@ -231,6 +247,9 @@ func (c *Client) requestSplit(
 	if n != len(frame) {
 		return ads.Header{}, nil, io.ErrShortWrite
 	}
+	if c.log.Enabled() {
+		c.log.Logf("-> cmd=0x%04X len=%d invokeId=%d", cmd, hdr.Length, hdr.InvokeId)
+	}
 
 	c.armRespTimer(timeout)
 	defer c.respTimer.Stop()
@@ -239,6 +258,10 @@ func (c *Client) requestSplit(
 		case f := <-c.resp:
 			if f.Header.InvokeId != hdr.InvokeId {
 				continue // stale frame from a timed-out request
+			}
+			if c.log.Enabled() {
+				c.log.Logf("<- invokeId=%d flags=0x%X err=0x%X len=%d",
+					f.Header.InvokeId, f.Header.StateFlags, f.Header.ErrorCode, len(f.Payload))
 			}
 			if f.Header.StateFlags != ads.StateFlagResponse {
 				return ads.Header{}, nil, ads.Check(

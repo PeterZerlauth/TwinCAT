@@ -119,6 +119,10 @@ func (c *Client) portConnect() error {
 		return fmt.Errorf("client: PortConnect: %w", err)
 	}
 
+	if c.log.Enabled() {
+		c.log.Logf("router=%s port=%d", netId, port)
+	}
+
 	c.stateMu.Lock()
 	c.netId = netId
 	c.port = port
