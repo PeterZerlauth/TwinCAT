@@ -19,6 +19,12 @@ type amsConn struct {
 	// isTLS: TLS conns use headerless frames (no TCP header).
 	isTLS bool
 
+	// writeBuf is the reused outbound-frame buffer for
+	// the non-TLS path; guarded by writeMu, so only one
+	// writer touches it at a time. Skips the per-frame
+	// make on the forward/response hot path.
+	writeBuf []byte
+
 	// claimedPort is the client's claimed port for
 	// pushes; deliverPush restores it. Guarded by r.mu.
 	claimedPort uint16
@@ -33,7 +39,11 @@ func writeFrame(c *amsConn, hdr ads.Header, payload []byte) error {
 		_, err := c.Write(ads.EncodeFrameSecure(hdr, payload))
 		return err
 	}
-	_, err := c.Write(ads.EncodeFrame(hdr, payload))
+	// Reuse the per-conn buffer: EncodeFrame is
+	// EncodeFrameSplit(hdr, payload, nil).
+	frame := ads.EncodeFrameSplitInto(c.writeBuf, hdr, payload, nil)
+	c.writeBuf = frame
+	_, err := c.Write(frame)
 	return err
 }
 
