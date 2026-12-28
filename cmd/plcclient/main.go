@@ -252,11 +252,11 @@ func parseValue(dt uint32, s string) (any, error) {
 		return u, nil
 	}
 	// Integer family; EncodeValue range-checks the int.
-	n, err := strconv.ParseInt(s, 0, 64)
+	n, err := strconv.ParseInt(s, 0, 0)
 	if err != nil {
 		return nil, fmt.Errorf("want a number")
 	}
-	return int(n), nil
+	return n, nil
 }
 
 // parseHex decodes 0x-prefixed or bare hex byte strings.
