@@ -98,15 +98,19 @@ cat > config.json <<'EOF'
   }
 }
 EOF
-go run ./cmd/adsrouter -config config.json
+go run ./cmd/router -config config.json
 
 # 2. Server — registers on the local router and serves a small sample
 #    symbol table (MAIN.byByte, MAIN.iInt, …) on AMS port 26000.
-go run ./cmd/adsserver -port 26000
+go run ./cmd/server -port 26000
 
 # 3. Client — demo that reads and writes MAIN.byByte on that server.
-go run ./cmd/adsclient
+go run ./cmd/client
 ```
+
+Each tool under `cmd/` is its own Go module as well — `cd cmd/router`
+and `go run .` behaves the same way; the `go.work` at the repo root
+ties the tools to the library module.
 
 ## Usage
 
@@ -129,15 +133,15 @@ The server side is just as small — `server.NewServer`, `Table().Add(...)`,
 `Serve` — and the full API surface is documented in the
 [per-package READMEs](#documentation).
 
-### adsrouter (AMS router CLI)
+### router (AMS router CLI)
 
-`cmd/adsrouter` is the standalone router binary. Full console help —
+`cmd/router` is the standalone router binary. Full console help —
 CLI flags, the complete config schema (listener, Secure ADS TLS block,
 `RemoteConnections` routes) and examples — is built in:
 
 ```bash
-adsrouter -h        # or /h, -help, /help, help
-adsrouter -config /etc/ads/router.json -log -4   # debug frames
+router -h        # or /h, -help, /help, help
+router -config /etc/ads/router.json -log -4   # debug frames
 ```
 
 Without `-config`, a missing `./config.json` runs zero-config
@@ -153,6 +157,9 @@ go test -tags cxx ./integration/...    # C++ AdsLib + AdsTool harnesses
 staticcheck ./...                      # static analysis (CI runs it on Linux)
 golangci-lint run                      # lint gate (CI runs it on Linux)
 ```
+
+The `cmd/` tools are separate Go modules, so CI runs the same gate
+(vet, build, lint, tests) inside each one as well.
 
 CI fails the run if a C++ harness test skips — a green suite means the
 Beckhoff clients really ran. Details:
@@ -196,7 +203,7 @@ working under Peter's direction — the commit history shows the split.
 - Go type-system reflection codec: register symbols straight from a Go type
   (`AddReflectSymbol`), with live pointer binding.
 - Protocol logging migrated to `slog.Level`: loggers are silent by
-  default; `Logging(slog.LevelDebug)` (or `adsrouter -log -4`) turns
+  default; `Logging(slog.LevelDebug)` (or `router -log -4`) turns
   frame logging on.
 - RPC registration consolidated onto `RegisterRpc`; docs refresh.
 

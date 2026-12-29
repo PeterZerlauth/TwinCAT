@@ -35,7 +35,7 @@ func main() {
 	}
 
 	config := &explicitString{val: "config.json"}
-	level := flag.Int("log", int(slog.LevelInfo), "Set protocol log level as a slog.Level int (-4=Debug prints, 0+=silent)")
+	level := flag.Int("log", int(slog.LevelInfo), "Set protocol log level (slog.Level int; -4=Debug prints, 0+=silent)")
 	flag.Var(config, "config", "Router configuration JSON")
 	flag.Usage = func() { printUsage(os.Stderr) }
 	flag.Parse()
@@ -43,7 +43,7 @@ func main() {
 	// An explicitly named config file must exist; the
 	// default config.json may be absent (zero-config).
 	if err := run(config.val, *level, config.visited); err != nil {
-		fmt.Fprintf(os.Stderr, "adsrouter: %v\n\n", err)
+		fmt.Fprintf(os.Stderr, "router: %v\n\n", err)
 		printUsage(os.Stderr)
 		os.Exit(1)
 	}

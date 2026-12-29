@@ -24,16 +24,16 @@ func wantHelp(args []string) bool {
 
 // printUsage writes the full console help to w.
 func printUsage(w io.Writer) {
-	fmt.Fprint(w, usageText)
+	_, _ = fmt.Fprint(w, usageText)
 }
 
 // usageText is the complete console help: CLI flags, the
 // full config schema, notes and examples.
-const usageText = `adsrouter — Go AMS router (TwinCAT ADS protocol)
+const usageText = `router — Go AMS router (TwinCAT ADS protocol)
 
 Usage:
-  adsrouter [-config <file>] [-log <level>]
-  adsrouter -h | -help | /h | /help | help
+  router [-config <file>] [-log <level>]
+  router -h | -help | /h | /help | help
 
 Flags:
   -config <file>    Router configuration JSON (default: config.json).
@@ -91,7 +91,7 @@ Notes:
   - Stop with Ctrl-C or SIGTERM.
 
 Examples:
-  adsrouter                             # ./config.json, plain AMS
-  adsrouter -config /etc/ads/router.json -log -4   # debug frames
-  adsrouter -config tunnel.json         # routes to a remote PLC
+  router                             # ./config.json, plain AMS
+  router -config /etc/ads/router.json -log -4   # debug frames
+  router -config tunnel.json         # routes to a remote PLC
 `

@@ -70,7 +70,6 @@ func main() {
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(sig)
 
 	go func() {
 		<-sig
@@ -82,6 +81,7 @@ func main() {
 	// Start registers on the router and blocks until
 	// Stop (signal) or the conn dies.
 	if err := s.Start(); err != nil {
+		signal.Stop(sig)
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

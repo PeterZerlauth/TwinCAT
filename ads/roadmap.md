@@ -367,7 +367,7 @@ The `ads/` stack uses a protocol logger (`logging.Logger`) gated by Go's
   without an API change.
 - Each of `client.Client`, `router.Router`, and `server.Server` exposes a
   `Logging(level slog.Level)` method delegating to `SetLevel`;
-  `cmd/adsrouter -log <level>` passes a slog.Level int through
+  `cmd/router -log <level>` passes a slog.Level int through
   (`-log -4` for debug frames, default 0 = silent).
 - Tests use the same levels: `slog.LevelDebug` to verify verbose output,
   `slog.LevelError` to verify silence when logging is suppressed.

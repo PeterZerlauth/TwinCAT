@@ -61,7 +61,7 @@ Use `StartWithRouter("host:port")` for a router elsewhere (the address is
 the router's, not the server's own port). To embed the server in your own
 listener — TLS, unix socket, an accepted conn — use `Register(conn)` +
 `Serve(conn)`, or `HandleFrame` for a single frame exchange. A runnable
-example lives in `cmd/adsserver`.
+example lives in `cmd/server`.
 
 ## Lifecycle
 

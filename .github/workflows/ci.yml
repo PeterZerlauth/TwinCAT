@@ -53,23 +53,38 @@ jobs:
             exit 1
           fi
 
+      # The cmd/ tools are separate Go modules (tied to the root by the
+      # checked-in go.work); ./... patterns never cross module boundaries,
+      # so every gate step loops over them explicitly.
       - name: staticcheck
         if: runner.os == 'Linux'
+        shell: bash
         run: |
           go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
-          "$(go env GOPATH)/bin/staticcheck" ./...
+          sc="$(go env GOPATH)/bin/staticcheck"
+          "$sc" ./...
+          for tool in client router server; do (cd "cmd/$tool" && "$sc" ./...); done
 
       - name: golangci-lint
         if: runner.os == 'Linux'
+        shell: bash
         run: |
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
-          "$(go env GOPATH)/bin/golangci-lint" run
+          gl="$(go env GOPATH)/bin/golangci-lint"
+          "$gl" run
+          for tool in client router server; do (cd "cmd/$tool" && "$gl" run); done
 
       - name: go vet
-        run: go vet ./...
+        shell: bash
+        run: |
+          go vet ./...
+          for tool in client router server; do (cd "cmd/$tool" && go vet ./...); done
 
       - name: go build
-        run: go build ./...
+        shell: bash
+        run: |
+          go build ./...
+          for tool in client router server; do (cd "cmd/$tool" && go build ./...); done
 
       # The C++ harness tests are gated behind the `cxx` build tag (they need
       # prebuilt C++ binaries), so this plain pass covers everything that
@@ -83,6 +98,9 @@ jobs:
         run: |
           set -o pipefail
           go test -json -race -count=1 ./... | tee gotest.json
+          for tool in client router server; do
+            (cd "cmd/$tool" && go test -json -race -count=1 ./... | tee -a "$GITHUB_WORKSPACE/gotest.json")
+          done
 
       # Publishes every test case as a check run on the commit. Runs even
       # when tests fail (so the report shows which ones failed); skipped if

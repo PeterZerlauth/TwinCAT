@@ -28,7 +28,7 @@ go get github.com/PeterZerlauth/TwinCAT
 ```
 
 Then `import "github.com/PeterZerlauth/TwinCAT/router"`, or run the
-standalone service straight from a checkout: `go run ./cmd/adsrouter
+standalone service straight from a checkout: `go run ./cmd/router
 -config config.json`.
 
 ### Executing program
@@ -43,7 +43,7 @@ cat > config.json <<'EOF'
   }
 }
 EOF
-go run ./cmd/adsrouter -config config.json
+go run ./cmd/router -config config.json
 ```
 
 ```go

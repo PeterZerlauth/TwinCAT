@@ -15,3 +15,7 @@ integration/client/build/
 
 # Vendored C++ adstool build output (tools/build-adstool.sh).
 /build/
+# Built tool binaries (go build inside the per-tool modules).
+/cmd/client/client
+/cmd/router/router
+/cmd/server/server
