@@ -21,6 +21,9 @@ end-to-end by Beckhoff's own C++ AdsLib and AdsTool CLI.
   - [Executing program](#executing-program)
 - [Usage](#usage)
   - [Go libraries](#go-libraries)
+  - [Protocol logging](#protocol-logging)
+  - [RPC methods](#rpc-methods)
+  - [Listing symbols](#listing-symbols)
 - [Testing](#testing)
 - [Help](#help)
 - [Documentation](#documentation)
@@ -133,6 +136,94 @@ The server side is just as small — `server.NewServer`, `Table().Add(...)`,
 `Serve` — and the full API surface is documented in the
 [per-package READMEs](#documentation).
 
+### Protocol logging
+
+`client.Client`, `server.Server` and `router.Router` each carry a
+`Logging(level slog.Level)` setter. Loggers are **silent by default** and
+gate inverted — only levels *below* Info print — so `slog.LevelDebug` is
+the setting that turns frame logging on:
+
+```go
+s.Logging(slog.LevelDebug) // server: log every request
+c.Logging(slog.LevelDebug) // client: log every request/response
+```
+
+When on, each side prints to stderr prefixed with the calling function:
+the router logs every inbound frame as `[dispatch]` (target NetId:port,
+command, payload length, invoke id) plus its UDP discovery/ADDROUTE
+exchanges; the server logs each request (`req src=… cmd=… len=…`); the
+client logs `->` requests and `<-` responses, including the first 12
+bytes of each response payload in hex. The hot path is guarded by
+`Enabled()`, so a silent logger costs nothing.
+
+`cmd/router` exposes this as a flag (`-log` takes a `slog.Level` int):
+
+```bash
+router -config config.json -log -4   # debug frames
+```
+
+`cmd/server` and `cmd/client` have no log flag; use the library setters.
+
+### RPC methods
+
+A Go function becomes a PLC-style RPC method with `server.RegisterRpc`,
+which reflects over the handler's signature to build the parameter
+declaration. Handlers take 0 or 1 return values and only scalar types —
+`bool`, `int8/16/32/64`, `uint8/16/32/64`, `float32/64`, and fixed
+`[N]byte`/`[N]uint16` for STRING/WSTRING (a bare `string` has no buffer
+size and is rejected; variadic handlers too):
+
+```go
+server.RegisterRpc(s, "MAIN.calc", "Sum",
+    func(a, b int32) int32 { return a + b })
+```
+
+On the client, `InvokeRpc` maps struct fields positionally onto the
+declaration — the first `out` field receives the return value, pass `nil`
+for a side the method does not have. The parameter declaration (index
+group 0xF012) is fetched once per method and cached, so repeat calls go
+straight to the 0xF011 invoke:
+
+```go
+type sumIn struct{ A, B int32 }
+type sumOut struct{ Ret int32 }
+
+var out sumOut
+err := c.InvokeRpc("MAIN.calc", "Sum", &sumIn{A: 3, B: 4}, &out)
+// out.Ret == 7
+```
+
+For method calls against a real TC3 PLC (instead of a Go server),
+`InvokeRpcMethod` uses the TC3 `"<symbol>#<method>"` handle and a single
+0xF005 read/write instead.
+
+### Listing symbols
+
+`ListSymbols` walks the symbol upload index groups — 0xF00B for the blob
+size, then the 0xF00C blob — and returns the device's whole symbol table:
+name, PLC type name, data type, size, offset, comment and PLC attributes
+per entry. It also populates the client's name cache, so later
+`ReadSymbol` calls are served without a wire round trip:
+
+```go
+entries, err := c.ListSymbols()
+for _, e := range entries {
+    fmt.Printf("%s %s size=%d\n", e.Name, e.Type, e.Size)
+}
+```
+
+`ListDataTypes` does the same for the named PLC data types (structs,
+enums, arrays) served via 0xF00E/0xF00F, reading large blobs in chunks;
+servers without a type registry return no entries:
+
+```go
+types, err := c.ListDataTypes()
+```
+
+Server-side, the table is built with `s.AddSymbol(...)` /
+`s.AddReflectSymbol(...)` (register straight from a Go type) and named
+types with `s.AddDataType(...)` — see [server/README.md](server/README.md).
+
 ### router (AMS router CLI)
 
 `cmd/router` is the standalone router binary. Full console help —
@@ -197,8 +288,11 @@ working under Peter's direction — the commit history shows the split.
 
 ## Version History
 
-### Unreleased (2026-12-28)
+### Unreleased (2026-12-29)
 
+- Router answers ADS broadcast search on UDP :48899 (discovery and
+  ADDROUTE share one socket; `cmd/router` enables it by default).
+- README: protocol-logging, RPC and symbol-listing guides.
 - Zero-allocation `Into` read/write family (`ReadByNameInto`,
   `ReadByHandleInto`, `ReadWriteInto`).
 - Go type-system reflection codec: register symbols straight from a Go type
