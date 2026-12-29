@@ -187,13 +187,16 @@ type RemoteConn struct {
     Address string `json:"Address"` // hostname (DNS) or IPv4 dotted-decimal
     NetId   string `json:"NetId"`   // remote AMS NetId
     Type    string `json:"Type"`    // "TCP_IP" only, for now
+
+    DialTimeoutMs int // optional per-route dial bound (ms); 0 = 10s default
 }
 ```
 
 Validation at startup: NetId parses strictly (error otherwise); `Type` must be
 `"TCP_IP"`; `TcpPort` default 48898; duplicate NetIds in RemoteConnections
-rejected. Routes from `RemoteConnections` seed the route table (R3) — the
-dispatcher dials `Address:48898` on first use for that NetId.
+rejected; negative `DialTimeoutMs` rejected. Routes from `RemoteConnections`
+seed the route table (R3) — the dispatcher dials `Address:48898` on first use
+for that NetId.
 
 CLI (in `cmd/adsrouter`): just `--config <file>`. No `--netid`/`--route`
 flags — everything comes from the config file.
@@ -362,3 +365,22 @@ The following items were identified during review:
   - Note: the initial guard keyed on `src.port`'s kind, which wrongly dropped
     every server push (a server conn's `conn.port` is its pool port); fixed by
     checking `ownsServerPort`. Caught by the C++ integration harness.
+
+- [x] **H5: Bounded Route Establishment** (Priority: Medium)
+  - `exchangeTlsConnectInfo` read the server's connect-info response with no
+    deadline: a peer that completes the TLS handshake but stalls there left
+    `dialing` set forever — the route wedged (later requests waited ~30 s,
+    then got `ErrMissingRoute`) and the dial goroutine leaked.
+  - The 10 s dial bound was also a single package constant, while AdsLib
+    clients give up on a request after ~5 s (`AmsPort.h` `DEFAULT_TIMEOUT =
+    5000`), so a hung dial always lost the race: the client saw its own
+    `0x745` instead of the router's precise error code.
+  - Implemented: `dialTLS` sets a deadline around the connect-info exchange
+    (cleared on success, so AMS traffic stays unbounded); routes carry a
+    per-route bound, overridable via the config field `DialTimeoutMs`
+    (default 10 s unchanged), covering TCP connect, TLS handshake, and the
+    exchange. Beckhoff's own reference keeps connect (20 s) deliberately
+    above request (5 s) timeout — the knob lets operators facing flaky
+    endpoints drop below the client budget. Tests:
+    `TestRouteDialTimeoutFastFail`, `TestRouteTLSDialBoundsExchange`,
+    `TestLoadRoutesDialTimeout`.

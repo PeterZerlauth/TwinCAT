@@ -16,15 +16,17 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// dialTimeout bounds a single remote dial attempt.
+// dialTimeout is the default remote dial bound; a
+// route may override it (config DialTimeoutMs).
 const dialTimeout = 10 * time.Second
 
 // route is one route-table entry: the path to a
 // remote router. The conn is dialed lazily.
 type route struct {
-	netId   ads.NetId  // remote NetId
-	gateway string     // host or host:port of the remote router
-	tls     *TlsConfig // nil for plain TCP, non-nil for TLS (Secure ADS)
+	netId       ads.NetId     // remote NetId
+	gateway     string        // host or host:port of the remote router
+	tls         *TlsConfig    // nil for plain TCP, non-nil for TLS (Secure ADS)
+	dialTimeout time.Duration // per-route dial bound; 0 uses the default
 
 	mu      sync.Mutex
 	conn    *amsConn // nil until connected
@@ -36,6 +38,14 @@ type route struct {
 	owner *Router
 }
 
+// timeout returns the route's effective dial bound.
+func (rt *route) timeout() time.Duration {
+	if rt.dialTimeout > 0 {
+		return rt.dialTimeout
+	}
+	return dialTimeout
+}
+
 // AddRoute registers a route to the remote NetId via
 // a gateway; dial failures are not fatal.
 func (r *Router) AddRoute(netId ads.NetId, gateway string) error {
@@ -45,6 +55,15 @@ func (r *Router) AddRoute(netId ads.NetId, gateway string) error {
 // AddRouteWithTLS registers a route with optional
 // TLS; dial failures are not fatal.
 func (r *Router) AddRouteWithTLS(netId ads.NetId, gateway string, tlsConfig *TlsConfig) error {
+	return r.addRoute(netId, gateway, tlsConfig, dialTimeout)
+}
+
+// addRoute registers a route with an explicit dial
+// bound; dial failures are not fatal.
+func (r *Router) addRoute(netId ads.NetId, gateway string, tlsConfig *TlsConfig, timeout time.Duration) error {
+	if timeout <= 0 {
+		timeout = dialTimeout
+	}
 	// Secure routes default to the TLS port (AdsLib
 	// GatewayConfig rule); plain routes to 48898.
 	defaultPort := DefaultTcpPort
@@ -56,10 +75,11 @@ func (r *Router) AddRouteWithTLS(netId ads.NetId, gateway string, tlsConfig *Tls
 	rt, ok := r.routes[netId]
 	if !ok {
 		rt = &route{
-			netId:   netId,
-			gateway: gw,
-			tls:     tlsConfig,
-			owner:   r,
+			netId:       netId,
+			gateway:     gw,
+			tls:         tlsConfig,
+			dialTimeout: timeout,
+			owner:       r,
 		}
 		r.routes[netId] = rt
 		rt.refs = 1
@@ -134,7 +154,7 @@ func (rt *route) ensureConn() (*amsConn, error) {
 			rt.mu.Unlock()
 			select {
 			case <-ch:
-			case <-time.After(dialTimeout + 5*time.Second):
+			case <-time.After(rt.timeout() + 5*time.Second):
 			}
 			continue
 		}
@@ -187,7 +207,7 @@ func (rt *route) dial() (*amsConn, error) {
 		return c, nil
 	}
 
-	c, err := net.DialTimeout("tcp", rt.gateway, dialTimeout)
+	c, err := net.DialTimeout("tcp", rt.gateway, rt.timeout())
 	if err != nil {
 		return nil, &dialError{err: err}
 	}
@@ -204,17 +224,20 @@ func (rt *route) dialTLS() (*amsConn, error) {
 
 	// Dial with TLS; the peer certificate is verified
 	// during the handshake (pin or CA chain, per mode).
-	tlsConn, err := tls.DialWithDialer(&net.Dialer{Timeout: dialTimeout}, "tcp", rt.gateway, tlsCfg)
+	tlsConn, err := tls.DialWithDialer(&net.Dialer{Timeout: rt.timeout()}, "tcp", rt.gateway, tlsCfg)
 	if err != nil {
 		return nil, fmt.Errorf("tls dial: %w", err)
 	}
 
-	// Perform the TlsConnectInfo handshake
-	// (client half).
+	// Bound the connect-info exchange so a stalled
+	// peer cannot wedge the route forever.
+	_ = tlsConn.SetDeadline(time.Now().Add(rt.timeout()))
 	if err := exchangeTlsConnectInfo(tlsConn, rt.owner.netId, rt.tls); err != nil {
 		_ = tlsConn.Close()
 		return nil, err
 	}
+	// AMS traffic itself is unbounded; clear the deadline.
+	_ = tlsConn.SetDeadline(time.Time{})
 
 	return &amsConn{Conn: tlsConn, isRoute: true, isTLS: true}, nil
 }

@@ -1,6 +1,7 @@
 package router
 
 import (
+	"crypto/tls"
 	"errors"
 	"net"
 	"strings"
@@ -196,5 +197,113 @@ func TestAddDelRouteConcurrent(t *testing.T) {
 	wg.Wait()
 	if n := r.RouteCount(); n != 0 {
 		t.Fatalf("RouteCount = %d after independent pairs, want 0", n)
+	}
+}
+
+// TestRouteDialTimeoutFastFail: a short per-route bound
+// caps a hung TLS handshake at the bound.
+func TestRouteDialTimeoutFastFail(t *testing.T) {
+	// Accept-and-hold listener: TCP connects, then silence.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	var mu sync.Mutex
+	var held []net.Conn
+	t.Cleanup(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range held {
+			c.Close()
+		}
+	})
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			held = append(held, c)
+			mu.Unlock()
+		}
+	}()
+
+	certFile, keyFile := writeSelfSignedCert(t)
+	tlsCfg := &TlsConfig{Mode: "SelfSigned", Fingerprint: certFingerprint(t, certFile, keyFile)}
+
+	r := newTestRouter()
+	start := time.Now()
+	err = r.addRoute(remoteNetId, ln.Addr().String(), tlsCfg, 300*time.Millisecond)
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("addRoute to a silent peer: want error, got nil")
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("dial took %v, want it capped near 300ms", elapsed)
+	}
+	var de *dialError
+	if !errors.As(err, &de) || !de.tls {
+		t.Fatalf("err = %v, want a TLS dialError", err)
+	}
+}
+
+// TestRouteTLSDialBoundsExchange: a peer that handshakes
+// but stalls connect-info must not wedge the route.
+func TestRouteTLSDialBoundsExchange(t *testing.T) {
+	certFile, keyFile := writeSelfSignedCert(t)
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{cert}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	var mu sync.Mutex
+	var held []net.Conn
+	t.Cleanup(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range held {
+			c.Close()
+		}
+	})
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				// Handshake, then stall: never answer the
+				// client's TlsConnectInfo request.
+				if tc, ok := c.(*tls.Conn); ok {
+					_ = tc.Handshake()
+				}
+				mu.Lock()
+				held = append(held, c)
+				mu.Unlock()
+			}(c)
+		}
+	}()
+
+	r := newTestRouter()
+	tlsCfg := &TlsConfig{Mode: "SelfSigned", Fingerprint: certFingerprint(t, certFile, keyFile)}
+	start := time.Now()
+	err = r.addRoute(remoteNetId, ln.Addr().String(), tlsCfg, 300*time.Millisecond)
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("addRoute to a stalling peer: want error, got nil")
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("dial took %v, want the exchange capped near 300ms", elapsed)
+	}
+	if !strings.Contains(err.Error(), "tls connect info") {
+		t.Fatalf("err = %v, want a connect-info exchange failure", err)
 	}
 }

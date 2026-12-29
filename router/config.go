@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
@@ -63,11 +64,12 @@ func (t *TlsConnConfig) ToRuntime() *TlsConfig {
 
 // RemoteConn is one entry of the router's route table.
 type RemoteConn struct {
-	Name    string         `json:"Name"`          // label
-	Address string         `json:"Address"`       // hostname (DNS) or IPv4 dotted-decimal
-	NetId   string         `json:"NetId"`         // remote AMS NetId
-	Type    string         `json:"Type"`          // "TCP_IP" (the only supported type)
-	Tls     *TlsConnConfig `json:"Tls,omitempty"` // Secure ADS: TLS for this route
+	Name          string         `json:"Name"`                    // label
+	Address       string         `json:"Address"`                 // hostname (DNS) or IPv4 dotted-decimal
+	NetId         string         `json:"NetId"`                   // remote AMS NetId
+	Type          string         `json:"Type"`                    // "TCP_IP" (the only supported type)
+	Tls           *TlsConnConfig `json:"Tls,omitempty"`           // Secure ADS: TLS for this route
+	DialTimeoutMs int            `json:"DialTimeoutMs,omitempty"` // per-route dial bound in ms
 }
 
 // RouterConfig is the on-disk router JSON config shape.
@@ -144,6 +146,9 @@ func (c *RouterConfig) validate() error {
 				return fmt.Errorf("router: RemoteConnections[%d] (%s): Tls: %w", i, rc.Name, err)
 			}
 		}
+		if rc.DialTimeoutMs < 0 {
+			return fmt.Errorf("router: RemoteConnections[%d] (%s): DialTimeoutMs must not be negative", i, rc.Name)
+		}
 		netId, err := ads.ParseNetId(rc.NetId)
 		if err != nil {
 			return fmt.Errorf("router: RemoteConnections[%d] (%s): %w", i, rc.Name, err)
@@ -195,6 +200,7 @@ func (c *RouterConfig) LoadRoutes(r *Router) {
 		if err != nil {
 			continue // unreachable: ParseConfig validated
 		}
-		_ = r.AddRouteWithTLS(netId, rc.Address, rc.Tls.ToRuntime())
+		timeout := time.Duration(rc.DialTimeoutMs) * time.Millisecond
+		_ = r.addRoute(netId, rc.Address, rc.Tls.ToRuntime(), timeout)
 	}
 }

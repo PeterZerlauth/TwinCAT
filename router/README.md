@@ -100,12 +100,19 @@ explicit values are kept.
         "Address": "192.168.1.20",
         "NetId": "192.168.1.20.1.1",
         "Type": "TCP_IP",
-        "Tls": { ... }            // optional per-route Secure ADS
+        "Tls": { ... },            // optional per-route Secure ADS
+        "DialTimeoutMs": 0         // optional per-route dial bound (ms)
       }
     ]
   }
 }
 ```
+
+`DialTimeoutMs` (milliseconds) overrides the default 10 s route-dial bound
+per route; it covers the TCP connect, the TLS handshake, and the
+connect-info exchange. AdsLib clients give up on a request after ~5 s, so a
+lower bound lets the router's precise AMS error code reach them before their
+own timeout fires.
 
 See [`../config.json.example`](../config.json.example) for a runnable full
 example (two remote routes).
