@@ -1458,8 +1458,7 @@ Unidirectional routes, SecureOnly, Disable-listener toggles, and
 connection Logging — so no spec re-research is needed. What remains
 for *full* Secure ADS parity is the list below. Already shipped
 (S1–S4, `SECURE_ADS_SPEC.md` §13): SSC/fingerprint + SharedCA modes,
-IgnoreCn, inbound credentials (`AllowedUsers`) + route-add auth, and
-per-route `DialTimeoutMs`.
+IgnoreCn, inbound credentials (`AllowedUsers`) + route-add auth.
 
 - [ ] **PSK mode (S5)** — decided 2026-12-23: documented gap, not
       implemented. The C++ reference ships no PSK client, Go

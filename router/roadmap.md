@@ -187,14 +187,12 @@ type RemoteConn struct {
     Address string `json:"Address"` // hostname (DNS) or IPv4 dotted-decimal
     NetId   string `json:"NetId"`   // remote AMS NetId
     Type    string `json:"Type"`    // "TCP_IP" only, for now
-
-    DialTimeoutMs int // optional per-route dial bound (ms); 0 = 10s default
 }
 ```
 
 Validation at startup: NetId parses strictly (error otherwise); `Type` must be
 `"TCP_IP"`; `TcpPort` default 48898; duplicate NetIds in RemoteConnections
-rejected; negative `DialTimeoutMs` rejected. Routes from `RemoteConnections`
+rejected. Routes from `RemoteConnections`
 seed the route table (R3) — the dispatcher dials `Address:48898` on first use
 for that NetId.
 
@@ -384,3 +382,10 @@ The following items were identified during review:
     endpoints drop below the client budget. Tests:
     `TestRouteDialTimeoutFastFail`, `TestRouteTLSDialBoundsExchange`,
     `TestLoadRoutesDialTimeout`.
+  - Update (2026-12-29): the `DialTimeoutMs` knob and the per-route bound
+    were removed the same day — an unofficial extension with no TwinCAT
+    counterpart. The exchange deadline stays, bound by the fixed 10 s
+    package constant (`dialTimeout`, now a var so the wedge test can
+    shorten it). `TestRouteDialTimeoutFastFail`,
+    `TestLoadRoutesDialTimeout`, and the negative-validation case went
+    with the knob.

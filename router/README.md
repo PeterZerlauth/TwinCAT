@@ -100,19 +100,17 @@ explicit values are kept.
         "Address": "192.168.1.20",
         "NetId": "192.168.1.20.1.1",
         "Type": "TCP_IP",
-        "Tls": { ... },            // optional per-route Secure ADS
-        "DialTimeoutMs": 0         // optional per-route dial bound (ms)
+        "Tls": { ... }             // optional per-route Secure ADS
       }
     ]
   }
 }
 ```
 
-`DialTimeoutMs` (milliseconds) overrides the default 10 s route-dial bound
-per route; it covers the TCP connect, the TLS handshake, and the
-connect-info exchange. AdsLib clients give up on a request after ~5 s, so a
-lower bound lets the router's precise AMS error code reach them before their
-own timeout fires.
+Every route dial is bounded at a fixed 10 s — covering the TCP connect, the
+TLS handshake, and the connect-info exchange — so a peer that stalls
+mid-dial cannot wedge the route. The exchange deadline is cleared once the
+route is up, so AMS traffic itself stays unbounded.
 
 See [`../config.json.example`](../config.json.example) for a runnable full
 example (two remote routes).

@@ -4,7 +4,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
@@ -66,7 +65,6 @@ func TestParseConfigInvalid(t *testing.T) {
 		{"missing address", `{"AmsRouter": {"NetId": "1.2.3.4.5.6", "RemoteConnections": [{"Name":"x","NetId":"1.2.3.4.5.7","Type":"TCP_IP"}]}}`, "Address is required"},
 		{"duplicate netid", `{"AmsRouter": {"NetId": "1.2.3.4.5.6", "RemoteConnections": [{"Name":"x","Address":"a","NetId":"1.2.3.4.5.7","Type":"TCP_IP"},{"Name":"y","Address":"b","NetId":"1.2.3.4.5.7","Type":"TCP_IP"}]}}`, "duplicate NetId"},
 		{"port out of range", `{"AmsRouter": {"NetId": "1.2.3.4.5.6", "TcpPort": 70000}}`, "out of range"},
-		{"negative dial timeout", `{"AmsRouter": {"NetId": "1.2.3.4.5.6", "RemoteConnections": [{"Name":"x","Address":"a","NetId":"1.2.3.4.5.7","Type":"TCP_IP","DialTimeoutMs":-1}]}}`, "DialTimeoutMs"},
 		{"broken json", `{`, "bad config"},
 	}
 	for _, tc := range cases {
@@ -111,36 +109,6 @@ func TestLoadRoutes(t *testing.T) {
 	}
 	if rt.gateway != "127.0.0.1:1" || rt.refs != 1 {
 		t.Fatalf("route r1 = %+v", rt)
-	}
-}
-
-// TestLoadRoutesDialTimeout: DialTimeoutMs bounds the
-// route dial; unset keeps the package default.
-func TestLoadRoutesDialTimeout(t *testing.T) {
-	cfg, err := ParseConfig([]byte(`{
-      "AmsRouter": {
-        "NetId": "192.168.1.20.1.1",
-        "RemoteConnections": [
-          { "Name": "r1", "Address": "127.0.0.1:1", "NetId": "192.168.1.21.1.1", "Type": "TCP_IP", "DialTimeoutMs": 250 },
-          { "Name": "r2", "Address": "127.0.0.1:2", "NetId": "192.168.1.22.1.1", "Type": "TCP_IP" }
-        ]
-      }
-    }`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := newTestRouter()
-	cfg.LoadRoutes(r)
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	rt := r.routes[ads.NetId{192, 168, 1, 21, 1, 1}]
-	if rt == nil || rt.dialTimeout != 250*time.Millisecond {
-		t.Fatalf("r1 dialTimeout = %+v, want 250ms", rt)
-	}
-	rt = r.routes[ads.NetId{192, 168, 1, 22, 1, 1}]
-	if rt == nil || rt.dialTimeout != dialTimeout {
-		t.Fatalf("r2 dialTimeout = %+v, want default %v", rt, dialTimeout)
 	}
 }
 
