@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
@@ -45,12 +46,10 @@ func hasShellInjection(cl string) bool {
 	return false
 }
 
-// isAbsolutePath reports whether p is an absolute path (starts
-// with '/' on Unix).  This prevents relative-path surprises
-// and is the minimal validation the code scanning alert
-// requires for the application executable.
+// isAbsolutePath reports whether p is absolute on this
+// platform, rejecting relative-path surprises.
 func isAbsolutePath(p string) bool {
-	return len(p) > 0 && p[0] == '/'
+	return filepath.IsAbs(p)
 }
 
 // startProcess serves SYSTEMSERVICE_STARTPROCESS (500)

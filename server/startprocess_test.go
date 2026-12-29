@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/binary"
+	"flag"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -41,54 +42,54 @@ func TestStartProcessDisabled(t *testing.T) {
 	}
 }
 
+// helperMarker is set only when TestStartProcessSpawn runs
+// this binary as its spawn helper (see TestHelperSpawn).
+var helperMarker = flag.String("helper-marker", "",
+	"spawn-helper marker file (internal)")
+
 // TestStartProcessSpawn drives the enabled group.
 func TestStartProcessSpawn(t *testing.T) {
-	// This test's command line is Unix-only.
-	if runtime.GOOS == "windows" {
-		t.Skip("STARTPROCESS spawn test uses /bin/sh + touch (Unix-only command line)")
-	}
 	s := testServer(t)
 	s.SetProcessSpawning(true)
 	dir := t.TempDir()
 
-	// The quoted run keeps the script as one arg.
-	marker := filepath.Join(dir, "done")
-	_, payload := call(t, s, ads.CmdWrite, startProcPayload(0,
-		ads.StartProcessRequest{
-			Application: "/bin/sh",
-			Commandline: `-c "touch ` + marker + `"`,
-		}))
-	if got := u32At(payload, 0); got != 0 {
-		t.Fatalf("startprocess result = 0x%X, want 0", got)
+	// The spawned process is this test binary in helper mode
+	// (TestHelperSpawn): no shell needed, so the test runs on
+	// every OS.
+	spawn := func(t *testing.T, iOffset uint32, workDir, marker string) {
+		t.Helper()
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatalf("os.Executable: %v", err)
+		}
+		_, payload := call(t, s, ads.CmdWrite, startProcPayload(iOffset,
+			ads.StartProcessRequest{
+				Application: exe,
+				Directory:   workDir,
+				Commandline: "-test.run=TestHelperSpawn -helper-marker=" + marker,
+			}))
+		if got := u32At(payload, 0); got != 0 {
+			t.Fatalf("startprocess result = 0x%X, want 0", got)
+		}
 	}
+
+	// A plain spawn creates the marker file.
+	marker := filepath.Join(dir, "done")
+	spawn(t, 0, "", marker)
 	waitForFile(t, marker, 5*time.Second)
 
 	// The hidden option is accepted for compatibility.
 	hiddenMarker := filepath.Join(dir, "hidden-done")
-	_, payload = call(t, s, ads.CmdWrite, startProcPayload(1<<ads.StartProcessHiddenShift,
-		ads.StartProcessRequest{
-			Application: "/bin/sh",
-			Commandline: `-c "touch ` + hiddenMarker + `"`,
-		}))
-	if got := u32At(payload, 0); got != 0 {
-		t.Fatalf("hidden startprocess result = 0x%X, want 0", got)
-	}
+	spawn(t, 1<<ads.StartProcessHiddenShift, "", hiddenMarker)
 	waitForFile(t, hiddenMarker, 5*time.Second)
 
-	// Directory becomes the working directory.
-	_, payload = call(t, s, ads.CmdWrite, startProcPayload(0,
-		ads.StartProcessRequest{
-			Application: "/bin/sh",
-			Directory:   dir,
-			Commandline: `-c "touch rel-done"`,
-		}))
-	if got := u32At(payload, 0); got != 0 {
-		t.Fatalf("directory startprocess result = 0x%X, want 0", got)
-	}
+	// Directory becomes the working directory: the helper's
+	// relative marker lands inside it.
+	spawn(t, 0, dir, "rel-done")
 	waitForFile(t, filepath.Join(dir, "rel-done"), 5*time.Second)
 
 	// A malformed request is rejected.
-	_, payload = call(t, s, ads.CmdWrite, startProcPayload(0,
+	_, payload := call(t, s, ads.CmdWrite, startProcPayload(0,
 		ads.StartProcessRequest{Application: "/bin/sh"})[:10])
 	if got := u32At(payload, 0); got != ads.ErrDeviceInvalidParam.Code {
 		t.Errorf("malformed result = 0x%X, want 0x%X (INVALID_PARAM)",
@@ -100,6 +101,48 @@ func TestStartProcessSpawn(t *testing.T) {
 		ads.StartProcessRequest{Application: "/nonexistent/prog-12345"}))
 	if got := u32At(payload, 0); got == 0 {
 		t.Error("startprocess of missing executable succeeded, want error")
+	}
+}
+
+// TestHelperSpawn is the process TestStartProcessSpawn
+// launches: it writes the marker file from -helper-marker.
+// A plain suite run leaves the flag empty and passes idle.
+func TestHelperSpawn(t *testing.T) {
+	if *helperMarker == "" {
+		return
+	}
+	if err := os.WriteFile(*helperMarker, []byte("spawned"), 0o600); err != nil {
+		t.Fatalf("helper: write %s: %v", *helperMarker, err)
+	}
+}
+
+// TestIsAbsolutePath pins the absolute-path validation:
+// '/'-led paths everywhere, drive/UNC paths on Windows.
+func TestIsAbsolutePath(t *testing.T) {
+	cases := []struct {
+		in      string
+		want    bool
+		windows bool // case only meaningful on Windows
+	}{
+		{in: "/", want: true},
+		{in: "/bin/sh", want: true},
+		{in: "", want: false},
+		{in: "prog", want: false},
+		{in: "rel/prog", want: false},
+		{in: "./prog", want: false},
+		{in: `C:\Windows\cmd.exe`, want: true, windows: true},
+		{in: `C:/Windows/cmd.exe`, want: true, windows: true},
+		{in: `\\server\share\prog.exe`, want: true, windows: true},
+		{in: `\\?\C:\prog.exe`, want: true, windows: true},
+		{in: `C:rel\prog.exe`, want: false, windows: true}, // drive-relative
+	}
+	for _, c := range cases {
+		if c.windows && runtime.GOOS != "windows" {
+			continue
+		}
+		if got := isAbsolutePath(c.in); got != c.want {
+			t.Errorf("isAbsolutePath(%q) = %v, want %v", c.in, got, c.want)
+		}
 	}
 }
 
