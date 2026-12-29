@@ -350,3 +350,64 @@ Estimated size: ~700–900 lines including tests. No external imports beyond
       tolerated. The encoder writes the attribute section and sets
       `SymFlagAttributes` automatically. See the root roadmap's
       "PLC symbol attributes" section.
+
+## B1. Protocol Logging with slog
+
+The `ads/` stack uses a protocol logger (`logging.Logger`) gated by Go's
+`slog` levels. This replaces the former `Logging(true/false)` toggle pattern.
+
+- `logging.New()` (and the zero value) is silent: `Logf` prints only at
+  levels below `slog.LevelInfo`.
+- `SetLevel(slog.LevelDebug)` turns protocol logging on — per-frame
+  request/response details, connection lifecycle, device data pushes (the
+  former `Logging(true)` mode). `slog.LevelError`, or any level ≥ Info,
+  silences it again (the former `Logging(false)` mode).
+- `Logger.Logf` is the single output channel, so levels ≥ Info carry no
+  separate message class yet; per-level filtering can be added later
+  without an API change.
+- Each of `client.Client`, `router.Router`, and `server.Server` exposes a
+  `Logging(level slog.Level)` method delegating to `SetLevel`;
+  `cmd/adsrouter -log <level>` passes a slog.Level int through
+  (`-log -4` for debug frames, default 0 = silent).
+- Tests use the same levels: `slog.LevelDebug` to verify verbose output,
+  `slog.LevelError` to verify silence when logging is suppressed.
+
+[Compressed conversation section]
+
+Known Issues & Improvements (Review 2026-12-21)
+- [x] **Critical**: Add `MaxFrameSize` check in `DecodeFrame` to prevent OOM from malformed/malicious length headers.
+      **Resolved**: `MaxFrameSize = 4 MiB` (`frame.go`). A frame whose TCP
+      framing length exceeds `HeaderSize+MaxFrameSize` is rejected with
+      `ErrFrameTooLarge` *before* any allocation or skip — skipping a
+      multi-gigabyte "frame" on a live stream would stall the connection,
+      and allocating it could OOM. The check also removes a latent 32-bit
+      overflow in the `int(tcpLen)` conversion. Tests: oversize rejection +
+      exact-boundary acceptance.
+- [x] **Improvement**: Extract NUL-termination trimming to a helper function for consistency across `payload.go` and `symbol.go`.
+      **Resolved**: new `nulstring.go` owns both NUL-string flavours: `nulTrimmed`
+      (scan to first NUL — NUL-padded fixed fields, e.g. the device name in
+      `ParseDeviceInfoResponse`) and `parseNulString` (declared length +
+      consumed NUL — symbol entry name/type/comment). Symbol strings keep
+      embedded NULs inside the declared length, matching the C++ reference
+      (`SymbolEntry::Parse` builds `std::string(ptr, length)`).
+- [x] **Ergonomics**: Consider relaxing type constraints in `EncodeValue`/`DecodeValue` to support standard Go `int` via internal casting.
+      **Resolved**: `EncodeValue` now accepts a plain Go `int` for every
+      integer ADS type, range-checked against the wire width (out-of-range
+      values error instead of silently truncating). `DecodeValue` deliberately
+      keeps returning the native wire types (`int16`, `int32`, `uint8`, …)
+      so encode→decode round trips stay type-stable.
+- [x] **CI**: `nul.go` broke the Windows checkout — `nul` is a reserved
+      device name on Windows, so git refuses the path `ads/nul.go`
+      ("invalid path", exit 128) and the windows-latest CI job died before
+      any test ran. **Resolved 2026-12-22**: renamed to `nulstring.go`
+      (+ `nulstring_test.go`); no code change, the file name was the whole
+      problem. A repo-wide scan found no other reserved-name files.
+- [x] **Gap**: the symbol entry parser jumped straight to `EntryLength`,
+      silently dropping the flag-gated trailing sections real PLCs emit.
+      **Resolved 2026-12-28**: `parseSymbolEntry` now walks the sections
+      in C# order — type GUID (0x8, skipped), attributes (0x1000, parsed
+      into the new `SymbolEntry.Attributes []DataTypeAttribute`),
+      extended flags (0x8000, skipped); trailing refactor chain/padding
+      tolerated. The encoder writes the attribute section and sets
+      `SymFlagAttributes` automatically. See the root roadmap's
+      "PLC symbol attributes" section.
