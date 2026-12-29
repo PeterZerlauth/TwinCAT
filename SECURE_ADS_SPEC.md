@@ -1,16 +1,24 @@
 # Secure ADS (TLS) — Port Specification
 
-Status: **spec only — no code yet.** This document is the research output the
-user asked for on 2026-12-22: investigate Secure ADS from the official
-Beckhoff documentation and the vendored C++ reference, and define what a Go
-port would look like. Implementation starts only after the open questions at
-the bottom are answered.
+Status: **S1–S4 implemented** (2026-12-23/24: commits f4cfb0e, e2a1fde,
+198f629, 2590181; real-PLC verification 2026-12-29, §14 item 5). S5 (PSK)
+is a decided gap (§13 S5); the S6 extras are unimplemented — tracked in
+`roadmap.md` ("Secure ADS — full-support gap list", 2026-12-29). This
+document is the research output the user asked for on 2026-12-22:
+investigate Secure ADS from the official Beckhoff documentation and the
+vendored C++ reference, and define what a Go port would look like.
 
 Sources:
 
 - Beckhoff doc TE1000 *"Handbuch TwinCAT 3 Secure ADS"*, v1.2 (2020-11-09),
   `download.beckhoff.com/download/document/automation/twincat3/Secure_ADS_DE.pdf`
   (local copy: research notes; available from TwinCAT 3.1 Build 4024.0).
+- Current Beckhoff Infosys pages "Secure ADS" (topic
+  `tc3_grundlagen/10696077451` + sub-pages: Allgemeine Beschreibung,
+  Limitierungen, Voraussetzungen, Technische Einführung, Konfiguration,
+  SSC/PSK/CA/Gerichtete/Abschalten/Logging), fetched 2026-12-29. Verified
+  **content-identical to TE1000 v1.2** — same SSC/PSK/CA modes,
+  Unidirectional, Abschalten, Logging — so no spec re-research was needed.
 - Vendored C++ reference `third_party/ADS` (Beckhoff/ADS, submodule @
   113.0.39-1): `AdsLib/TlsConfig.h`, `AdsLib/TlsSocket.h`,
   `AdsLib/standalone/TlsSocket.cpp`, `AdsLib/GatewayConfig.h`,
@@ -654,42 +662,61 @@ inside TwinCAT's `<RemoteConnections>`. This supersedes the earlier
 Server entries nest their TLS fields under a `Tls` object, mirroring
 `<Server><Tls>…</Tls></Server>`.
 
-### 12.2 Proposed schema
+**Update (2026-12-29)**: the shipped config did not get a `Servers` array.
+Inbound TLS identity + accepted credentials folded under `AmsRouter.Tls`
+(one `TlsConnConfig` for the listener); outbound route TLS stays under
+`RemoteConnections[].Tls`. The `Servers` naming decision is superseded by
+the implementation (§12.2, §14 item 3).
+
+### 12.2 Shipped schema (reconciled 2026-12-29)
+
+The 2026-12-22 proposal put inbound authorization in a top-level `Servers`
+array; it was never implemented as named. The shipped config
+(`router/config.go`) folds inbound identity + accepted credentials under
+`AmsRouter.Tls` (one `TlsConnConfig` for the listener) and keeps outbound
+route TLS under `RemoteConnections[].Tls`:
 
     {
       "AmsRouter": {
         "Name": "…", "NetId": "…", "TcpPort": 48898,
-        "TlsPort": 8016,                          // inbound secure listener (new)
+        "TlsPort": 8016,                          // inbound secure listener
+        "Tls": {                                  // inbound listener identity
+          "Mode": "SelfSigned",                   // SelfSigned | SharedCA
+          "Fingerprint": "9e:…",                  // SelfSigned: peer cert SHA-256
+          "CertFile": "router.pem", "KeyFile": "router.key",
+          "CaFile": "ca.pem",                     // SharedCA: CA pool
+          "IgnoreCn": false,                      // skip CN check (S3)
+          "AllowedUsers": [                       // inbound route-add auth (S4);
+            { "Username": "Admin", "Password": "…" } ]
+        },                                        // authoritative, else the pair
         "RemoteConnections": [
           { "Name": "RemoteSystem1", "Address": "RemoteSystem1",
             "NetId": "192.168.1.21.1.1", "Type": "TCP_IP",
-            "Tls": {                               // new, optional; absent = plain
-              "Mode": "SelfSigned",                // SelfSigned | SharedCA | PSK
-              "Fingerprint": "9e:…",               // SelfSigned: peer cert SHA-256
-              "CertFile": "client.pem",            // our cert+key(+chain), one PEM
-              "CaFile": "ca.pem",                  // SharedCA: CA pool
-              "IgnoreCn": false,                   // skip CN check (S3)
-              "Username": "Admin",                 // route-add credentials (S4)
-              "Password": "…",
+            "Tls": {                              // outbound route TLS; absent = plain
+              "Mode": "SelfSigned", "Fingerprint": "9e:…",
+              "CertFile": "client.pem", "CaFile": "ca.pem",
+              "IgnoreCn": false,
+              "Username": "Admin", "Password": "…", // route-add credentials (S4)
               "Hostname": ""                       // announced name, default ours
-            } }
-        ],
-        "Servers": [                                // inbound authorization (new)
-          { "Name": "RemoteSystem2",
-            "Tls": {
-              "Mode": "SharedCA",                    // SharedCA | PSK | SelfSigned
-              "CaFile": "ca.pem", "CertFile": "router.pem", "KeyFile": "router.key",
-              "KeyPwd": "", "IgnoreCn": false,
-              "Psk": [ { "Identity": "MY_IDENTITY", "Pwd": "MySecret" } ] },
-            "AllowedUsers": [ { "Username": "Admin", "Password": "…" } ] }
+            }
+          }
         ]
       }
     }
 
-Secure routes default to port 8016 when `Address` carries no port (same rule
-as AdsLib's GatewayConfig); plain routes keep 48898. `LoadRoutes` passes the
-Tls block into the route; validation mirrors `TlsConfig::Validate()`
-(mode-specific required fields, fingerprint hex rules, §3).
+A per-route `DialTimeoutMs` knob (a364c6f) was added and removed on
+2026-12-29 — an unofficial extension with no TwinCAT counterpart; the
+router config carries no field that departs from the reference naming.
+The dial bound is the fixed 10 s constant in `router/route.go`, and the
+bounded TLS connect-info exchange from that commit stays.
+
+Dropped from the proposal: the `Servers` array, `KeyPwd`, and `Psk` (PSK is
+a decided gap, §13 S5). Inbound credentials are only checked when the peer
+sets FLAG_FORCE_PWD_CHECK (§3); comparisons are constant-time. Secure routes
+default to port 8016 when `Address` carries no port (same rule as AdsLib's
+GatewayConfig); plain routes keep 48898. Validation mirrors
+`TlsConfig::Validate()` (mode-specific required fields, fingerprint hex
+rules, §3) — see `router/config.go` `validate()`.
 
 ### 12.3 Mapping table
 
@@ -698,20 +725,26 @@ Tls block into the route; validation mirrors `TlsConfig::Validate()`
 | Route with TLS flag (route dialog / router config) | `RemoteConnections[].Tls` |
 | SSC mode + fingerprint "Compare with" | `Tls.Mode=SelfSigned` + `Tls.Fingerprint` |
 | CA mode (`<Ca><Cert><Key><KeyPwd>`) | `Tls.Mode=SharedCA` + `CaFile`/`CertFile`(+`KeyFile`) |
-| `IgnoreCn="true"` | `Tls.IgnoreCn` / `Servers[].Tls.IgnoreCn` |
-| Route-dialog User/Password (SSC route add) | `Tls.Username`/`Password` (out), `Servers[].AllowedUsers` (in) |
-| `<Server><Tls><Psk><Identity><Pwd>` (TcConfig) | `Servers[].Tls.Psk[]` |
+| Inbound `<Server>` authorization section | `AmsRouter.Tls` (identity) + `AmsRouter.Tls.AllowedUsers` (creds) — no `Servers` array (§12.2) |
+| `IgnoreCn="true"` | `Tls.IgnoreCn` (out) / `AmsRouter.Tls.IgnoreCn` (in) |
+| Route-dialog User/Password (SSC route add) | `Tls.Username`/`Password` (out), `AmsRouter.Tls.AllowedUsers` (in) |
+| `<Server><Tls><Psk><Identity><Pwd>` (TcConfig) | not implemented — decided gap (§13 S5) |
 | TcSelfSigned.xml (CE self-signed cert) | n/a — Go router loads/generates its own cert |
-| `SecureOnly="True"` | future flag (S6) |
-| DisableAds*Listening registry keys | future config toggles (S6) |
+| `SecureOnly="True"` | not implemented — future flag (S6) |
+| DisableAds*Listening registry keys | not implemented — future config toggles (S6) |
 
 ## 13. Implementation roadmap (difficulty-ordered, fingerprint first)
 
 User decision (2026-12-22): implement **all** options; fingerprint (SSC) is
-the first step; the rest ordered by implementation difficulty. No code until
-this plan is approved.
+the first step; the rest ordered by implementation difficulty.
 
-### S1 — Secure transport core + SSC/fingerprint (first step)
+Status (2026-12-29): **S1–S4 implemented** (commits f4cfb0e, e2a1fde,
+198f629 — 2026-12-23; secure e2e tests 2590181 — 2026-12-24; real-PLC
+verification 78915f1 — 2026-12-29, §14 item 5). **S5 decided gap**
+(2026-12-23, see its decision note). **S6 not started** — tracked in
+`roadmap.md` ("Secure ADS — full-support gap list").
+
+### S1 — Secure transport core + SSC/fingerprint (first step) — done
 
 Goal: a working secure router↔router link in TwinCAT's default mode,
 Go↔Go and Go↔TwinCAT.
@@ -736,7 +769,7 @@ Go↔Go and Go↔TwinCAT.
 - Difficulty: medium. TLS itself is stdlib-easy; the surface is codec +
   framing + listener + config.
 
-### S2 — CA (SharedCA) mode
+### S2 — CA (SharedCA) mode — done
 
 - Client side: RootCAs pool from CaFile, client cert+key from CertFile via
   `tls.X509KeyPair`, **no hostname check** (targets are IP-addressed; "the
@@ -749,7 +782,7 @@ Go↔Go and Go↔TwinCAT.
   and verified.
 - Difficulty: low (incremental over S1, pure crypto/tls configuration).
 
-### S3 — IgnoreCn option
+### S3 — IgnoreCn option — done
 
 - Config field on both sides; client side: skip CN/hostname verification
   while still verifying the chain (CA mode); wire: set FLAG_IGNORE_CN.
@@ -758,13 +791,13 @@ Go↔Go and Go↔TwinCAT.
 - Tests: CN mismatch accepted with IgnoreCn, rejected without.
 - Difficulty: trivial (incremental over S2).
 
-### S4 — Remote user credentials + route-add authorization
+### S4 — Remote user credentials + route-add authorization — done
 
 - Outbound: TlsConnectInfo username/password + flags FLAG_ADD_REMOTE |
   FLAG_IP_ADDR | FLAG_IGNORE_CN | FLAG_FORCE_PWD_CHECK (the AdsLib
   SELF_SIGNED with-username rule, §3); the target then stores a concrete
   route for our cert (TwinCAT behavior).
-- Inbound: validate credentials against `Servers[].AllowedUsers` (the
+- Inbound: validate credentials against `AmsRouter.Tls.AllowedUsers` (the
   "User:Admin Password:*****" route-add flow); wrong/missing creds →
   TlsConnectInfo error 4 ("unknown user or wrong password") and refusal.
 - Config: Username/Password (out), AllowedUsers (in). Note: under the
@@ -775,7 +808,7 @@ Go↔Go and Go↔TwinCAT.
 - Difficulty: medium (the wire flags are easy; the authorization policy is
   the design work).
 
-### S5 — PSK (hardest, last; research spike first)
+### S5 — PSK (hardest, last; research spike first) — decided gap (2026-12-23)
 
 - **Unknown wire behavior**: TE1000 documents PSK configuration but not the
   TLS negotiation; AdsLib implements no PSK client (zero PSK matches in the
@@ -804,7 +837,7 @@ Go↔Go and Go↔TwinCAT.
   Revisit only if a TLS-PSK-capable dependency is sanctioned or a concrete
   TwinCAT PSK interop requirement appears.
 
-### S6 — Optional extras (AdsLib parity + router ops)
+### S6 — Optional extras (AdsLib parity + router ops) — not started
 
 - Client-direct secure mode (§7 A): the Go `client` dials a remote TLS
   endpoint directly — only for router-less tooling/tests (AdsLib-standalone
@@ -837,6 +870,9 @@ S1–S4 need no new dependencies; S5/S6 may.
    holds `<Route>` + `<Server>` siblings. The inbound section is named
    **`Servers`** (TwinCAT's element name), entries nest TLS fields under
    `Tls` mirroring `<Server><Tls>`. Supersedes the `TlsServers` proposal.
+   — **Amended 2026-12-29:** the implementation did not get a `Servers`
+   array; inbound identity + `AllowedUsers` folded under
+   `AmsRouter.Tls` (§12.2). Superseded by the shipped shape.
 4. **PSK**: research spike before any code; may end as a documented gap
    (§13 S5). — **Resolved 2026-12-23: documented as a known gap, not
    implemented.** The C++ reference has no PSK client (out of the port's
@@ -867,3 +903,12 @@ S1–S4 need no new dependencies; S5/S6 may.
      | TLS 1.3 (`-tls1_3`) | reject |
 
    - **PSK** stays a documented gap (item 4).
+6. **Doc refresh + config reconciliation (2026-12-29)** — re-fetched the
+   current Beckhoff Infosys Secure ADS pages: content-identical to TE1000
+   v1.2, so no re-research was needed. Reconciled this spec with the
+   shipped state: status header + §13 intro/phase statuses, §12.2 shipped
+   config schema (inbound under `AmsRouter.Tls`, no `Servers` array),
+   §12.3 mapping table. Also removed the per-route `DialTimeoutMs` config
+   knob (added a364c6f, removed a8f687a — same day): unofficial
+   extension, no TwinCAT counterpart; the dial bound is the fixed 10 s
+   constant and the bounded TLS connect-info exchange stays.
