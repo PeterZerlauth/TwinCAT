@@ -3,10 +3,8 @@ package router
 import (
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"net"
 	"os"
-	"runtime"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
@@ -106,12 +104,6 @@ func discoveryHost() string {
 		return "twincat-go-router"
 	}
 	return h
-}
-
-// discoveryOsData is the free-form OS_DATA block.
-func discoveryOsData() string {
-	return fmt.Sprintf("Go AMS router %s %s/%s",
-		routerVersion, runtime.GOOS, runtime.GOARCH)
 }
 
 // udpSystemPort is the AMS SYSTEM_SERVICE port; real
