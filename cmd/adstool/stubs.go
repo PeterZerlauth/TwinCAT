@@ -24,11 +24,6 @@ func runNetId(netId string) int {
 	panic(exErr("stub: runNetId"))
 }
 
-func runDCDiag(netId ads.NetId, port uint16, gw gatewayConfig,
-	args *commandline) int {
-	panic(exErr("stub: runDCDiag"))
-}
-
 func runECat(netId ads.NetId, port uint16, gw gatewayConfig,
 	args *commandline) int {
 	panic(exErr("stub: runECat"))
