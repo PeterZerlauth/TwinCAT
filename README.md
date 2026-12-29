@@ -115,6 +115,22 @@ Each tool under `cmd/` is its own Go module as well — `cd cmd/router`
 and `go run .` behaves the same way; the `go.work` at the repo root
 ties the tools to the library module.
 
+For day-to-day router work the root `Makefile` has lifecycle tasks
+(`make` alone lists them):
+
+```bash
+make run      # foreground; Ctrl+C stops it
+make start    # background; the terminal stays free
+make stop     # clean SIGTERM shutdown — no Ctrl+C needed
+make status   # is it running?
+make logs     # follow /tmp/ads-router.log
+```
+
+Background mode keeps its pid in `/tmp/ads-router.pid` and its log in
+`/tmp/ads-router.log`, so `make stop` works even where the terminal
+does not deliver Ctrl+C — notably `go run`, which does not reliably
+relay signals to the child process it spawns.
+
 ## Usage
 
 ### Go libraries

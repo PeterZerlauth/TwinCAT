@@ -19,6 +19,14 @@ Add work as unchecked checkboxes under **Open**. The watcher picks the topmost o
 
 **Format (watcher-ignored comment):** `<!-- - [ ] describe a task here -->`
 
+### Open
+
+- [ ] **Run the router as a system service** (user, 2026-12-29)
+  - Windows: install and run `cmd/router` as a Windows Service (start on
+    boot, restart on crash); Linux/macOS: optional systemd/launchd unit.
+  - Context: `go run` does not reliably deliver Ctrl+C to the router on
+    every setup; `make start`/`make stop` (root Makefile) is the interim fix.
+
 ### Phase 1 — ADS Protocol Foundation
 
 - [x] **Client API parity: ReadWrite (atomic read+write, cmdId 0x09)**
