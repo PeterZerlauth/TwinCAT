@@ -10,19 +10,53 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/router"
 )
 
+// explicitString is a flag value that records whether
+// the flag was set on the command line.
+type explicitString struct {
+	val     string
+	visited bool
+}
+
+func (e *explicitString) String() string { return e.val }
+
+func (e *explicitString) Set(s string) error {
+	e.val = s
+	e.visited = true
+	return nil
+}
+
 func main() {
-	config := flag.String("config", "config.json", "Router configuration")
+	// Help tokens are matched before flag parsing so both
+	// spellings (-h and /h) work on every platform.
+	if wantHelp(os.Args[1:]) {
+		printUsage(os.Stdout)
+		return
+	}
+
+	config := &explicitString{val: "config.json"}
 	verbose := flag.Bool("log", false, "Enable protocol logging to stderr")
+	flag.Var(config, "config", "Router configuration JSON")
+	flag.Usage = func() { printUsage(os.Stderr) }
 	flag.Parse()
 
-	if err := run(*config, *verbose); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	// An explicitly named config file must exist; the
+	// default config.json may be absent (zero-config).
+	if err := run(config.val, *verbose, config.visited); err != nil {
+		fmt.Fprintf(os.Stderr, "adsrouter: %v\n\n", err)
+		printUsage(os.Stderr)
 		os.Exit(1)
 	}
 }
 
 // run loads the router config and serves until stopped.
-func run(configFile string, verbose bool) error {
+// requireFile rejects a missing config file instead of
+// falling back to the zero-config defaults.
+func run(configFile string, verbose, requireFile bool) error {
+	if requireFile {
+		if _, err := os.Stat(configFile); err != nil {
+			return err
+		}
+	}
 	r, err := router.NewRouter(configFile)
 	if err != nil {
 		return err

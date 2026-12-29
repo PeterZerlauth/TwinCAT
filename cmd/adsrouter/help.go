@@ -1,0 +1,96 @@
+package main
+
+import (
+	"fmt"
+	"io"
+)
+
+// helpTokens are the argv tokens that request help.
+var helpTokens = []string{"-h", "-help", "/h", "/help", "help"}
+
+// wantHelp reports whether args holds a help token.
+// Both dash and slash spellings count (Windows console
+// tools accept /-prefixed flags).
+func wantHelp(args []string) bool {
+	for _, a := range args {
+		for _, h := range helpTokens {
+			if a == h {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// printUsage writes the full console help to w.
+func printUsage(w io.Writer) {
+	fmt.Fprint(w, usageText)
+}
+
+// usageText is the complete console help: CLI flags, the
+// full config schema, notes and examples.
+const usageText = `adsrouter — Go AMS router (TwinCAT ADS protocol)
+
+Usage:
+  adsrouter [-config <file>] [-log]
+  adsrouter -h | -help | /h | /help | help
+
+Flags:
+  -config <file>    Router configuration JSON (default: config.json).
+                    A missing default file runs zero-config (port
+                    48898, no routes); an explicitly named missing
+                    file is an error.
+  -log              Log AMS protocol traffic to stderr
+  -h, -help, /h     Show this help and exit
+
+Configuration file (JSON):
+
+  {
+    "AmsRouter": {
+      "Name": "LocalSystem",          // optional; defaults to hostname
+      "NetId": "169.168.0.1.1.1",     // optional 6-dot AMS NetId; derived
+                                      // from the host when omitted; never
+                                      // use loopback 127.0.0.1.1.1
+      "TcpPort": 48898,               // AMS/TCP listener (default 48898)
+      "TlsPort": 8016,                // Secure ADS listener (default 8016);
+                                      // bound only when "Tls" is set
+      "Tls": {                        // optional: inbound Secure ADS (TLS)
+        "Mode": "SelfSigned",         // SelfSigned | SharedCA
+        "Fingerprint": "9e:...",      // SelfSigned: peer cert SHA-256 (hex)
+        "CertFile": "router.pem",     // PEM certificate
+        "KeyFile": "router-key.pem",  // PEM private key
+        "CaFile": "ca.pem",           // SharedCA: CA bundle
+        "IgnoreCn": false,            // skip hostname verification
+        "Username": "",               // optional outbound credential
+        "Password": "",               // optional outbound credential
+        "Hostname": "",               // override sent TLS hostname
+        "AllowedUsers": [             // credentials accepted inbound
+          {"Username": "ads", "Password": "secret"}
+        ]
+      },
+      "RemoteConnections": [          // optional: routes to remote AMS hosts
+        {
+          "Name": "plc",              // label
+          "Address": "192.168.0.8",   // hostname or IPv4; dialled on demand
+          "NetId": "192.168.56.1.1.1", // remote AMS NetId; must be unique
+          "Type": "TCP_IP",           // the only supported type
+          "Tls": { }                  // optional: Secure ADS for this route
+                                      // (same shape as AmsRouter.Tls)
+        }
+      ]
+    }
+  }
+
+Notes:
+  - Client connections get ports from the router-managed pool
+    30000-30127 (fixed; not configurable).
+  - Server devices register on the router and may use any AMS
+    port outside that pool.
+  - Route dial failures are not fatal: routes re-dial on use.
+  - Stop with Ctrl-C or SIGTERM.
+
+Examples:
+  adsrouter                             # ./config.json, plain AMS
+  adsrouter -config /etc/ads/router.json -log
+  adsrouter -config tunnel.json         # routes to a remote PLC
+`

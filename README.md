@@ -147,6 +147,22 @@ client for poking at a **real** TwinCAT system by hand:
 The test symbols it expects ship as importable TwinCAT XML
 (`.TcPOU`/`.TcDUT` in `cmd/plcclient/plc/`, import steps in its README).
 
+### adsrouter (AMS router CLI)
+
+`cmd/adsrouter` is the standalone router binary. Full console help —
+CLI flags, the complete config schema (listener, Secure ADS TLS block,
+`RemoteConnections` routes) and examples — is built in:
+
+```bash
+adsrouter -h        # or /h, -help, /help, help
+adsrouter -config /etc/ads/router.json -log
+```
+
+Without `-config`, a missing `./config.json` runs zero-config
+(plain AMS on port 48898, no routes); an explicitly named file must
+exist or the router prints the error plus help and exits. The config
+format is documented in [router/README.md](router/README.md).
+
 ## Testing
 
 ```bash
