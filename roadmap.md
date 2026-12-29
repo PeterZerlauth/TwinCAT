@@ -1494,6 +1494,27 @@ shipped config folds inbound TLS identity + `AllowedUsers` under
 still reads "spec only — no code yet" although S1–S4 are implemented.
 Update the spec to match the shipped shape.
 
+## Router hardening — zombie route-conn eviction (planned 2026-12-29)
+
+Approved 2026-12-29, implementation not started. `ensureConn`
+(`router/route.go`) has no health check and the route read loop
+clears a conn only on EOF, so a peer that keeps the TCP connection
+open but abandons its request state leaves a zombie route conn that
+is never replaced — requests over it hang to the 30 s pending
+deadline and surface as `0x745` (ErrSyncTimeout), the notebook
+failure from the 09:26–09:28 degradation window. The reaper
+(`startReaper`/`reapPending`) drops expired pending entries
+silently — no miss attribution, no eviction.
+
+- [ ] Per-route-conn miss counter: a pending timeout with zero frames
+      received on that conn increments it; any received frame resets
+      it. After K consecutive misses, close the conn and force a
+      fresh dial on the next request.
+- [ ] Drive the counter from the reaper by attributing each expired
+      pending drop to its owning route conn.
+- [ ] Wire into the router lifecycle (Start/Run/Stop), add unit
+      tests, run the full gate.
+
 ## First release checklist
 
 Everything needed before tagging a first (1.0.0) release:
