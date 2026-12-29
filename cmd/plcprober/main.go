@@ -20,18 +20,25 @@ import (
 
 // config holds every flag the probe accepts.
 type config struct {
-	router  string
-	netID   string // "auto" targets the router's NetId
-	port    int
-	timeout time.Duration
-	read    []string
-	out     string
-	verbose bool
+	router    string
+	netID     string // "auto" targets the router's NetId
+	port      int
+	timeout   time.Duration
+	read      []string
+	out       string
+	verbose   bool
+	discover  bool
+	broadcast string
 }
 
 func main() {
 	cfg := parseFlags()
-	res := runProbe(cfg)
+	var res *probeResult
+	if cfg.discover {
+		res = runDiscovery(cfg)
+	} else {
+		res = runProbe(cfg)
+	}
 	text := renderReport(res)
 	fmt.Print(text)
 	if err := os.WriteFile(cfg.out, []byte(text), 0o644); err != nil {
@@ -50,18 +57,25 @@ func parseFlags() *config {
 	read := flag.String("read", "", "comma-separated symbols to read")
 	out := flag.String("out", "report.md", "markdown report output file")
 	verbose := flag.Bool("v", false, "log the ADS protocol")
+	discover := flag.Bool("discover", false, "UDP broadcast discovery instead of the TCP probe")
+	broadcast := flag.String("broadcast", "255.255.255.255:48899", "discovery broadcast target")
 	flag.Parse()
 
 	if *port < 1 || *port > 65535 {
 		fatalf("port %d out of range", *port)
 	}
 	cfg := &config{
-		router:  hostPort(*router),
-		netID:   strings.TrimSpace(*netID),
-		port:    *port,
-		timeout: *timeout,
-		out:     *out,
-		verbose: *verbose,
+		router:    hostPort(*router),
+		netID:     strings.TrimSpace(*netID),
+		port:      *port,
+		timeout:   *timeout,
+		out:       *out,
+		verbose:   *verbose,
+		discover:  *discover,
+		broadcast: *broadcast,
+	}
+	if _, _, err := net.SplitHostPort(cfg.broadcast); err != nil {
+		cfg.broadcast = net.JoinHostPort(cfg.broadcast, strconv.Itoa(udpPort))
 	}
 	if cfg.netID != "auto" {
 		if _, err := ads.ParseNetId(cfg.netID); err != nil {
@@ -102,6 +116,8 @@ type probeResult struct {
 	sections    []section
 	notes       []string
 	verdict     string // OK, PARTIAL, or FAILED
+	discovery   bool
+	header      []string // custom header lines (discovery mode)
 }
 
 // section is one titled block of the report.
@@ -309,11 +325,17 @@ func renderReport(res *probeResult) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# plcprober report — READ-ONLY\n\n")
 	fmt.Fprintf(&b, "- Time: %s\n", res.when.Format(time.RFC3339))
-	fmt.Fprintf(&b, "- Router: %s\n", res.router)
-	if res.routerNetID != "" {
-		fmt.Fprintf(&b, "- Router NetId (PortConnect): %s\n", res.routerNetID)
+	if len(res.header) > 0 {
+		for _, h := range res.header {
+			fmt.Fprintf(&b, "%s\n", h)
+		}
+	} else {
+		fmt.Fprintf(&b, "- Router: %s\n", res.router)
+		if res.routerNetID != "" {
+			fmt.Fprintf(&b, "- Router NetId (PortConnect): %s\n", res.routerNetID)
+		}
+		fmt.Fprintf(&b, "- Target: %s port %d\n", res.target, res.port)
 	}
-	fmt.Fprintf(&b, "- Target: %s port %d\n", res.target, res.port)
 	fmt.Fprintf(&b, "- Result: %s\n", res.verdict)
 	if len(res.notes) > 0 {
 		fmt.Fprintf(&b, "\n## Notes\n\n")

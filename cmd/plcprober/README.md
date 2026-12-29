@@ -48,6 +48,8 @@ The report lands in `report.md` in the directory you ran from.
 | `-timeout` | `5s` | Per-operation timeout |
 | `-out` | `report.md` | Report file to write |
 | `-v` | off | Log the ADS protocol |
+| `-discover` | off | UDP broadcast search instead of the TCP probe |
+| `-broadcast` | `255.255.255.255:48899` | Discovery broadcast target |
 
 ### NetId discovery
 
@@ -57,6 +59,27 @@ targets that NetId — correct whenever the PLC runtime runs on the
 router machine (CX controllers, PC-based PLCs). If the PLC lives
 on a *different* machine than the router, pass its NetId
 explicitly (find it in TwinCAT XAE: **System → Routes**).
+
+### Broadcast search (`-discover`)
+
+If TCP :48898 times out — wrong address, host down, or a
+firewall — run the AMS broadcast search instead:
+
+```bash
+./plcprober -discover
+```
+
+It sends the AMS **SERVERINFO** UDP request (the same one the
+vendored AdsLib uses — cookie `0x71146603`, service id 1) to
+UDP :48899 on every network the PC is attached to: the limited
+broadcast, each interface's directed broadcast, and a unicast
+to the `-router` host. Every TwinCAT system that hears it
+answers with its AMS NetId, computer name, and route name, and
+the report tabulates them. Feed a discovered NetId back as
+`-netid` for the normal probe.
+
+`-broadcast <addr>` overrides the broadcast target (e.g.
+`192.168.0.255:48899` for one specific subnet).
 
 ## Exit codes
 
