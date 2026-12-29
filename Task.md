@@ -27,6 +27,16 @@ Add work as unchecked checkboxes under **Open**. The watcher picks the topmost o
   - Context: `go run` does not reliably deliver Ctrl+C to the router on
     every setup; `make start`/`make stop` (root Makefile) is the interim fix.
 
+- [ ] **Publish the router as an Arch Linux package (AUR)** (user, 2026-12-29)
+  - PKGBUILD building `cmd/router` with Go; installs the binary, a default
+    config, and `ads-router.service` (the systemd half of the task above).
+  - Local install without publishing: `makepkg -si` in the package dir.
+  - Public route: AUR account, commit PKGBUILD + `.SRCINFO`
+    (`makepkg --printsrcinfo`) to the AUR git; users install via an AUR
+    helper (`paru -S ads-router`) or `makepkg -si` themselves.
+  - Prereqs: versioned git tags (VERSION file exists); CI can build+lint
+    the package (`namcap`, `makepkg`).
+
 ### Phase 1 — ADS Protocol Foundation
 
 - [x] **Client API parity: ReadWrite (atomic read+write, cmdId 0x09)**
