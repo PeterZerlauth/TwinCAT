@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"github.com/PeterZerlauth/TwinCAT/router"
+	"log/slog"
 )
 
 // explicitString is a flag value that records whether
@@ -34,14 +35,14 @@ func main() {
 	}
 
 	config := &explicitString{val: "config.json"}
-	verbose := flag.Bool("log", false, "Enable protocol logging to stderr")
+	level := flag.Int("log", int(slog.LevelInfo), "Set protocol log level as a slog.Level int (-4=Debug prints, 0+=silent)")
 	flag.Var(config, "config", "Router configuration JSON")
 	flag.Usage = func() { printUsage(os.Stderr) }
 	flag.Parse()
 
 	// An explicitly named config file must exist; the
 	// default config.json may be absent (zero-config).
-	if err := run(config.val, *verbose, config.visited); err != nil {
+	if err := run(config.val, *level, config.visited); err != nil {
 		fmt.Fprintf(os.Stderr, "adsrouter: %v\n\n", err)
 		printUsage(os.Stderr)
 		os.Exit(1)
@@ -51,7 +52,7 @@ func main() {
 // run loads the router config and serves until stopped.
 // requireFile rejects a missing config file instead of
 // falling back to the zero-config defaults.
-func run(configFile string, verbose, requireFile bool) error {
+func run(configFile string, level int, requireFile bool) error {
 	if requireFile {
 		if _, err := os.Stat(configFile); err != nil {
 			return err
@@ -61,7 +62,7 @@ func run(configFile string, verbose, requireFile bool) error {
 	if err != nil {
 		return err
 	}
-	r.Logging(verbose)
+	r.Logging(slog.Level(level))
 	defer func() { _ = r.Stop() }()
 
 	sig := make(chan os.Signal, 1)

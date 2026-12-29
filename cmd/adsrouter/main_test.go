@@ -71,7 +71,7 @@ func TestExplicitString(t *testing.T) {
 // that does not exist is an error before anything binds.
 func TestRunMissingConfig(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope.json")
-	if err := run(missing, false, true); err == nil {
+	if err := run(missing, 0, true); err == nil {
 		t.Fatal("run(missing config, requireFile) = nil error, want error")
 	}
 }
@@ -93,7 +93,7 @@ func TestRunInvalidConfig(t *testing.T) {
 		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := run(p, false, true); err == nil {
+		if err := run(p, 0, true); err == nil {
 			t.Errorf("run(%s) = nil error, want error", name)
 		}
 	}

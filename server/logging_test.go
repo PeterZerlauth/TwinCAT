@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"log/slog"
 )
 
 // Protocol-logging tests: Logging(bool) on the server
@@ -48,7 +49,7 @@ func TestServerLoggingSilentByDefault(t *testing.T) {
 func TestServerLoggingToggle(t *testing.T) {
 	// Logging(true) logs each dispatched request frame.
 	s := NewServer("TESTLOG", 851)
-	s.Logging(true)
+	s.Logging(slog.LevelDebug)
 	out := captureStderr(t, func() {
 		call(t, s, ads.CmdReadDeviceInfo, nil)
 	})
@@ -57,7 +58,7 @@ func TestServerLoggingToggle(t *testing.T) {
 	}
 
 	// Turning it back off silences the server again.
-	s.Logging(false)
+	s.Logging(slog.LevelError)
 	out = captureStderr(t, func() {
 		call(t, s, ads.CmdReadDeviceInfo, nil)
 	})

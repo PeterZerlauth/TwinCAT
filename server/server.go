@@ -13,6 +13,7 @@ import (
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/logging"
+	"log/slog"
 )
 
 // maxStates is the exclusive bound for valid states.
@@ -99,9 +100,9 @@ func NewServer(name string, port uint16) *Server {
 	}
 }
 
-// Logging turns this server's protocol logging on or
-// off; off by default. Console (stderr) output only.
-func (s *Server) Logging(on bool) { s.log.Enable(on) }
+// Logging sets the protocol log level; only levels
+// below Info (Debug) print. Off by default.
+func (s *Server) Logging(level slog.Level) { s.log.SetLevel(level) }
 
 // Name returns the name reported by READDEVICEINFO.
 func (s *Server) Name() string { return s.name }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"log/slog"
 )
 
 // Protocol-logging tests: Logging(bool) on the client
@@ -64,7 +65,7 @@ func TestClientLoggingToggle(t *testing.T) {
 	// Logging(true) turns on console output: the target
 	// bind and the request/response frames are logged.
 	c := newFakeClient(t, time.Second, loggingReadHandler)
-	c.Logging(true)
+	c.Logging(slog.LevelDebug)
 	out := captureStderr(t, func() {
 		if err := c.Connect(mustTestNetId(t).String(), 851); err != nil {
 			t.Errorf("Connect: %v", err)
@@ -80,7 +81,7 @@ func TestClientLoggingToggle(t *testing.T) {
 	}
 
 	// Turning it back off silences the client again.
-	c.Logging(false)
+	c.Logging(slog.LevelError)
 	out = captureStderr(t, func() {
 		if _, err := c.ReadByHandle(1, 4); err != nil {
 			t.Errorf("ReadByHandle: %v", err)

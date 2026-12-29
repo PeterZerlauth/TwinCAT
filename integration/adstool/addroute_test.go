@@ -13,6 +13,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/router"
 	"github.com/PeterZerlauth/TwinCAT/server"
+	"log/slog"
 )
 
 // targetNetID is router A's NetId: the far side of the
@@ -60,7 +61,7 @@ func TestAdstoolAddRoute(t *testing.T) {
 	}
 	b := router.NewRouterWithNetId(bNetID, "127.0.0.1:0")
 	b.EnableUDPAddRoute("127.0.0.1:48899")
-	b.Logging(true)
+	b.Logging(slog.LevelDebug)
 	if err := b.Start(); err != nil {
 		t.Fatalf("router B start (is 48899 busy?): %v", err)
 	}

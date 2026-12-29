@@ -12,6 +12,7 @@ import (
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/logging"
+	"log/slog"
 )
 
 // respPrefixMax is the largest response prefix the
@@ -111,9 +112,9 @@ func NewClient() *Client {
 	}
 }
 
-// Logging turns this client's protocol logging on or
-// off; off by default. Console (stderr) output only.
-func (c *Client) Logging(on bool) { c.log.Enable(on) }
+// Logging sets the protocol log level; only levels
+// below Info (Debug) print. Off by default.
+func (c *Client) Logging(level slog.Level) { c.log.SetLevel(level) }
 
 // Timeout returns the current per-request deadline.
 func (c *Client) Timeout() time.Duration {

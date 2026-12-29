@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"log/slog"
 )
 
 // ADDROUTE tests: the UDP listener installs routes from
@@ -205,7 +206,7 @@ func TestUDPAddRouteLogging(t *testing.T) {
 		t.Fatalf("logging off but router wrote: %q", quiet)
 	}
 
-	r.Logging(true)
+	r.Logging(slog.LevelDebug)
 	loud := captureStderr(t, func() { r.handleAddRoute(ln, req, &net.UDPAddr{}) })
 	for _, want := range []string{"[handleAddRoute]", remoteNetId.String(), "admin", "127.0.0.1"} {
 		if !strings.Contains(loud, want) {

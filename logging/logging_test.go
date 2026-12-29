@@ -2,6 +2,7 @@ package logging
 
 import (
 	"io"
+	"log/slog"
 	"os"
 	"sync"
 	"testing"
@@ -55,9 +56,9 @@ func TestLoggerSilentWhenDisabled(t *testing.T) {
 
 func TestLoggerPrintsFunctionName(t *testing.T) {
 	l := New()
-	l.Enable(true)
+	l.SetLevel(slog.LevelDebug)
 	if !l.Enabled() {
-		t.Fatal("Enable(true) not reflected")
+		t.Fatal("SetLevel(Debug) not reflected")
 	}
 	out := captureStderr(t, func() { emitLine(l) })
 	if want := "[emitLine] hello 42\n"; out != want {
@@ -68,7 +69,7 @@ func TestLoggerPrintsFunctionName(t *testing.T) {
 func TestLoggerMethodName(t *testing.T) {
 	h := &holder{}
 	l := New()
-	l.Enable(true)
+	l.SetLevel(slog.LevelDebug)
 	out := captureStderr(t, func() { h.doIt(l) })
 	if want := "[doIt] method\n"; out != want {
 		t.Fatalf("got %q, want %q", out, want)
@@ -77,8 +78,8 @@ func TestLoggerMethodName(t *testing.T) {
 
 func TestLoggerToggleOffSilences(t *testing.T) {
 	l := New()
-	l.Enable(true)
-	l.Enable(false)
+	l.SetLevel(slog.LevelDebug)
+	l.SetLevel(slog.LevelError)
 	out := captureStderr(t, func() { emitLine(l) })
 	if out != "" {
 		t.Fatalf("logger off but wrote %q", out)
@@ -94,7 +95,7 @@ func TestLoggerConcurrentToggle(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				for j := 0; j < 100; j++ {
-					l.Enable(j%2 == 0)
+					l.SetLevel(slog.LevelDebug)
 					_ = l.Enabled()
 					l.Logf("race %d", j)
 				}

@@ -32,7 +32,7 @@ func printUsage(w io.Writer) {
 const usageText = `adsrouter — Go AMS router (TwinCAT ADS protocol)
 
 Usage:
-  adsrouter [-config <file>] [-log]
+  adsrouter [-config <file>] [-log <level>]
   adsrouter -h | -help | /h | /help | help
 
 Flags:
@@ -40,7 +40,8 @@ Flags:
                     A missing default file runs zero-config (port
                     48898, no routes); an explicitly named missing
                     file is an error.
-  -log              Log AMS protocol traffic to stderr
+  -log <level>      Protocol log level (slog.Level int; -4=Debug
+                    prints AMS frames, 0+=silent)
   -h, -help, /h     Show this help and exit
 
 Configuration file (JSON):
@@ -91,6 +92,6 @@ Notes:
 
 Examples:
   adsrouter                             # ./config.json, plain AMS
-  adsrouter -config /etc/ads/router.json -log
+  adsrouter -config /etc/ads/router.json -log -4   # debug frames
   adsrouter -config tunnel.json         # routes to a remote PLC
 `

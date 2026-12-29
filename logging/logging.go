@@ -4,32 +4,44 @@ package logging
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"runtime"
 	"strings"
 	"sync/atomic"
 )
 
-// Logger is a toggleable protocol logger; the zero
-// value is off. Use New. Concurrency-safe.
+// Logger gates protocol logging by slog.Level; the
+// zero value is silent. Use New. Concurrency-safe.
 type Logger struct {
-	enabled atomic.Bool
+	level int32 // stores a slog.Level value (int32)
 }
 
-// New returns a Logger with logging disabled.
-func New() *Logger { return &Logger{} }
+// New returns a silent Logger; SetLevel(Debug) turns
+// frame logging on.
+func New() *Logger { return &Logger{level: int32(slog.LevelInfo)} }
 
-// Enable turns logging on or off at any time.
-func (l *Logger) Enable(on bool) { l.enabled.Store(on) }
+// SetLevel sets the level: only levels below Info (e.g.
+// LevelDebug) print; Info and above silence the logger.
+func (l *Logger) SetLevel(level slog.Level) {
+	atomic.StoreInt32(&l.level, int32(level))
+}
 
-// Enabled reports whether logging is on. Guard Logf
-// call sites with it to stay allocation-free while off.
-func (l *Logger) Enabled() bool { return l.enabled.Load() }
+// Level returns the current log level.
+func (l *Logger) Level() slog.Level {
+	return slog.Level(atomic.LoadInt32(&l.level))
+}
+
+// Enabled reports whether frame logging is on: true
+// only for levels below Info (e.g. LevelDebug).
+func (l *Logger) Enabled() bool {
+	return atomic.LoadInt32(&l.level) < int32(slog.LevelInfo)
+}
 
 // Logf prints "[fn] message" to stderr; fn is the short
 // name of the calling function. Guard with Enabled.
 func (l *Logger) Logf(format string, args ...any) {
-	if !l.enabled.Load() {
+	if !l.Enabled() {
 		return
 	}
 	pc, _, _, ok := runtime.Caller(1)

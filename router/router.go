@@ -14,6 +14,7 @@ import (
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/logging"
+	"log/slog"
 )
 
 // Router is the central AMS router service.
@@ -100,9 +101,9 @@ func newRouter(name string, netId ads.NetId, listenAddr string) *Router {
 // Name returns the router's log label.
 func (r *Router) Name() string { return r.name }
 
-// Logging turns this router's protocol logging on or
-// off; off by default. Console (stderr) output only.
-func (r *Router) Logging(on bool) { r.log.Enable(on) }
+// Logging sets the protocol log level; only levels
+// below Info (Debug) print. Off by default.
+func (r *Router) Logging(level slog.Level) { r.log.SetLevel(level) }
 
 // logf logs a router-scoped message, prefixed with
 // the router's name when set.

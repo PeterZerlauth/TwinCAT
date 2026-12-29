@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"log/slog"
 )
 
 // Protocol-logging tests: Logging(bool) on the router
@@ -56,14 +57,14 @@ func TestRouterLoggingSilentByDefault(t *testing.T) {
 func TestRouterLoggingToggle(t *testing.T) {
 	// Logging(true) logs each dispatched request frame.
 	r := newTestRouter()
-	r.Logging(true)
+	r.Logging(slog.LevelDebug)
 	out := captureStderr(t, func() { dispatchLogging(t, r) })
 	if !strings.Contains(out, "[dispatch]") {
 		t.Errorf("log output missing [dispatch]; got:\n%s", out)
 	}
 
 	// Turning it back off silences the router again.
-	r.Logging(false)
+	r.Logging(slog.LevelError)
 	out = captureStderr(t, func() { dispatchLogging(t, r) })
 	if out != "" {
 		t.Fatalf("logging off again but router wrote %q", out)
