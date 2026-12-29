@@ -1448,6 +1448,52 @@ from the sandbox against `192.168.0.8`.
       route". Tests: `TestDispatchRemoteDialRefused`,
       `TestDispatchRemoteTLSDialFails`, `TestDialErrCode`.
 
+## Secure ADS — full-support gap list (2026-12-29)
+
+Compared the current Beckhoff Secure ADS docs (Infosys
+`tc3_grundlagen/10696077451` + sub-pages, fetched 2026-12-29) against
+TE1000 v1.2 (2020) and against the shipped router. The docs are
+**unchanged since TE1000 v1.2** — same SSC/PSK/CA key modes,
+Unidirectional routes, SecureOnly, Disable-listener toggles, and
+connection Logging — so no spec re-research is needed. What remains
+for *full* Secure ADS parity is the list below. Already shipped
+(S1–S4, `SECURE_ADS_SPEC.md` §13): SSC/fingerprint + SharedCA modes,
+IgnoreCn, inbound credentials (`AllowedUsers`) + route-add auth, and
+per-route `DialTimeoutMs`.
+
+- [ ] **PSK mode (S5)** — decided 2026-12-23: documented gap, not
+      implemented. The C++ reference ships no PSK client, Go
+      `crypto/tls` has no external-PSK hook, and TwinCAT's PSK wire
+      behaviour is unestablished. Revisit only if a PSK peer appears.
+- [ ] **Unidirectional routes** — a route marked `Unidirectional`
+      (TlsConnectInfo Flags bit 128 per the spec) must refuse inbound
+      ADS *requests* over a send-only route. Not implemented; the route
+      table has no such flag or behaviour yet.
+- [ ] **SecureOnly** — accept only Secure ADS (TLS) connections and
+      reject plain AMS. Not implemented.
+- [ ] **Disable-listener toggles** — TE1000 "Abschalten von ADS":
+      `DisableAdsTcpListening`, `DisableAdsTlsListening`,
+      `DisableAdsDiscovery`. Not implemented; the router always binds
+      the plain listener (and the TLS listener when `Tls` is
+      configured), with no toggle to turn either off.
+- [ ] **Failed-connection event logging** — a dedicated event-log entry
+      for failed Secure ADS connection attempts. Generic protocol
+      logging exists (`cmd/adsrouter -log`); the secure-failure event
+      does not.
+- [ ] **Client-direct secure mode (S6a)** — a Go client dialing a
+      router over TLS directly. Blocked in practice by the notebook's
+      DHE-only cipher list (§6.3); revisit once the server-side cipher
+      config allows a modern suite.
+- [ ] **Hardware keys (pkcs11/TPM) (S6f)** — out of scope: impossible
+      under the stdlib-only / no-CGO rule.
+
+Spec reconciliation (before v1.0.0): `SECURE_ADS_SPEC.md` §12.2
+proposes a top-level `Servers` array for inbound identity, but the
+shipped config folds inbound TLS identity + `AllowedUsers` under
+`AmsRouter.Tls` (no `Servers` section), and the spec status header
+still reads "spec only — no code yet" although S1–S4 are implemented.
+Update the spec to match the shipped shape.
+
 ## First release checklist
 
 Everything needed before tagging a first (1.0.0) release:
