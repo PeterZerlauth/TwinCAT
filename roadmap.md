@@ -1486,33 +1486,107 @@ IgnoreCn, inbound credentials (`AllowedUsers`) + route-add auth.
 - [ ] **Hardware keys (pkcs11/TPM) (S6f)** — out of scope: impossible
       under the stdlib-only / no-CGO rule.
 
-Spec reconciliation (before v1.0.0): `SECURE_ADS_SPEC.md` §12.2
-proposes a top-level `Servers` array for inbound identity, but the
-shipped config folds inbound TLS identity + `AllowedUsers` under
-`AmsRouter.Tls` (no `Servers` section), and the spec status header
-still reads "spec only — no code yet" although S1–S4 are implemented.
-Update the spec to match the shipped shape.
+Spec reconciliation (done 2026-12-29): `SECURE_ADS_SPEC.md` updated to
+the shipped shape — status header + §13 intro/phase statuses (S1–S4
+implemented, S5 decided gap, S6 tracked here), §12.2 shipped config
+schema (inbound identity + `AllowedUsers` under `AmsRouter.Tls`, no
+`Servers` array), §12.3 mapping table, §14 items 3/6. The per-route
+`DialTimeoutMs` knob was removed the same day (unofficial extension;
+commits a364c6f → a8f687a).
 
-## Router hardening — zombie route-conn eviction (planned 2026-12-29)
+## Router hardening — zombie route-conn eviction (done 2026-12-29)
 
-Approved 2026-12-29, implementation not started. `ensureConn`
-(`router/route.go`) has no health check and the route read loop
-clears a conn only on EOF, so a peer that keeps the TCP connection
-open but abandons its request state leaves a zombie route conn that
-is never replaced — requests over it hang to the 30 s pending
-deadline and surface as `0x745` (ErrSyncTimeout), the notebook
+Approved and implemented 2026-12-29. `ensureConn`
+(`router/route.go`) had no health check and the route read loop
+cleared a conn only on EOF, so a peer that keeps the TCP connection
+open but abandons its request state left a zombie route conn that
+was never replaced — requests over it hung to the 30 s pending
+deadline and surfaced as `0x745` (ErrSyncTimeout), the notebook
 failure from the 09:26–09:28 degradation window. The reaper
-(`startReaper`/`reapPending`) drops expired pending entries
+(`startReaper`/`reapPending`) dropped expired pending entries
 silently — no miss attribution, no eviction.
 
-- [ ] Per-route-conn miss counter: a pending timeout with zero frames
-      received on that conn increments it; any received frame resets
-      it. After K consecutive misses, close the conn and force a
-      fresh dial on the next request.
-- [ ] Drive the counter from the reaper by attributing each expired
-      pending drop to its owning route conn.
-- [ ] Wire into the router lifecycle (Start/Run/Stop), add unit
-      tests, run the full gate.
+- [x] Per-route-conn miss counter: `amsConn.misses atomic.Int32`,
+      reset on every received frame (both plain and secure read
+      loops, route conns only). `pendingReq` now carries the
+      `route`/`routeConn` it was sent on (set only in
+      `dispatchRemote`), so the reaper can attribute each expired
+      drop. K = `maxConnMisses = 3` (const): three consecutive
+      30 s timeouts with zero frames is an unambiguous zombie;
+      K=1 would redial-storm a merely slow peer.
+- [x] Reaper attribution: `reapPending` increments the owning
+      conn's counter per expired pending; at the limit the conn is
+      collected and evicted *after* `r.mu` is released
+      (`route.evictConn` takes `rt.mu` — the two locks are never
+      nested). `evictConn` is identity-checked and idempotent: it
+      only closes the conn if it is still the route's live one,
+      logs the eviction, and the next request redials lazily via
+      `ensureConn`.
+- [x] Lifecycle + tests + gate: the reaper already runs from
+      `bind()` (Start and Run) and exits on Stop — no new wiring
+      needed. Tests in `router/route_evict_test.go`:
+      `TestRouteConnEvictedAfterMisses` (zombie peer evicted after
+      K misses, next request redials) and
+      `TestRouteConnMissesResetByFrames` (a received frame resets
+      the counter; one expired pending cannot evict a live conn).
+      The tests drive `reapPending()` manually instead of swapping
+      a package-level interval — an earlier var-swap version raced
+      a reaper goroutine leaked from an earlier test (found by
+      `-race`). Full gate green: gofmt / vet / `go test -race
+      ./...` / staticcheck / `-tags cxx` harness.
+
+Not included (decided): failing not-yet-expired pendings at
+eviction — `pendingReq` lacks the original header fields to build
+error responses; the benefit is the fresh redial on the *next*
+request, and hung requests still expire silently as before.
+
+## Release tooling & verification (queued 2026-12-29 — start any time)
+
+User-queued 2026-12-29. All points may be started at any time, in
+any order; each is self-contained.
+
+- [ ] **`cmd/adsrouter` release readiness + console help.** The
+      router binary must ship with the full console help a real ADS
+      router has: `-h` and `/h` (both spellings — Windows console
+      tools accept `/`-prefixed flags), listing every config key
+      (listen address/port, TLS block, `RemoteConnections`,
+      client-port range), the CLI flags (`-config`, `-log`, …), and
+      usage examples. Steps: audit current flags against the C++
+      router's help; add a help renderer covering the config schema;
+      make a missing/invalid `-config` file print the error + help;
+      document in the README; unit-test the help output.
+- [ ] **`cmd/adstool` — Go rebuild of the C++ AdsTool.** Port the
+      vendored C++ AdsTool console tool (`third_party/ADS`) onto the
+      Go client/router stack: same subcommands and the same AMS
+      NetId/address syntax. Steps: inventory the C++ tool's
+      commands; map each onto the existing Go client API; implement
+      under `cmd/adstool/`; diff behavior against the C++ binary on
+      the sample server; keep the C++ harness as the parity oracle.
+- [ ] **Standalone releases in the build pipeline.** The Release
+      workflow must publish `adsrouter` and `adstool` as standalone
+      release assets alongside the library, for the existing target
+      matrix (linux/darwin × amd64/arm64). Steps: extend
+      `.github/workflows/release.yml` to cross-compile both cmd
+      binaries per target; attach them to the GitHub Release; verify
+      with a manual dispatch run.
+- [ ] **Unit-test coverage: Secure ADS, add-route, connection.**
+      Dedicated suites proving: (a) Secure ADS — TLS handshake,
+      fingerprint/CA credential checks, `AllowedUsers`, secure
+      request/response round-trips through the router; (b) add-route
+      — AddRoute/DelRoute semantics, refcounts, re-point errors,
+      route-table behavior; (c) connection — client connect/
+      disconnect, port allocation 30000–30127, router registration,
+      zombie-conn eviction (new). Steps: inventory existing coverage
+      (`router/tls_*_test.go`, `route_test.go`, `port_test.go`),
+      fill the gaps, keep names suite-scoped.
+- [ ] **Real-PLC benchmark: Go vs C++ ADS client.** A benchmark
+      against the live PLC (through the tunnel router) measuring
+      where the Go client lags the C++ AdsLib client: read/write
+      latency and throughput by payload size, handle vs name access,
+      notification delivery rate. Steps: add a Go-side benchmark and
+      a C++-side equivalent driving AdsLib against the same PLC
+      symbols; run both; record numbers + gap analysis here;
+      env-gate like `realtc` (skip without a PLC).
 
 ## First release checklist
 
