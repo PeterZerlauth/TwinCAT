@@ -179,5 +179,4 @@ GmbH & Co. KG).
 
 - **Beckhoff Automation GmbH & Co. KG** — the ADS protocol and the C++
   AdsLib reference implementation ([third_party/ADS/](../third_party/ADS/)),
-  used for wire-parity verification and benchmarks.
-- README structure follows [DomPizzie's README template](https://gist.github.com/DomPizzie/7a5ff55ffa9081f2de27c315f5018afc).
+  used for wire-parity verification.

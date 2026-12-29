@@ -104,9 +104,3 @@ linters:
           - lll
           - nestif
           - unparam
-
-      # The sweep harness names operations by string; the
-      # repetition IS the command table.
-      - path: benchmark/
-        linters:
-          - goconst

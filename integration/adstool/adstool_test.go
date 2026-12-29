@@ -1,9 +1,8 @@
 //go:build cxx
 
 // adstool build + smoke + E2E tests (tag: cxx). The
-// binary is built on demand, like the benchmark C++
-// client. Run: go test -tags cxx -count=1
-// ./integration/adstool/
+// binary is built on demand. Run:
+// go test -tags cxx -count=1 ./integration/adstool/
 package integration
 
 import (
@@ -23,15 +22,14 @@ import (
 )
 
 const (
-	// adstoolNetID: router and server share one NetId,
-	// same trick as benchmark/main.go.
+	// adstoolNetID: router and server share one NetId.
 	adstoolNetID = "192.168.100.10.1.1"
 	// adstoolPort is the server's AMS port (851 = PLC runtime).
 	adstoolPort = 851
 )
 
 // adstoolBin returns the vendored adstool binary path,
-// building it on demand (benchmark/cxx pattern).
+// building it on demand.
 func adstoolBin(t *testing.T) string {
 	t.Helper()
 	repo := filepath.Join("..", "..")
@@ -88,8 +86,7 @@ func TestAdstoolVersion(t *testing.T) {
 }
 
 // startAdstoolStack runs an in-process router + server
-// pair; the server carries MAIN.byByte = 42. The wiring
-// mirrors benchmark/main.go's C++ client setup.
+// pair; the server carries MAIN.byByte = 42.
 func startAdstoolStack(t *testing.T) (gateway, target string) {
 	t.Helper()
 	netID, err := ads.ParseNetId(adstoolNetID)

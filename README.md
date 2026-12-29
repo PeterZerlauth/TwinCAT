@@ -10,8 +10,7 @@ PC), a **server** (your Go program, visible to every ADS client), and a
 **client** (talk to any TwinCAT PLC or ADS device).
 
 Wire compatibility is a test suite, not a claim: the Go stack is driven
-end-to-end by Beckhoff's own C++ AdsLib and AdsTool CLI, and in head-to-head
-benchmarks the Go client leads overall (parity geomean 1.41×).
+end-to-end by Beckhoff's own C++ AdsLib and AdsTool CLI.
 
 ## Table of contents
 
@@ -151,7 +150,6 @@ format is documented in [router/README.md](router/README.md).
 ```bash
 go test -race -count=1 ./...           # full Go suite (the correctness gate)
 go test -tags cxx ./integration/...    # C++ AdsLib + AdsTool harnesses
-go test -tags benchmark ./benchmark/   # opt-in in-process microbenchmarks
 staticcheck ./...                      # static analysis (CI runs it on Linux)
 golangci-lint run                      # lint gate (CI runs it on Linux)
 ```
@@ -166,8 +164,7 @@ Beckhoff clients really ran. Details:
   [integration harness](integration/README.md) drives the Go stack with
   Beckhoff's real clients; run it and compare.
 - **Debugging a live PLC** — the [`realtc` suite](integration/README.md)
-  drives a real TwinCAT system; the [benchmark README](benchmark/README.md)
-  covers timing questions.
+  drives a real TwinCAT system.
 - **Protocol details** — the [ads package](ads/) owns the wire format;
   router TLS is documented in [router/README.md](router/README.md).
 - Something looks wrong? Open an issue on
@@ -181,7 +178,6 @@ Beckhoff clients really ran. Details:
 | [client/README.md](client/README.md) | Client public API reference |
 | [server/README.md](server/README.md) | Server public API reference |
 | [integration/README.md](integration/README.md) | C++ AdsLib/AdsTool harnesses + live-PLC test suite |
-| [benchmark/README.md](benchmark/README.md) | Benchmark harness, wire parity, results |
 | [ads/roadmap.md](ads/roadmap.md) | Protocol-package roadmap + resolved issues |
 
 ## Authors
@@ -222,6 +218,4 @@ keeps its original notice.
 
 - **Beckhoff Automation GmbH & Co. KG** for the ADS protocol and the C++
   AdsLib reference implementation (vendored under `third_party/ADS/` as a
-  git submodule) — used for wire-parity verification and benchmarks.
-- README structure follows
-  [DomPizzie's README template](https://gist.github.com/DomPizzie/7a5ff55ffa9081f2de27c315f5018afc).
+  git submodule) — used for wire-parity verification.
