@@ -341,9 +341,10 @@ comparison beyond its documented topology (stack-vs-stack by design).
 
 ## Further reading
 
-- `deep_dive_cpp_vs_go.md` — the full C++ AdsLib vs Go comparison; §5 covers
-  the benchmark topology rationale (shared router + server, C# baseline).
-- `roadmap.md` — Phase 4 (benchmark) status and history.
+- *Topology* above — why the harness shares one router + server across
+  the Go/C++ clients and runs C# as a self-contained baseline.
+- [ads/roadmap.md](../ads/roadmap.md) — protocol-package roadmap and
+  resolved issues.
 
 ## Help
 
@@ -366,8 +367,8 @@ under Peter's direction.
 
 Current pre-release: **v0.5.0-pre-release-2026-12-23** — this harness
 landed with it (Phase 4). The Unreleased (2026-12-28) cycle added the
-`Into`-family and reflection-symbol sweeps — full history in
-[CHANGELOG.md](../CHANGELOG.md).
+`Into`-family and reflection-symbol sweeps — full history in the
+[root README](../README.md#version-history).
 
 ## License
 

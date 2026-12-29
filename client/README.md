@@ -11,8 +11,8 @@ request is outstanding at a time** (concurrent callers serialize on an
 internal mutex). That keeps the API simple and the wire behavior identical
 to AdsLib — for parallel throughput, use one client per target/connection.
 
-Design rationale and history live in [roadmap.md](roadmap.md); this file
-documents the public API.
+Design rationale and history live in the [root README](../README.md); this
+file documents the public API.
 
 ## Getting Started
 
@@ -221,10 +221,11 @@ parameters (NUL-terminated).
 
 ## Protocol logging
 
-`Logging(on bool)` toggles this client's protocol logging; **off by
-default**. When on, the target bind, the router handshake, every
-request/response frame, and `Close` print to stderr, each line prefixed
-with the calling function:
+`Logging(level slog.Level)` sets this client's protocol log level;
+**silent by default** — only levels below Info print, so
+`Logging(slog.LevelDebug)` turns frame logging on. When on, the target
+bind, the router handshake, every request/response frame, and `Close`
+print to stderr, each line prefixed with the calling function:
 
 ```text
 [Connect] target=127.0.0.1.1.1 port=26000
@@ -241,11 +242,10 @@ toggles are independent.
 ## Help
 
 - **Common problems** — see *Errors and concurrency* above; enable
-  protocol logging (`Logging(true)`) to watch every frame.
+  protocol logging (`Logging(slog.LevelDebug)`) to watch every frame.
 - **Wire-level questions** — the [integration harness](../integration/README.md)
   drives this client against Beckhoff's C++ AdsLib server double and `adstool`.
-- **Stack overview** — the [root README](../README.md); design rationale in
-  [roadmap.md](roadmap.md).
+- **Stack overview** — the [root README](../README.md).
 
 ## Authors
 
@@ -258,8 +258,8 @@ under Peter's direction.
 
 Current pre-release: **v0.5.0-pre-release-2026-12-23**. The Unreleased
 (2026-12-28) cycle adds the zero-alloc `Into` read/write family, Go-type
-reflection symbols, and the docs refresh — full history in
-[CHANGELOG.md](../CHANGELOG.md).
+reflection symbols, slog-based protocol logging, and the docs refresh —
+full history in the [root README](../README.md#version-history).
 
 ## License
 

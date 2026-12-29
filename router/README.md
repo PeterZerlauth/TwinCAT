@@ -10,8 +10,8 @@ router, in pure Go. Router↔router traffic can be tunnelled over TLS
 (Secure ADS S1–S4), and the router is configured from a JSON file — or it
 runs zero-config from sensible defaults when no file is present.
 
-Design rationale and history live in [roadmap.md](roadmap.md); this file
-documents the public API and the config format.
+Design rationale and history live in the [root README](../README.md); this
+file documents the public API and the config format.
 
 ## Getting Started
 
@@ -112,9 +112,6 @@ TLS handshake, and the connect-info exchange — so a peer that stalls
 mid-dial cannot wedge the route. The exchange deadline is cleared once the
 route is up, so AMS traffic itself stays unbounded.
 
-See [`../config.json.example`](../config.json.example) for a runnable full
-example (two remote routes).
-
 ## Ports
 
 - **Client ports (30000–30127)** are router-allocated: a client sends a
@@ -137,16 +134,16 @@ TLS is opt-in, configured via `AmsRouter.Tls` (inbound) and
 hostname).
 
 The server TLS policy (certificate, SharedCA client verification) is loaded
-once at router startup. The full S1–S4 secure-ADS design lives in
-[../SECURE_ADS_SPEC.md](../SECURE_ADS_SPEC.md) and
-[roadmap.md](roadmap.md).
+once at router startup.
 
 ## Protocol logging
 
-`Logging(on bool)` toggles this router's protocol logging; **off by
-default**. When on, every inbound request frame prints to stderr with a
-`[dispatch]` prefix (target NetId:port, command, payload length, invoke
-id) — the single entry point for both local and remote routing. This is
+`Logging(level slog.Level)` sets this router's protocol log level;
+**silent by default** — only levels below Info print, so
+`Logging(slog.LevelDebug)` turns frame logging on. When on, every
+inbound request frame prints to stderr with a `[dispatch]` prefix (target
+NetId:port, command, payload length, invoke id) — the single entry point
+for both local and remote routing. This is
 separate from the router's always-on operational lines (errors and
 warnings only). Debugging aid only (console, no file logging); call sites
 are guarded by `Enabled()`, so the hot path stays allocation-free while
@@ -154,8 +151,6 @@ off.
 
 ## Help
 
-- **Why is it built this way?** [roadmap.md](roadmap.md) carries the design
-  rationale and history.
 - **Wire-level questions** — the [integration harness](../integration/README.md)
   drives this router with Beckhoff's C++ AdsLib client.
 - **Stack overview** — the [root README](../README.md).
@@ -171,8 +166,8 @@ under Peter's direction.
 
 Current pre-release: **v0.5.0-pre-release-2026-12-23**. The Unreleased
 (2026-12-28) cycle adds the zero-alloc `Into` read/write family, Go-type
-reflection symbols, and the docs refresh — full history in
-[CHANGELOG.md](../CHANGELOG.md).
+reflection symbols, slog-based protocol logging, and the docs refresh —
+full history in the [root README](../README.md#version-history).
 
 ## License
 

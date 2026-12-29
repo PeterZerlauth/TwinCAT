@@ -10,8 +10,8 @@ the full AdsLib command set, device notifications, RPC methods, an optional
 jailed file service, and handler override hooks — enough to stand in for a
 small PLC runtime or to expose a Go program as an ADS device.
 
-Design rationale and history live in [roadmap.md](roadmap.md); this file
-documents the public API.
+Design rationale and history live in the [root README](../README.md); this
+file documents the public API.
 
 ## Getting Started
 
@@ -150,9 +150,11 @@ ticker. Teardown on `Stop`/serve exit.
 
 ## Protocol logging
 
-`Logging(on bool)` toggles this server's protocol logging; **off by
-default**. When on, every inbound request frame prints to stderr with a
-`[dispatch]` prefix (source NetId:port, command, payload length) —
+`Logging(level slog.Level)` sets this server's protocol log level;
+**silent by default** — only levels below Info print, so
+`Logging(slog.LevelDebug)` turns frame logging on. When on, every
+inbound request frame prints to stderr with a `[dispatch]` prefix
+(source NetId:port, command, payload length) —
 `dispatch` is the single point both `Serve` and `HandleFrame` route
 through, so both entry points are covered. Debugging aid only (console,
 no file logging); call sites are guarded by `Enabled()`, so the hot path
@@ -169,12 +171,12 @@ file service 120–133; process groups 500/1200.
 ## Help
 
 - **Registration fails** — check the router is up on :48898 and the
-  NetId/port pair is right; enable protocol logging (`Logging(true)`) to
+  NetId/port pair is right; enable protocol logging
+  (`Logging(slog.LevelDebug)`) to
   watch the handshake.
 - **Wire-level questions** — the [integration harness](../integration/README.md)
   drives this server with Beckhoff's C++ AdsLib client and `adstool`.
-- **Stack overview** — the [root README](../README.md); design rationale in
-  [roadmap.md](roadmap.md).
+- **Stack overview** — the [root README](../README.md).
 
 ## Authors
 
@@ -187,8 +189,8 @@ under Peter's direction.
 
 Current pre-release: **v0.5.0-pre-release-2026-12-23**. The Unreleased
 (2026-12-28) cycle adds the zero-alloc `Into` read/write family, Go-type
-reflection symbols, and the docs refresh — full history in
-[CHANGELOG.md](../CHANGELOG.md).
+reflection symbols, slog-based protocol logging, and the docs refresh —
+full history in the [root README](../README.md#version-history).
 
 ## License
 

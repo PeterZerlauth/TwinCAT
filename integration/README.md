@@ -101,9 +101,7 @@ Invasive gates — each unlocks the matching tests:
 ### PLC-side prerequisites
 
 The suite expects a small set of writable test symbols on the PLC
-(`MAIN.byByte`, an array, a struct, an RPC function block). The
-importable TwinCAT XML declarations (`.TcPOU`/`.TcDUT`) live under
-[`cmd/plcclient/plc/`](../cmd/plcclient/plc/).
+(`MAIN.byByte`, an array, a struct, an RPC function block).
 
 ## Why skip guards matter
 
@@ -132,8 +130,8 @@ under Peter's direction.
 
 Current pre-release: **v0.5.0-pre-release-2026-12-23**. The Unreleased
 (2026-12-28) cycle extends the harnesses alongside the client's `Into`
-family and reflection symbols — full history in
-[CHANGELOG.md](../CHANGELOG.md).
+family and reflection symbols — full history in the
+[root README](../README.md#version-history).
 
 ## License
 
