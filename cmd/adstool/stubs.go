@@ -43,13 +43,3 @@ func runRegistry(netId ads.NetId, port uint16, gw gatewayConfig,
 	args *commandline) int {
 	panic(exErr("stub: runRegistry"))
 }
-
-func runLicense(netId ads.NetId, port uint16, gw gatewayConfig,
-	args *commandline) int {
-	panic(exErr("stub: runLicense"))
-}
-
-func runPCIScan(netId ads.NetId, port uint16, gw gatewayConfig,
-	args *commandline) int {
-	panic(exErr("stub: runPCIScan"))
-}
