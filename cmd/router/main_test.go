@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -70,12 +71,21 @@ func TestExplicitString(t *testing.T) {
 	}
 }
 
-// TestRunMissingConfig: an explicitly named config file
-// that does not exist is an error before anything binds.
-func TestRunMissingConfig(t *testing.T) {
+// TestMissingConfigFails: an explicitly named config file
+// that does not exist fails before the router binds.
+func TestMissingConfigFails(t *testing.T) {
+	goTool, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go toolchain not available")
+	}
 	missing := filepath.Join(t.TempDir(), "nope.json")
-	if err := run(missing, 0, true); err == nil {
-		t.Fatal("run(missing config, requireFile) = nil error, want error")
+	cmd := exec.Command(goTool, "run", ".", "-config", missing)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("router with missing config exited 0; output:\n%s", out)
+	}
+	if !strings.Contains(string(out), "router:") {
+		t.Fatalf("output lacks the router error prefix:\n%s", out)
 	}
 }
 
@@ -95,9 +105,9 @@ func TestEnableUDPDefault(t *testing.T) {
 	}
 }
 
-// TestRunInvalidConfig: malformed JSON and schema
-// violations are rejected before anything binds.
-func TestRunInvalidConfig(t *testing.T) {
+// TestNewRouterRejectsBadConfig: malformed JSON and schema
+// violations are rejected when the config loads.
+func TestNewRouterRejectsBadConfig(t *testing.T) {
 	dir := t.TempDir()
 	cases := map[string]string{
 		"bad.json":        `{not json`,
@@ -113,8 +123,8 @@ func TestRunInvalidConfig(t *testing.T) {
 		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := run(p, 0, true); err == nil {
-			t.Errorf("run(%s) = nil error, want error", name)
+		if _, err := router.NewRouter(p); err == nil {
+			t.Errorf("NewRouter(%s) = nil error, want error", name)
 		}
 	}
 }

@@ -42,34 +42,27 @@ func main() {
 
 	// An explicitly named config file must exist; the
 	// default config.json may be absent (zero-config).
-	if err := run(config.val, *level, config.visited); err != nil {
-		fmt.Fprintf(os.Stderr, "router: %v\n\n", err)
-		printUsage(os.Stderr)
-		os.Exit(1)
-	}
-}
-
-// run loads the router config and serves until stopped.
-// requireFile rejects a missing config file instead of
-// falling back to the zero-config defaults.
-func run(configFile string, level int, requireFile bool) error {
-	if requireFile {
-		if _, err := os.Stat(configFile); err != nil {
-			return err
+	if config.visited {
+		if _, err := os.Stat(config.val); err != nil {
+			die(err)
 		}
 	}
-	r, err := router.NewRouter(configFile)
-	if err != nil {
-		return err
-	}
-	r.Logging(slog.Level(level))
-	enableUDPDefault(r)
-	defer func() { _ = r.Stop() }()
 
+	r, err := router.NewRouter(config.val)
+	if err != nil {
+		die(err)
+	}
+	r.Logging(slog.Level(*level))
+	enableUDPDefault(r)
+
+	if err := r.Start(); err != nil {
+		die(err)
+	}
+	defer r.Stop()
+
+	// Ctrl+C and SIGTERM stop the router cleanly.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(sig)
-
 	go func() {
 		<-sig
 		_ = r.Stop()
@@ -80,7 +73,16 @@ func run(configFile string, level int, requireFile bool) error {
 		fmt.Printf("ADS UDP discovery/addroute on %s\n", r.UDPListenAddr())
 	}
 	fmt.Println("Press Ctrl+C to stop the router")
-	return r.Run()
+
+	r.Wait()
+	fmt.Println("router stopped")
+}
+
+// die prints err with the usage text and exits 1.
+func die(err error) {
+	fmt.Fprintf(os.Stderr, "router: %v\n\n", err)
+	printUsage(os.Stderr)
+	os.Exit(1)
 }
 
 // enableUDPDefault turns on the UDP services listener
