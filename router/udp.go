@@ -2,6 +2,7 @@ package router
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"net"
 )
@@ -81,7 +82,8 @@ func (r *Router) handleUDP(ln net.PacketConn, req []byte, from net.Addr) {
 	svc, ok := udpServiceID(req)
 	if !ok {
 		if r.log.Enabled() {
-			r.log.Logf("udp: drop packet from %v: bad header", from)
+			r.log.Logf("udp: drop packet from %v: bad header len=%d head=%s",
+				from, len(req), udpHeadHex(req))
 		}
 		return
 	}
@@ -107,4 +109,14 @@ func udpServiceID(b []byte) (uint32, bool) {
 		return 0, false
 	}
 	return binary.LittleEndian.Uint32(b[8:12]), true
+}
+
+// udpHeadHex formats the leading bytes of a dropped
+// datagram as hex, for wire-format diagnostics.
+func udpHeadHex(b []byte) string {
+	const head = 24 // the full discovery header
+	if len(b) > head {
+		b = b[:head]
+	}
+	return hex.EncodeToString(b)
 }
