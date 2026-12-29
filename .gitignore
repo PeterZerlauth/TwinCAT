@@ -12,3 +12,6 @@ coverage.out
 # integration/client/cxx/build.sh.
 integration/router/build/
 integration/client/build/
+
+# Vendored C++ adstool build output (tools/build-adstool.sh).
+/build/

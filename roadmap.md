@@ -1213,6 +1213,12 @@ candidate for a dedicated batch-access milestone.
 
 ## `ams/` library + `adstool` CLI — planned (2026-12-29)
 
+> **Status 2026-12-29: on hold — do not implement without a new
+> go-ahead.** User decision: build and use the vendored C++ `adstool`
+> instead (`tools/build-adstool.sh` → `build/adstool/adstool`, covered
+> by the cxx-gated tests in `integration/adstool/`). The plan below
+> stays as the reference design for a possible future Go port.
+
 Goal: a Go equivalent of the C++ `adstool` CLI (reference:
 `third_party/ADS/AdsTool/main.cpp`, 1144 lines) for talking to real PLCs
 and routers — discovery, AMS route management, symbol read/write, raw
