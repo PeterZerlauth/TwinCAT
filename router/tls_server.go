@@ -132,8 +132,8 @@ func hostnameOrDefault(cfg *TlsConfig) string {
 	return h
 }
 
-// serverTLSPolicy builds the tls.Config for the
-// inbound listener, with client cert verification.
+// serverTLSPolicy builds the inbound listener's
+// tls.Config; client-cert policy is mode-dependent.
 func serverTLSPolicy(cfg *TlsConfig) (*tls.Config, error) {
 	if cfg == nil {
 		return nil, errors.New("router: server tls config is nil")
@@ -150,13 +150,18 @@ func serverTLSPolicy(cfg *TlsConfig) (*tls.Config, error) {
 		MinVersion:   tls.VersionTLS12,
 		MaxVersion:   tls.VersionTLS13,
 	}
-	if cfg.Mode == modeSharedCA {
+	switch cfg.Mode {
+	case modeSharedCA:
 		pool, err := cfg.LoadCACert()
 		if err != nil {
 			return nil, err
 		}
 		tlsCfg.ClientCAs = pool
 		tlsCfg.ClientAuth = tls.RequireAndVerifyClientCert
+	case modeSelfSigned:
+		// TwinCAT asks for a client cert in self-signed
+		// mode but has no way to verify it.
+		tlsCfg.ClientAuth = tls.RequestClientCert
 	}
 	return tlsCfg, nil
 }

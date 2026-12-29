@@ -74,7 +74,10 @@ func (tc *TlsConfig) Validate() error {
 		if tc.Fingerprint == "" {
 			return errors.New("self-signed mode requires fingerprint")
 		}
-		if len(tc.Fingerprint) != 64 {
+		// ParseHex tolerates ':' and ' ' separators, the
+		// way fingerprint output is usually pasted.
+		sum, err := ads.ParseHex(tc.Fingerprint)
+		if err != nil || len(sum) != 32 {
 			return errors.New("fingerprint must be 64 hex characters (32 bytes)")
 		}
 
@@ -144,6 +147,17 @@ func (tc *TlsConfig) TLSPolicy() (*tls.Config, error) {
 		// SHA-256 fingerprint during the handshake instead.
 		cfg.InsecureSkipVerify = true
 		cfg.VerifyPeerCertificate = verifyPeerFingerprint(tc.Fingerprint)
+
+		// TwinCAT SSC identifies the peer by its cert,
+		// so present one when configured (the reference
+		// client always sends certFile in this mode).
+		if tc.CertFile != "" && tc.KeyFile != "" {
+			cert, err := tc.LoadKeyPair()
+			if err != nil {
+				return nil, err
+			}
+			cfg.Certificates = []tls.Certificate{cert}
+		}
 
 	case modeSharedCA:
 		// Verify against the CA pool.

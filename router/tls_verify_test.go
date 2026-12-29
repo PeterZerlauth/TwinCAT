@@ -255,6 +255,36 @@ func TestTLSPolicySelfSignedHandshake(t *testing.T) {
 	}
 }
 
+// TestTLSPolicySelfSignedClientCert: SSC presents a
+// client cert when configured (TwinCAT identifies the
+// peer by its cert).
+func TestTLSPolicySelfSignedClientCert(t *testing.T) {
+	certFile, keyFile := writeSelfSignedCert(t)
+	tc := &TlsConfig{
+		Mode:        "SelfSigned",
+		Fingerprint: certFingerprint(t, certFile, keyFile),
+		CertFile:    certFile,
+		KeyFile:     keyFile,
+	}
+	cfg, err := tc.TLSPolicy()
+	if err != nil {
+		t.Fatalf("TLSPolicy: %v", err)
+	}
+	if len(cfg.Certificates) != 1 {
+		t.Errorf("Certificates = %d, want 1", len(cfg.Certificates))
+	}
+
+	// Without cert/key the policy stays valid and silent.
+	nc := &TlsConfig{Mode: "SelfSigned", Fingerprint: strings.Repeat("ab", 32)}
+	cfg, err = nc.TLSPolicy()
+	if err != nil {
+		t.Fatalf("TLSPolicy without cert: %v", err)
+	}
+	if len(cfg.Certificates) != 0 {
+		t.Errorf("Certificates = %d, want 0", len(cfg.Certificates))
+	}
+}
+
 // TestTLSPolicySharedCAHandshake: chain vs hostname.
 // IgnoreCn skips the hostname; the chain still verifies.
 func TestTLSPolicySharedCAHandshake(t *testing.T) {

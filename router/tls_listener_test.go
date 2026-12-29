@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
@@ -206,5 +209,58 @@ func TestTLSListenerRefusesBadFingerprint(t *testing.T) {
 	}
 	if match {
 		t.Fatal("zero fingerprint should not match the server cert")
+	}
+}
+
+// TestRunStartsTLSListener: the blocking Run path opens
+// the Secure ADS listener like Start does (regression:
+// Run used to skip startTLSListener, so config-driven
+// routers never served Secure ADS).
+func TestRunStartsTLSListener(t *testing.T) {
+	certFile, keyFile := writeSelfSignedCert(t)
+	fingerprint := certFingerprint(t, certFile, keyFile)
+
+	tcpPort, tlsPort := freeTestPort(t), freeTestPort(t)
+	cfgPath := filepath.Join(t.TempDir(), "router.json")
+	cfg := fmt.Sprintf(`{
+  "AmsRouter": {
+    "Name": "run-tls-test",
+    "NetId": "192.168.0.33.1.1",
+    "TcpPort": %d,
+    "TlsPort": %d,
+    "Tls": {
+      "Mode": "SelfSigned",
+      "Fingerprint": "%s",
+      "CertFile": %q,
+      "KeyFile": %q
+    }
+  }
+}`, tcpPort, tlsPort, fingerprint, certFile, keyFile)
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	r, err := NewRouter(cfgPath)
+	if err != nil {
+		t.Fatalf("NewRouter: %v", err)
+	}
+	go func() { _ = r.Run() }()
+	t.Cleanup(func() { _ = r.Stop() })
+
+	addr := fmt.Sprintf("127.0.0.1:%d", tlsPort)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		conn, err := tls.Dial("tcp", addr, &tls.Config{
+			InsecureSkipVerify: true,
+			MinVersion:         tls.VersionTLS12,
+		})
+		if err == nil {
+			conn.Close()
+			return // listener up and handshaking
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("TLS listener never came up: %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

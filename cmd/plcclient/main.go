@@ -180,26 +180,6 @@ func main() {
 				total, taskAttrs, constAttrs)
 		}
 
-		// The upload must carry a user-declared attribute
-		// somewhere; plc/MAIN.TcPOU declares OPC.UA.DA on
-		// MAIN.byWord. Any symbol carrying it proves the
-		// attribute round-trip works.
-		found := false
-		for _, symbol := range symbols {
-			for _, a := range symbol.Attributes {
-				if a.Name == "OPC.UA.DA" && a.Value == "1" {
-					found = true
-				}
-			}
-		}
-		if !found {
-			failed = true
-			reportf(report, "[FAIL] No symbol carries OPC.UA.DA: re-import "+
-				"plc/MAIN.TcPOU (declares {attribute 'OPC.UA.DA' := '1'} "+
-				"on MAIN.byWord), rebuild and re-activate\n")
-		} else {
-			testResult(report, "OPC.UA.DA attribute round-trips", nil)
-		}
 	}
 
 	// 5. Read device information.
@@ -276,6 +256,32 @@ func main() {
 			printDataType(report, dt, 0)
 		}
 		reportf(report, "\nTotal data types: %d\n", len(types))
+
+		// A user-declared attribute must round-trip. TwinCAT
+		// files POU variable attributes on data-type member
+		// entries (0xF00E), not on the flat symbol list;
+		// plc/MAIN.TcPOU declares OPC.UA.DA on MAIN.stTest.
+		foundOn := ""
+		for _, symbol := range symbols {
+			for _, a := range symbol.Attributes {
+				if a.Name == "OPC.UA.DA" && a.Value == "1" {
+					foundOn = symbol.Name
+				}
+			}
+		}
+		if foundOn == "" {
+			foundOn = findDataTypeAttr(types, "OPC.UA.DA", "1")
+		}
+		if foundOn == "" {
+			failed = true
+			reportf(report, "[FAIL] No symbol or data type carries OPC.UA.DA:"+
+				" re-import plc/MAIN.TcPOU (declares "+
+				"{attribute 'OPC.UA.DA' := '1'} on MAIN.stTest), rebuild "+
+				"and re-activate\n")
+		} else {
+			testResult(report, "OPC.UA.DA attribute round-trips", nil)
+			reportf(report, "- Found on `%s`\n", foundOn)
+		}
 	}
 
 	// 10. Read and write an array.
@@ -685,6 +691,25 @@ func printDataType(report *os.File, dt ads.DataTypeEntry, depth int) {
 	for _, ev := range dt.EnumValues {
 		reportf(report, "%s  - enum value `%s` = %v\n", pad, ev.Name, ev.Value)
 	}
+}
+
+// findDataTypeAttr searches the data-type tree (recursively)
+// for an attribute with the given name and value. Returns the
+// owning entry's name, or "" when nothing carries it. TwinCAT
+// files POU variable attributes on data-type members, not on
+// the flat symbol list, so the symbol upload alone misses them.
+func findDataTypeAttr(types []ads.DataTypeEntry, name, value string) string {
+	for _, dt := range types {
+		for _, a := range dt.Attributes {
+			if a.Name == name && a.Value == value {
+				return dt.Name
+			}
+		}
+		if found := findDataTypeAttr(dt.SubEntries, name, value); found != "" {
+			return found
+		}
+	}
+	return ""
 }
 
 // autoValue returns a decoded struct member's value

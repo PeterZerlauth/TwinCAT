@@ -274,6 +274,12 @@ func (r *Router) Run() error {
 		r.Wait() // already serving: join the running phase
 		return nil
 	}
+	if err := r.startTLSListener(); err != nil {
+		return err
+	}
+	if err := r.startUDPAddRoute(); err != nil {
+		return err
+	}
 	return r.acceptLoop(ln)
 }
 

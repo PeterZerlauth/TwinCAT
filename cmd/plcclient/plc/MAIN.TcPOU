@@ -4,13 +4,13 @@
     <Declaration><![CDATA[PROGRAM MAIN
 VAR
     byByte  : BYTE;                 (* REALTC_SYMBOL default; size 1 *)
-    {attribute 'OPC.UA.DA' := '1'}
     byWord  : WORD;                 (* manual unsigned-write checks  *)
-                                    (* + attribute upload test       *)
     rReal   : REAL;                 (* manual float-write checks     *)
     bBool   : BOOL;                 (* manual bool-write checks      *)
     arrDint : ARRAY[0..3] OF DINT;  (* REALTC_ARRAY=MAIN.arrDint     *)
+    {attribute 'OPC.UA.DA' := '1'}
     stTest  : ST_RealtcTest;        (* REALTC_STRUCT=MAIN.stTest     *)
+                                    (* + attribute upload test       *)
     sText   : STRING(31);           (* string RW test, 32 B on wire  *)
     sWText  : WSTRING(15);          (* wide string, 32 B on wire     *)
     fbRpc   : FB_RealtcRpc;         (* RPC test instance             *)

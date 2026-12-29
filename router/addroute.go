@@ -122,7 +122,7 @@ func (r *Router) handleAddRoute(ln net.PacketConn, req []byte, from net.Addr) {
 // applyAddRoute installs the route and returns the
 // reply's error code.
 func (r *Router) applyAddRoute(q addRouteReq) uint32 {
-	gw := normalizeGateway(q.addr)
+	gw := normalizeGateway(q.addr, DefaultTcpPort)
 	if old, ok := r.routeGateway(q.netId); ok && old != gw {
 		if r.log.Enabled() {
 			r.log.Logf("addroute: reject netid=%s: exists via %s", q.netId, old)

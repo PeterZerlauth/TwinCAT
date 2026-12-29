@@ -267,6 +267,10 @@ func TestServerTLSPolicy(t *testing.T) {
 	if len(tlsCfg.Certificates) != 1 {
 		t.Errorf("Certificates = %d, want 1", len(tlsCfg.Certificates))
 	}
+	if tlsCfg.ClientAuth != tls.RequestClientCert {
+		t.Errorf("SelfSigned ClientAuth = %d, want RequestClientCert (%d)",
+			tlsCfg.ClientAuth, tls.RequestClientCert)
+	}
 	if tlsCfg.MinVersion != tls.VersionTLS12 || tlsCfg.MaxVersion != tls.VersionTLS13 {
 		t.Errorf("version bounds = %d/%d, want TLS1.2/TLS1.3", tlsCfg.MinVersion, tlsCfg.MaxVersion)
 	}

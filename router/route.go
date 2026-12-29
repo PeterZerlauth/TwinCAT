@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -44,7 +45,13 @@ func (r *Router) AddRoute(netId ads.NetId, gateway string) error {
 // AddRouteWithTLS registers a route with optional
 // TLS; dial failures are not fatal.
 func (r *Router) AddRouteWithTLS(netId ads.NetId, gateway string, tlsConfig *TlsConfig) error {
-	gw := normalizeGateway(gateway)
+	// Secure routes default to the TLS port (AdsLib
+	// GatewayConfig rule); plain routes to 48898.
+	defaultPort := DefaultTcpPort
+	if tlsConfig != nil {
+		defaultPort = DefaultTlsPort
+	}
+	gw := normalizeGateway(gateway, defaultPort)
 	r.mu.Lock()
 	rt, ok := r.routes[netId]
 	if !ok {
@@ -291,13 +298,13 @@ func (rt *route) readLoop() {
 	_ = c.Close()
 }
 
-// normalizeGateway appends the default router port
-// when the address carries none.
-func normalizeGateway(addr string) string {
+// normalizeGateway appends the default port when the
+// address carries none.
+func normalizeGateway(addr string, defaultPort int) string {
 	if _, _, err := net.SplitHostPort(addr); err == nil {
 		return addr // already host:port or [v6]:port
 	}
 	host := strings.TrimPrefix(addr, "[")
 	host = strings.TrimSuffix(host, "]")
-	return net.JoinHostPort(host, "48898")
+	return net.JoinHostPort(host, strconv.Itoa(defaultPort))
 }

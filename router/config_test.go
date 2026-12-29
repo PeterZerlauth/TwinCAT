@@ -1,6 +1,7 @@
 package router
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -113,20 +114,53 @@ func TestLoadRoutes(t *testing.T) {
 
 // TestNormalizeGateway: default port, bare and IPv6.
 func TestNormalizeGateway(t *testing.T) {
-	tests := []struct{ in, want string }{
-		{"host", "host:48898"},
-		{"host:1234", "host:1234"},
-		{"192.168.1.5", "192.168.1.5:48898"},
-		{"192.168.1.5:1234", "192.168.1.5:1234"},
-		{"fe80::1", "[fe80::1]:48898"},
-		{"[fe80::1]", "[fe80::1]:48898"},
-		{"[fe80::1]:48898", "[fe80::1]:48898"},
-		{"[2001:db8::1]", "[2001:db8::1]:48898"},
+	tests := []struct {
+		in, port string
+		want     string
+	}{
+		{"host", "48898", "host:48898"},
+		{"host:1234", "48898", "host:1234"},
+		{"192.168.1.5", "48898", "192.168.1.5:48898"},
+		{"192.168.1.5:1234", "48898", "192.168.1.5:1234"},
+		{"fe80::1", "48898", "[fe80::1]:48898"},
+		{"[fe80::1]", "48898", "[fe80::1]:48898"},
+		{"[fe80::1]:48898", "48898", "[fe80::1]:48898"},
+		{"[2001:db8::1]", "48898", "[2001:db8::1]:48898"},
+		{"host", "8016", "host:8016"},
+		{"192.168.0.8", "8016", "192.168.0.8:8016"},
+		{"[2001:db8::1]", "8016", "[2001:db8::1]:8016"},
 	}
 	for _, tc := range tests {
-		if got := normalizeGateway(tc.in); got != tc.want {
-			t.Errorf("normalizeGateway(%q) = %q, want %q", tc.in, got, tc.want)
+		port, err := strconv.Atoi(tc.port)
+		if err != nil {
+			t.Fatal(err)
 		}
+		if got := normalizeGateway(tc.in, port); got != tc.want {
+			t.Errorf("normalizeGateway(%q, %s) = %q, want %q", tc.in, tc.port, got, tc.want)
+		}
+	}
+}
+
+// TestAddRouteWithTLSPort: secure routes default to :8016
+// when the address carries no port (AdsLib rule).
+func TestAddRouteWithTLSPort(t *testing.T) {
+	r := newTestRouter()
+	netId := ads.NetId{10, 0, 0, 1, 1, 1}
+	// Dial fails fast (invalid SSC config, no listener);
+	// the route stays registered with the TLS port.
+	_ = r.AddRouteWithTLS(netId, "10.0.0.9", &TlsConfig{Mode: "SelfSigned"})
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rt, ok := r.routes[netId]
+	if !ok {
+		t.Fatal("route missing after AddRouteWithTLS")
+	}
+	if rt.gateway != "10.0.0.9:8016" {
+		t.Fatalf("gateway = %q, want 10.0.0.9:8016", rt.gateway)
+	}
+	if rt.tls == nil {
+		t.Fatal("route tls config not stored")
 	}
 }
 

@@ -1406,7 +1406,8 @@ from the sandbox against `192.168.0.8`.
       PLC** (2026-12-29): plcprober read-only Result OK →
       `cmd/plcprober/report.md` (RUN, device info, 29 symbols, value
       reads) — via the Go-router tunnel *and* direct; plcclient 94
-      PASS / 1 FAIL on both paths; realtc suite fully green through
+      PASS / 1 FAIL on both paths (the FAIL — OPC.UA.DA — resolved
+      below; now 95/95); realtc suite fully green through
       the tunnel. New pieces that made this possible:
       `client.DialDirect`/`DialDirectTimeout` (plain TCP to a real
       router, no PortConnect — real routers reject the `0x1000`
@@ -1416,12 +1417,34 @@ from the sandbox against `192.168.0.8`.
       plcclient, and a realtc test fix: pushed notification samples
       carry `hNotify`, not the symbol handle (reference:
       `NotificationDispatcher.cpp`).
-- [ ] 🔴 **Re-import `plc/MAIN.TcPOU` + rebuild + activate** the PLC
-      project in XAE: `MAIN.byWord` must carry `{attribute 'OPC.UA.DA'
-      := '1'}`. The attribute machinery round-trips (10 attributes in
-      the 0xF00C upload), but the running project predates the
-      attribute — this is plcclient's only failure. User-side action
-      on the notebook.
+- [x] ✅ **OPC.UA.DA attribute round-trip verified** (2026-12-29): the
+      user declared `{attribute 'OPC.UA.DA' := '1'}` on `MAIN.stTest` in
+      the live XAE project (not `byWord`) and re-activated. Finding:
+      TwinCAT files POU *variable* attributes on the **data-type upload
+      (0xF00E)** — on the `stTest` member — not the flat symbol list, so
+      the symbol-only plcclient check was a false negative. Fixed: the
+      check now scans symbols *and* the data-type tree recursively
+      (`findDataTypeAttr`, `cmd/plcclient/main.go`); `plc/MAIN.TcPOU`
+      aligned to `stTest`. plcclient now **95/95 PASS**.
+- [x] ✅ **Secure ADS (TLS) verified against the real PLC**
+      (2026-12-29): inbound interop proven — the vendored `adstool`
+      rebuilt with `-DBHF_ADS_TLS` (Beckhoff TLS client) completed the
+      full Secure ADS handshake against the Go router TLS server and
+      read the real PLC (`MAIN.byByte`→44, state→5). Outbound (Go TLS
+      client → notebook router) is a **known limitation**: that endpoint
+      accepts only `TLS_DHE_RSA_WITH_AES_256_CBC_SHA256` (0x006B) and Go
+      `crypto/tls` has no DHE suites — no overlap, so an uplink dial can't
+      negotiate. Details + probe matrix: `SECURE_ADS_SPEC.md` §6.3, §14
+      item 5.
+- [ ] 🔴 **Router: stop flattening dial/TLS failures to `ErrMissingRoute`**
+      (`router/dispatch.go` `dispatchRemote`): `routeFor` failure (no
+      route) and `ensureConn` failure (route exists, dial/TLS failed) both
+      report `0x0007`, so a TLS uplink cipher mismatch surfaces as a
+      misleading "missing route". Map `ensureConn` failures to a precise
+      code — `ErrTlsSend` (0x001D) for TLS, `ErrHostUnreachable` /
+      `ErrPortNotConnected` for TCP — via a dial-error sentinel; add
+      tests. First noted in the TLS-verification resolution above; kept
+      as a separate, focused change.
 
 ## First release checklist
 

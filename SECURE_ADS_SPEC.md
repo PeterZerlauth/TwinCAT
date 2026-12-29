@@ -340,6 +340,17 @@ itself is unchanged.
   - Recommendation: **(a)**, PEM files only.
 - **PSK mode**: see §4.2 — recommend deferring; stdlib exposes no usable
   TLS-PSK hook.
+- **Legacy DHE-RSA-CBC cipher suites**: `crypto/tls` implements **no**
+  finite-field DHE suites (no `TLS_DHE_RSA_WITH_*`, any variant). A TLS
+  endpoint locked to one of those therefore shares no suite with Go and the
+  handshake fails outright — not configurable around. Observed against a real
+  TwinCAT notebook router (2026-12-29): its `:8016` endpoint accepts only
+  `TLS_DHE_RSA_WITH_AES_256_CBC_SHA256` (0x006B, TLS 1.2) and rejects TLS 1.3,
+  all ECDHE, all RSA-static and all GCM suites (probe matrix in §14, item 5).
+  So a Go TLS **client** (router uplink dial) cannot reach such an endpoint.
+  Inbound — the Go router as TLS **server** — is unaffected and is the proven
+  interop path. Remediation is TwinCAT-side (enable modern suites on the
+  router), not something the Go stack can work around.
 
 ### 6.4 Proposed Go shape (for discussion, not committed)
 
@@ -831,3 +842,28 @@ S1–S4 need no new dependencies; S5/S6 may.
    implemented.** The C++ reference has no PSK client (out of the port's
    scope), stdlib `crypto/tls` has no external-PSK hook, and TwinCAT's PSK
    wire behaviour is unestablished. See §13 S5 decision note.
+5. **Real-PLC Secure ADS verification (2026-12-29)** — Go stack checked
+   against a live TwinCAT PLC (NetId `192.168.56.1.1.1`, AMS 851) reached
+   through the notebook router:
+   - **Inbound interop PROVEN** (primary compatibility proof): a genuine
+     Beckhoff TLS client — vendored `adstool` rebuilt with `-DBHF_ADS_TLS` —
+     completed the full Secure ADS handshake and data path against the Go
+     router TLS server (`:8016`, SSC/fingerprint), tunneled to the real PLC:
+     `plc read-symbol MAIN.byByte` → `44`, `plc state` → `5`.
+   - **Outbound cipher limitation** (Go router as TLS *client* → notebook
+     router): the endpoint negotiates **only** `TLS_DHE_RSA_WITH_AES_256_CBC_SHA256`
+     (0x006B); Go's `crypto/tls` has no DHE suites (§6.3), so no suite is in
+     common and the uplink dial can never succeed against it. Known
+     limitation, not a Go-stack defect. Probe matrix (openssl 3.5,
+     `192.168.0.8:8016`):
+
+     | Offered (openssl `-cipher`) | Result |
+     |---|---|
+     | DHE-RSA-AES256-SHA256 (0x006B) | **ACCEPT** — negotiated, TLS 1.2 |
+     | DHE-RSA-AES256-SHA (0x0039), DHE-RSA-AES128-SHA (0x0033) | reject, alert 40 |
+     | RSA-CBC AES256/128 (0x0035 / 0x002F) | reject |
+     | RSA-GCM AES256/128 (0x009D / 0x009C) | reject |
+     | ECDHE-RSA CBC/GCM/CHACHA (0xC014/0xC013/0xC030/0xC02F/0xCCA8) | reject |
+     | TLS 1.3 (`-tls1_3`) | reject |
+
+   - **PSK** stays a documented gap (item 4).
