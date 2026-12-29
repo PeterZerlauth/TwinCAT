@@ -166,16 +166,30 @@ func (rt *route) ensureConn() (*amsConn, error) {
 	return nil, ads.ErrMissingRoute
 }
 
+// dialError marks a route connection failure so
+// dispatch can map it to a precise AMS error code.
+type dialError struct {
+	err error
+	tls bool // true when the route is a TLS route
+}
+
+func (e *dialError) Error() string { return e.err.Error() }
+func (e *dialError) Unwrap() error { return e.err }
+
 // dial opens the connection to the remote router
 // (plain or TLS).
 func (rt *route) dial() (*amsConn, error) {
 	if rt.tls != nil {
-		return rt.dialTLS()
+		c, err := rt.dialTLS()
+		if err != nil {
+			return nil, &dialError{err: err, tls: true}
+		}
+		return c, nil
 	}
 
 	c, err := net.DialTimeout("tcp", rt.gateway, dialTimeout)
 	if err != nil {
-		return nil, err
+		return nil, &dialError{err: err}
 	}
 	return &amsConn{Conn: c, isRoute: true}, nil
 }

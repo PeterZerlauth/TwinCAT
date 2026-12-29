@@ -842,8 +842,8 @@ Resolution (option 1 — enforce verification inside the TLS stack):
   `VerifyPeerCertificate` now pins the peer cert by SHA-256 fingerprint
   **during the handshake** (`verifyPeerFingerprint` in `router/tls.go`).
   The redundant post-handshake pin check in `route.go` `dialTLS` was
-  removed; `dispatchRemote` still maps any dial failure to
-  `ErrMissingRoute`.
+  removed; `dispatchRemote` maps dial failures to precise AMS codes
+  (2026-12-29 — see the real-PLC section below).
 - **SharedCA + `IgnoreCn`:** `InsecureSkipVerify` stays (to skip the
   hostname), but a custom `VerifyPeerCertificate` (`verifyPeerChain`)
   verifies the leaf chain against `RootCAs` (with intermediates), leaving
@@ -1436,15 +1436,17 @@ from the sandbox against `192.168.0.8`.
       `crypto/tls` has no DHE suites — no overlap, so an uplink dial can't
       negotiate. Details + probe matrix: `SECURE_ADS_SPEC.md` §6.3, §14
       item 5.
-- [ ] 🔴 **Router: stop flattening dial/TLS failures to `ErrMissingRoute`**
-      (`router/dispatch.go` `dispatchRemote`): `routeFor` failure (no
-      route) and `ensureConn` failure (route exists, dial/TLS failed) both
-      report `0x0007`, so a TLS uplink cipher mismatch surfaces as a
-      misleading "missing route". Map `ensureConn` failures to a precise
-      code — `ErrTlsSend` (0x001D) for TLS, `ErrHostUnreachable` /
-      `ErrPortNotConnected` for TCP — via a dial-error sentinel; add
-      tests. First noted in the TLS-verification resolution above; kept
-      as a separate, focused change.
+- [x] ✅ **Router: precise codes for route dial failures**
+      (2026-12-29): `dispatchRemote` no longer flattens every
+      `ensureConn` failure to `ErrMissingRoute`. `route.dial()` now
+      wraps failures in a `dialError` sentinel; `dialErrCode` maps
+      them — TLS routes → `ErrTlsSend` (0x001D), refused TCP →
+      `ErrPortNotConnected` (0x000D), other TCP failures →
+      `ErrHostUnreachable` (0x001B); missing/closed routes still
+      report 0x0007. The notebook cipher-mismatch scenario now
+      surfaces as `ErrTlsSend` instead of a misleading "missing
+      route". Tests: `TestDispatchRemoteDialRefused`,
+      `TestDispatchRemoteTLSDialFails`, `TestDialErrCode`.
 
 ## First release checklist
 

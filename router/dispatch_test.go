@@ -1,7 +1,12 @@
 package router
 
 import (
+	"errors"
+	"fmt"
 	"net"
+	"os"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -165,6 +170,93 @@ func TestDispatchRemoteNoRoute(t *testing.T) {
 	hdr, _ := pc.nextFrame(t)
 	if hdr.ErrorCode != ads.ErrMissingRoute.Code {
 		t.Fatalf("error code = 0x%04X, want 0x%04X", hdr.ErrorCode, ads.ErrMissingRoute.Code)
+	}
+}
+
+// TestDispatchRemoteDialRefused: live route, refused
+// gateway dial → port-not-connected, not 0x0007.
+func TestDispatchRemoteDialRefused(t *testing.T) {
+	r := newTestRouter()
+	t.Cleanup(func() { r.Stop() })
+	ac, pc := newPipeConn()
+	ac.port = 30000
+
+	// The route stays registered even though its first
+	// dial failed; AddRoute reports the dial error.
+	if err := r.AddRoute(remoteNetId, "127.0.0.1:1"); err == nil {
+		t.Fatal("AddRoute to refused gateway: want dial error, got nil")
+	}
+
+	req := requestHeader(ads.CmdRead, 1, remoteNetId, 851, 30000, nil)
+	r.handleFrame(ac, req, nil)
+
+	hdr, _ := pc.nextFrame(t)
+	if hdr.ErrorCode != ads.ErrPortNotConnected.Code {
+		t.Fatalf("error code = 0x%04X, want 0x%04X (refused dial)",
+			hdr.ErrorCode, ads.ErrPortNotConnected.Code)
+	}
+}
+
+// TestDispatchRemoteTLSDialFails: a TLS route whose
+// peer is not a TLS server → ErrTlsSend, not 0x0007.
+func TestDispatchRemoteTLSDialFails(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.Close() // never completes a TLS handshake
+		}
+	}()
+
+	r := newTestRouter()
+	t.Cleanup(func() { r.Stop() })
+	ac, pc := newPipeConn()
+	ac.port = 30000
+
+	cfg := &TlsConfig{Mode: modeSelfSigned, Fingerprint: strings.Repeat("ab", 32)}
+	if err := r.AddRouteWithTLS(remoteNetId, ln.Addr().String(), cfg); err == nil {
+		t.Fatal("AddRouteWithTLS to non-TLS peer: want error, got nil")
+	}
+
+	req := requestHeader(ads.CmdRead, 2, remoteNetId, 851, 30000, nil)
+	r.handleFrame(ac, req, nil)
+
+	hdr, _ := pc.nextFrame(t)
+	if hdr.ErrorCode != ads.ErrTlsSend.Code {
+		t.Fatalf("error code = 0x%04X, want 0x%04X (TLS dial failed)",
+			hdr.ErrorCode, ads.ErrTlsSend.Code)
+	}
+}
+
+// TestDialErrCode: dialError variants map to the
+// precise AMS code; anything else stays 0x0007.
+func TestDialErrCode(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want uint32
+	}{
+		{"refused", &dialError{err: syscall.ECONNREFUSED}, ads.ErrPortNotConnected.Code},
+		{"unreachable", &dialError{err: syscall.EHOSTUNREACH}, ads.ErrHostUnreachable.Code},
+		{"deadline", &dialError{err: os.ErrDeadlineExceeded}, ads.ErrHostUnreachable.Code},
+		{"tls", &dialError{err: errors.New("handshake failed"), tls: true}, ads.ErrTlsSend.Code},
+		{"wrapped", fmt.Errorf("dial: %w", &dialError{err: syscall.ECONNREFUSED}), ads.ErrPortNotConnected.Code},
+		{"missing route", ads.ErrMissingRoute, ads.ErrMissingRoute.Code},
+		{"plain error", errors.New("boom"), ads.ErrMissingRoute.Code},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := dialErrCode(tt.err).Code; got != tt.want {
+				t.Fatalf("dialErrCode(%v) = 0x%04X, want 0x%04X", tt.err, got, tt.want)
+			}
+		})
 	}
 }
 

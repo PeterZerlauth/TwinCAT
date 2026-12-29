@@ -137,7 +137,7 @@ func TestRouterOOMGuard(t *testing.T) {
 }
 
 // TestRouterPeerFailure: a route to a dead peer fails
-// fast with ErrMissingRoute, not a hang.
+// fast with ErrPortNotConnected, not a hang.
 func TestRouterPeerFailure(t *testing.T) {
 	routerNetID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, routerNetID)
@@ -184,9 +184,9 @@ func TestRouterPeerFailure(t *testing.T) {
 	if hdr.StateFlags != ads.StateFlagResponse {
 		t.Fatalf("response state flags = 0x%04X, want a response", hdr.StateFlags)
 	}
-	if hdr.ErrorCode != ads.ErrMissingRoute.Code {
-		t.Fatalf("error code = 0x%04X, want 0x%04X (missing route)",
-			hdr.ErrorCode, ads.ErrMissingRoute.Code)
+	if hdr.ErrorCode != ads.ErrPortNotConnected.Code {
+		t.Fatalf("error code = 0x%04X, want 0x%04X (dial refused)",
+			hdr.ErrorCode, ads.ErrPortNotConnected.Code)
 	}
 	if hdr.InvokeId != 99 {
 		t.Fatalf("invoke id = %d, want 99", hdr.InvokeId)

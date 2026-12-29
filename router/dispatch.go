@@ -2,6 +2,7 @@ package router
 
 import (
 	"errors"
+	"syscall"
 	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
@@ -132,6 +133,22 @@ func (r *Router) recordPushPort(src *amsConn, hdr ads.Header) {
 	r.mu.Unlock()
 }
 
+// dialErrCode maps a route's dial failure to a
+// precise AMS code (closed route: 0x0007).
+func dialErrCode(err error) *ads.Error {
+	var de *dialError
+	if !errors.As(err, &de) {
+		return ads.ErrMissingRoute
+	}
+	if de.tls {
+		return ads.ErrTlsSend
+	}
+	if errors.Is(de.err, syscall.ECONNREFUSED) {
+		return ads.ErrPortNotConnected
+	}
+	return ads.ErrHostUnreachable
+}
+
 // dispatchRemote forwards a request to a remote NetId.
 func (r *Router) dispatchRemote(src *amsConn, hdr ads.Header, payload []byte, target ads.NetId) {
 	rt, err := r.routeFor(target)
@@ -142,7 +159,7 @@ func (r *Router) dispatchRemote(src *amsConn, hdr ads.Header, payload []byte, ta
 
 	conn, err := rt.ensureConn()
 	if err != nil {
-		r.sendError(src, hdr, ads.ErrMissingRoute)
+		r.sendError(src, hdr, dialErrCode(err))
 		return
 	}
 

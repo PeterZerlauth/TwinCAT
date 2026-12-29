@@ -273,7 +273,7 @@ func TestSecureRouterRouteEndToEnd(t *testing.T) {
 }
 
 // TestSecureRouteWrongFingerprintRefused checks the
-// client-side pin: bad fingerprint, ErrMissingRoute.
+// client-side pin: bad fingerprint, ErrTlsSend.
 func TestSecureRouteWrongFingerprintRefused(t *testing.T) {
 	certFile, keyFile := writeSecureTestCert(t)
 	fingerprint := secureCertFingerprint(t, certFile, keyFile)
@@ -297,11 +297,11 @@ func TestSecureRouteWrongFingerprintRefused(t *testing.T) {
 	}
 
 	// Route stays registered; requests fail fast with
-	// ErrMissingRoute, not hang.
+	// ErrTlsSend, not hang.
 	c := newSecureClient(t, rA.Address(), secureRouterBNetIDStr)
 	_, err = c.ReadAny("MAIN.nCounter")
-	if !errors.Is(err, ads.ErrMissingRoute) {
-		t.Fatalf("read through bad-fingerprint route = %v, want ErrMissingRoute", err)
+	if !errors.Is(err, ads.ErrTlsSend) {
+		t.Fatalf("read through bad-fingerprint route = %v, want ErrTlsSend", err)
 	}
 }
 
@@ -345,7 +345,7 @@ func TestSecureRouteCredentials(t *testing.T) {
 	}
 
 	// Wrong password: refused at the exchange; requests
-	// fail with ErrMissingRoute.
+	// fail with ErrTlsSend.
 	rA2 := startRouter(t, parseNetID(t, secureRouterA2NetIDStr))
 	err = rA2.AddRouteWithTLS(targetNetID, gateway, &router.TlsConfig{
 		Mode:        "SelfSigned",
@@ -358,7 +358,7 @@ func TestSecureRouteCredentials(t *testing.T) {
 	}
 	c2 := newSecureClient(t, rA2.Address(), secureRouterBNetIDStr)
 	_, err = c2.ReadAny("MAIN.nCounter")
-	if !errors.Is(err, ads.ErrMissingRoute) {
-		t.Fatalf("read with bad creds = %v, want ErrMissingRoute", err)
+	if !errors.Is(err, ads.ErrTlsSend) {
+		t.Fatalf("read with bad creds = %v, want ErrTlsSend", err)
 	}
 }
