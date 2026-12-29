@@ -20,7 +20,9 @@ type pendingKey struct {
 // pendingReq is one outstanding forwarded request.
 type pendingReq struct {
 	conn       *amsConn  // local client conn to answer
-	clientPort uint16    // port the client claimed on its request (hdr.SourcePort)
+	route      *route    // remote route it went out on (local: nil)
+	routeConn  *amsConn  // route conn it was written to (local: nil)
+	clientPort uint16    // port the client claimed on its request
 	deadline   time.Time // stale after this
 }
 
@@ -164,7 +166,8 @@ func (r *Router) dispatchRemote(src *amsConn, hdr ads.Header, payload []byte, ta
 	}
 
 	r.addPending(pendingKey{port: src.port, invokeId: hdr.InvokeId},
-		&pendingReq{conn: src, clientPort: hdr.SourcePort, deadline: r.pendingTimeout()})
+		&pendingReq{conn: src, route: rt, routeConn: conn,
+			clientPort: hdr.SourcePort, deadline: r.pendingTimeout()})
 	r.recordPushPort(src, hdr)
 
 	// Stamp Source; EncodeFrame does not rewrite Length.

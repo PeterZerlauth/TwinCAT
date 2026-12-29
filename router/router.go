@@ -388,14 +388,30 @@ func (r *Router) startReaper() {
 	}()
 }
 
-// reapPending removes all expired pending entries.
+// reapPending drops expired pendings; route conns
+// that miss maxConnMisses in a row get evicted.
 func (r *Router) reapPending() {
 	r.mu.Lock()
 	now := time.Now()
+	var evict []*pendingReq
 	for key, pr := range r.pending {
-		if now.After(pr.deadline) {
-			delete(r.pending, key)
+		if !now.After(pr.deadline) {
+			continue
+		}
+		delete(r.pending, key)
+		if pr.routeConn == nil {
+			continue // local forward: nothing to attribute
+		}
+		if pr.routeConn.misses.Add(1) >= maxConnMisses {
+			evict = append(evict, pr)
 		}
 	}
 	r.mu.Unlock()
+
+	// Eviction takes rt.mu; run it outside r.mu.
+	for _, pr := range evict {
+		if pr.route != nil {
+			pr.route.evictConn(pr.routeConn)
+		}
+	}
 }

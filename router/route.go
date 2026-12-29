@@ -20,6 +20,11 @@ import (
 // TLS handshake, and connect-info exchange.
 var dialTimeout = 10 * time.Second
 
+// maxConnMisses is the consecutive pending timeouts
+// that evict a route conn; any received frame resets
+// the counter.
+const maxConnMisses = 3
+
 // route is one route-table entry: the path to a
 // remote router. The conn is dialed lazily.
 type route struct {
@@ -284,6 +289,21 @@ func exchangeTlsConnectInfo(conn net.Conn, localNetId ads.NetId, cfg *TlsConfig)
 		return errors.New("tls connect info response missing FLAG_AMS_ALLOWED")
 	}
 	return nil
+}
+
+// evictConn closes c if it is still the route's live
+// conn, so the next request dials fresh.
+func (rt *route) evictConn(c *amsConn) {
+	rt.mu.Lock()
+	if rt.conn != c {
+		rt.mu.Unlock()
+		return // already replaced or closed
+	}
+	rt.conn = nil
+	rt.mu.Unlock()
+	rt.owner.logf("route to %v: evicting unresponsive conn (%d misses)",
+		rt.netId, c.misses.Load())
+	_ = c.Close()
 }
 
 // close closes the route's connection and marks

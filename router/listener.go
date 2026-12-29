@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
@@ -28,6 +29,11 @@ type amsConn struct {
 	// claimedPort is the client's claimed port for
 	// pushes; deliverPush restores it. Guarded by r.mu.
 	claimedPort uint16
+
+	// misses: consecutive pending timeouts
+	// attributed to this route conn; any received
+	// frame resets it. Atomic, read by the reaper.
+	misses atomic.Int32
 }
 
 // writeFrame serializes and writes one frame to the conn.
@@ -99,6 +105,9 @@ func (r *Router) readFrames(rd io.Reader, ac *amsConn) {
 		if err != nil {
 			return
 		}
+		if ac.isRoute {
+			ac.misses.Store(0) // a frame proves the peer alive
+		}
 		if isControlCmd(hdr.CmdId) {
 			r.handleControlFrame(ac, hdr, payload)
 			continue
@@ -114,6 +123,9 @@ func (r *Router) readFramesSecure(ac *amsConn) {
 		hdr, payload, err := ads.DecodeFrameSecure(ac)
 		if err != nil {
 			return
+		}
+		if ac.isRoute {
+			ac.misses.Store(0) // a frame proves the peer alive
 		}
 		if isControlCmd(hdr.CmdId) {
 			r.handleControlFrame(ac, hdr, payload)
