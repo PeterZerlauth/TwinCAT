@@ -26,5 +26,9 @@ fi
 
 g++ -std=c++14 -O2 -I "$ADS_SRC" \
 	"$HERE/bench_client.cpp" "$ADS_LIB" -pthread -o "$OUT"
-
 echo "built $OUT"
+
+# The real-PLC client (roadmap: release tooling) links the same way.
+g++ -std=c++14 -O2 -I "$ADS_SRC" \
+	"$HERE/plc_bench.cpp" "$ADS_LIB" -pthread -o "$HERE/plc_bench"
+echo "built $HERE/plc_bench"

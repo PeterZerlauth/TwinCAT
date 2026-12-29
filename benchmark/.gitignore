@@ -7,6 +7,7 @@
 # cxx-only.csv scratch output of benchmark/cxx/run.sh.
 bench_driver
 cxx/bench_client
+cxx/plc_bench
 cxx-only.csv
 cs/bin/
 cs/obj/
