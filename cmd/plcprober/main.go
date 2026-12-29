@@ -20,15 +20,18 @@ import (
 
 // config holds every flag the probe accepts.
 type config struct {
-	router    string
-	netID     string // "auto" targets the router's NetId
-	port      int
-	timeout   time.Duration
-	read      []string
-	out       string
-	verbose   bool
-	discover  bool
-	broadcast string
+	router     string
+	netID      string // "auto" targets the router's NetId
+	port       int
+	timeout    time.Duration
+	read       []string
+	out        string
+	verbose    bool
+	discover   bool
+	broadcast  string
+	direct     bool   // no PortConnect; real-router mode
+	localNetID string // source NetId claimed in direct mode
+	localPort  int    // source port claimed in direct mode
 }
 
 func main() {
@@ -59,20 +62,38 @@ func parseFlags() *config {
 	verbose := flag.Bool("v", false, "log the ADS protocol")
 	discover := flag.Bool("discover", false, "UDP broadcast discovery instead of the TCP probe")
 	broadcast := flag.String("broadcast", "255.255.255.255:48899", "discovery broadcast target")
+	direct := flag.Bool("direct", false, "skip PortConnect; claim -localams on a real router")
+	localams := flag.String("localams", "", "source AMS NetId to claim in direct mode")
+	localport := flag.Int("localport", 30000, "source AMS port to claim in direct mode")
 	flag.Parse()
+
+	if *direct {
+		if *localams == "" {
+			fatalf("-direct needs -localams <netid>")
+		}
+		if _, err := ads.ParseNetId(*localams); err != nil {
+			fatalf("localams %q: %v", *localams, err)
+		}
+		if *netID == "auto" {
+			fatalf("-direct needs an explicit -netid (no PortConnect to auto-detect)")
+		}
+	}
 
 	if *port < 1 || *port > 65535 {
 		fatalf("port %d out of range", *port)
 	}
 	cfg := &config{
-		router:    hostPort(*router),
-		netID:     strings.TrimSpace(*netID),
-		port:      *port,
-		timeout:   *timeout,
-		out:       *out,
-		verbose:   *verbose,
-		discover:  *discover,
-		broadcast: *broadcast,
+		router:     hostPort(*router),
+		netID:      strings.TrimSpace(*netID),
+		port:       *port,
+		timeout:    *timeout,
+		out:        *out,
+		verbose:    *verbose,
+		discover:   *discover,
+		broadcast:  *broadcast,
+		direct:     *direct,
+		localNetID: strings.TrimSpace(*localams),
+		localPort:  *localport,
 	}
 	if _, _, err := net.SplitHostPort(cfg.broadcast); err != nil {
 		cfg.broadcast = net.JoinHostPort(cfg.broadcast, strconv.Itoa(udpPort))
@@ -139,20 +160,36 @@ func runProbe(cfg *config) *probeResult {
 
 	// The PortConnect handshake reveals the router's own
 	// NetId — the usual NetId of a same-machine PLC runtime.
-	if nid, err := discoverRouterNetID(cfg.router, cfg.timeout); err == nil {
-		res.routerNetID = nid.String()
-		if cfg.netID == "auto" {
-			res.target = nid.String() + " (auto)"
-		}
-	} else {
-		res.notes = append(res.notes,
-			fmt.Sprintf("router NetId discovery failed: %v", err))
-		if cfg.netID == "auto" {
-			res.target = "(router NetId — discovery failed)"
+	// Direct mode skips it: real routers reject PortConnect.
+	if !cfg.direct {
+		if nid, err := discoverRouterNetID(cfg.router, cfg.timeout); err == nil {
+			res.routerNetID = nid.String()
+			if cfg.netID == "auto" {
+				res.target = nid.String() + " (auto)"
+			}
+		} else {
+			res.notes = append(res.notes,
+				fmt.Sprintf("router NetId discovery failed: %v", err))
+			if cfg.netID == "auto" {
+				res.target = "(router NetId — discovery failed)"
+			}
 		}
 	}
 
-	c, err := client.DialTimeout(cfg.router, cfg.timeout)
+	var c *client.Client
+	var err error
+	if cfg.direct {
+		nid, perr := ads.ParseNetId(cfg.localNetID)
+		if perr != nil {
+			res.notes = append(res.notes, fmt.Sprintf("localams: %v", perr))
+			return res
+		}
+		res.notes = append(res.notes, fmt.Sprintf(
+			"direct mode: claimed %s:%d on the real router", nid, cfg.localPort))
+		c, err = client.DialDirectTimeout(cfg.router, nid, uint16(cfg.localPort), cfg.timeout)
+	} else {
+		c, err = client.DialTimeout(cfg.router, cfg.timeout)
+	}
 	if err != nil {
 		res.notes = append(res.notes, fmt.Sprintf("dial router: %v", err))
 		return res

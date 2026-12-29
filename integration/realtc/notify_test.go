@@ -12,7 +12,6 @@ import (
 // TestNotificationCycle: cycle push + DEL.
 func TestNotificationCycle(t *testing.T) {
 	c := connect(t)
-	h := symHandle(t, c)
 	hNotify, ch, err := c.AddNotification(testSymbol(),
 		ads.TransServerCycle, 100*time.Millisecond)
 	if err != nil {
@@ -21,8 +20,8 @@ func TestNotificationCycle(t *testing.T) {
 	defer func() { _ = c.DeleteNotification(hNotify) }()
 	select {
 	case s := <-ch:
-		if s.Handle != h {
-			t.Errorf("sample handle %d, want %d", s.Handle, h)
+		if s.Handle != hNotify {
+			t.Errorf("sample handle %d, want %d", s.Handle, hNotify)
 		}
 		t.Logf("sample: %d bytes % X at %v", len(s.Value), s.Value, s.Timestamp)
 	case <-time.After(3 * time.Second):

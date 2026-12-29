@@ -12,20 +12,22 @@ import (
 
 func main() {
 	config := flag.String("config", "config.json", "Router configuration")
+	verbose := flag.Bool("log", false, "Enable protocol logging to stderr")
 	flag.Parse()
 
-	if err := run(*config); err != nil {
+	if err := run(*config, *verbose); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
 // run loads the router config and serves until stopped.
-func run(configFile string) error {
+func run(configFile string, verbose bool) error {
 	r, err := router.NewRouter(configFile)
 	if err != nil {
 		return err
 	}
+	r.Logging(verbose)
 	defer func() { _ = r.Stop() }()
 
 	sig := make(chan os.Signal, 1)

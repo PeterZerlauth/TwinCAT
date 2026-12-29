@@ -1357,15 +1357,15 @@ adstool [global options] <target[:port]> <command> [command options]
     syntax, examples); `ams/` added to the per-package roadmap table
     above once the package lands.
 
-## Real-PLC AMS route block — open items (2026-12-29)
+## Real-PLC AMS route block — resolved (2026-12-29)
 
-All items 🔴 RED (blocked) until the notebook route is installed.
 Target: notebook with PC-based TwinCAT runtime, IP `192.168.0.8`,
 real AMS NetId `192.168.56.1.1.1` (VirtualBox host-only subnet —
 *not* IP-derived; the earlier `192.168.0.8.1.1` guess was wrong).
 Workstation: Arch Linux, `192.168.0.33`, AMS NetId `192.168.0.33.1.1`.
-The sandbox cannot reach the LAN — every command runs on the user's
-PC against `build/adstool/adstool`.
+The sandbox reaches the LAN over TCP (policy-allowed); UDP broadcast
+discovery stays a sandbox limit. All live-PLC verification below ran
+from the sandbox against `192.168.0.8`.
 
 - [x] ✅ **ADDROUTE protocol verified against the Go router**
       (2026-12-29): the router gained an opt-in UDP ADDROUTE responder
@@ -1377,36 +1377,51 @@ PC against `build/adstool/adstool`.
       (`integration/adstool/addroute_test.go`, cxx suite). Tool and wire
       format are proven correct; the notebook reject below is therefore
       a PLC-side policy/credential issue, not a protocol mismatch.
-- [ ] 🔴 **`addroute` rejected with exit=4.** `adstool 192.168.0.8
-      addroute --addr=192.168.0.33 --netid=192.168.0.33.1.1
-      --username=admin --password=1` → exit 4. That is the router's
-      error tag returned verbatim (`AdsLib.cpp:181`), i.e. a concrete
-      reject, not a timeout or the silent 1798. Reproduced with both
-      `admin` and `Administrator`; `--log-level=0` prints nothing extra
-      (the reject path does not log). Error 4 is not defined in
-      AdsLib's global codes; public Beckhoff tables only carry the
-      generic TC2-era "Insert mailbox error" meaning — no public
-      ADDROUTE-specific mapping found. Protocol side resolved 2026-12-29
-      (✅ item above): the identical command shape succeeds against the
-      Go router, so the reject comes from the notebook router's
-      policy/credential handling.
-- [ ] 🔴 **Add the route on the notebook** (reliable path; skips the
-      remote credential check): TwinCAT XAE → SYSTEM → Routes → add
-      NetId `192.168.0.33.1.1`, address `192.168.0.33`.
-- [ ] 🔴 **Activate / restart the TwinCAT config** after adding the
-      route — and/or restart the TwinCAT system service so the router
-      picks up the `admin` password set 2026-12-29 (a full reboot is
-      not required; the service restart is the lighter equivalent).
-- [ ] 🔴 **Determine the notebook form factor:** TwinCAT XAE installed
-      or runtime-only? Decides whether the XAE route path is available.
-- [ ] 🔴 **Verify connectivity** once the route exists:
-      `adstool 192.168.56.1.1.1:851 --gw=192.168.0.8 state` must print
-      `5` (RUN), not error 26 (connection reset — the current failure
-      while the route is missing).
-- [ ] 🔴 **Resume the plcclient suite + plcprober** (probing stays
-      read-only; report lands in `cmd/plcprober/report.md`) once the
-      route is up. This also unblocks the pending realtc re-verify in
-      the release checklist below.
+- [x] ✅ **`addroute` rejected with exit=4 — superseded.** `adstool
+      192.168.0.8 addroute --addr=192.168.0.33 --netid=192.168.0.33.1.1
+      --username=admin --password=1` → exit 4 (router error tag verbatim,
+      `AdsLib.cpp:181`; reproduced with `admin`/`Administrator`;
+      `--log-level=0` prints nothing — the reject path does not log).
+      Protocol side proven correct 2026-12-29: the identical command
+      shape succeeds against the Go router (✅ item below), so the
+      reject was the notebook router's policy/credential handling.
+      Resolved by adding the route manually in XAE (next item), which
+      skips the credential path entirely.
+- [x] ✅ **Route added on the notebook** via XAE → SYSTEM → Routes:
+      NetId `192.168.0.33.1.1`, address `192.168.0.33` (2026-12-29).
+- [x] ✅ **TwinCAT config activated, runtime in RUN** (2026-12-29):
+      AdsState 5, router answering; XAE is installed on the notebook
+      (form-factor question settled — the XAE route path is the one
+      that was used).
+- [x] ✅ **Connectivity verified — root cause of the 1861 timeouts
+      found:** the notebook router drops frames whose *source* NetId
+      has no return route. `adstool` derives its source NetId from the
+      local IP (in the sandbox: the Docker IP `172.17.0.5.1.1` —
+      unrouted → `1861` for every target, real *and* bogus, in ~1s).
+      `--localams=192.168.0.33.1.1` (claiming the routed NetId) fixes
+      it: `plc read-symbol "MAIN.byByte"` returned `44`. Routing is
+      bidirectional — the target route gets the request there, the
+      source route gets the reply home.
+- [x] ✅ **plcprober + plcclient + realtc all run against the live
+      PLC** (2026-12-29): plcprober read-only Result OK →
+      `cmd/plcprober/report.md` (RUN, device info, 29 symbols, value
+      reads) — via the Go-router tunnel *and* direct; plcclient 94
+      PASS / 1 FAIL on both paths; realtc suite fully green through
+      the tunnel. New pieces that made this possible:
+      `client.DialDirect`/`DialDirectTimeout` (plain TCP to a real
+      router, no PortConnect — real routers reject the `0x1000`
+      magic — caller claims a routable source NetId+port; the Go-router
+      `Dial` path stays), `cmd/adsrouter -log` (opt-in stderr protocol
+      logging), `-direct/-localams/-localport` flags on plcprober +
+      plcclient, and a realtc test fix: pushed notification samples
+      carry `hNotify`, not the symbol handle (reference:
+      `NotificationDispatcher.cpp`).
+- [ ] 🔴 **Re-import `plc/MAIN.TcPOU` + rebuild + activate** the PLC
+      project in XAE: `MAIN.byWord` must carry `{attribute 'OPC.UA.DA'
+      := '1'}`. The attribute machinery round-trips (10 attributes in
+      the 0xF00C upload), but the running project predates the
+      attribute — this is plcclient's only failure. User-side action
+      on the notebook.
 
 ## First release checklist
 
@@ -1459,9 +1474,12 @@ Everything needed before tagging a first (1.0.0) release:
       the same way, check Settings → Billing → Actions for exhausted
       minutes (a 0s/zero-job startup_failure on a valid file is the classic
       billing fingerprint).
-- [ ] **Final real-TwinCAT re-verify by user** (`-tags realtc`; cannot be
-      done from the sandbox) — the last step before tagging v1.0.0. On the
-      Windows machine: `go test -tags realtc ./integration/realtc/` with
+- [ ] **Final real-TwinCAT re-verify on Windows** — the last step
+      before tagging v1.0.0. The sandbox ran the suite green against
+      the live PLC (2026-12-29) through a Go-router tunnel
+      (`RemoteConnections` to `192.168.0.8`); the Windows-native run
+      remains. On the Windows machine:
+      `go test -tags realtc ./integration/realtc/` with
       `REALTC_NETID` set. Manual spot-checks: `cmd/plcclient` (read/write/
       state/notify against the live router+PLC); the PLC-side test symbols
       are importable native `.TcPOU`/`.TcDUT` files in `cmd/plcclient/plc/`

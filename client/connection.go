@@ -34,6 +34,41 @@ func DialTimeout(gateway string, timeout time.Duration) (*Client, error) {
 	return c, nil
 }
 
+// DialDirect connects to a real AMS router without the
+// PortConnect handshake: frames go straight onto the TCP
+// socket, stamped with srcNetId/srcPort. The pair must be
+// routable on the target router or its replies vanish.
+// Call Close when done.
+func DialDirect(gateway string, srcNetId ads.NetId, srcPort uint16) (*Client, error) {
+	return DialDirectTimeout(gateway, srcNetId, srcPort, ads.DefaultTimeout)
+}
+
+// DialDirectTimeout is DialDirect with an explicit
+// per-request timeout.
+func DialDirectTimeout(
+	gateway string,
+	srcNetId ads.NetId,
+	srcPort uint16,
+	timeout time.Duration,
+) (*Client, error) {
+	if srcNetId.IsZero() {
+		return nil, fmt.Errorf("client: DialDirect: zero source NetId")
+	}
+	conn, err := dialGateway(gateway)
+	if err != nil {
+		return nil, err
+	}
+	c := NewClient()
+	c.stateMu.Lock()
+	c.timeout = timeout
+	c.conn = conn
+	c.netId = srcNetId
+	c.port = srcPort
+	c.stateMu.Unlock()
+	go c.readLoop(conn)
+	return c, nil
+}
+
 // dialGateway resolves the gateway address (empty =
 // localhost), dials the router, and disables Nagle.
 func dialGateway(gateway string) (net.Conn, error) {

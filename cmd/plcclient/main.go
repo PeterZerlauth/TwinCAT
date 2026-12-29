@@ -20,6 +20,9 @@ var (
 	routerAddr  = flag.String("router", "", "router to dial, host:port (default 127.0.0.1:48898)")
 	targetNetId = flag.String("target", "127.0.0.1.1.1", "target AMS NetId")
 	targetPort  = flag.Uint("port", 851, "target AMS port")
+	direct      = flag.Bool("direct", false, "skip PortConnect; claim -localams on a real router")
+	localams    = flag.String("localams", "", "source AMS NetId to claim in direct mode")
+	localport   = flag.Uint("localport", 30000, "source AMS port to claim in direct mode")
 )
 
 func main() {
@@ -37,7 +40,12 @@ func main() {
 	fmt.Fprintf(report, "- **Date:** %s\n", time.Now().Format("2006-01-02 15:04:05"))
 	routerDesc := "127.0.0.1:48898 (local router)"
 	if *routerAddr != "" {
-		routerDesc = *routerAddr + " (Go router)"
+		routerDesc = *routerAddr
+		if *direct {
+			routerDesc += fmt.Sprintf(" (real router, direct, claimed %s:%d)", *localams, *localport)
+		} else {
+			routerDesc += " (Go router)"
+		}
 	}
 	fmt.Fprintf(report, "- **Router:** `%s`\n", routerDesc)
 	fmt.Fprintf(report, "- **AMS Net ID:** `%s`\n", *targetNetId)
@@ -55,13 +63,26 @@ func main() {
 	fmt.Printf("===================\n\n")
 
 	var c *client.Client
-	if *routerAddr != "" {
+	if *direct {
+		nid, perr := ads.ParseNetId(*localams)
+		if perr != nil {
+			fmt.Fprintf(report, "[FAIL] -localams %q: %v\n", *localams, perr)
+			finish(report, true)
+			return
+		}
+		c, err = client.DialDirect(*routerAddr, nid, uint16(*localport))
+		if err != nil {
+			testResult(report, "DialDirect router "+*routerAddr, err)
+			finish(report, true)
+			return
+		}
+	} else if *routerAddr != "" {
 		// -router: dial the given router (e.g. our own
 		// adsrouter with a secure route to the PLC).
-		var err error
-		c, err = client.Dial(*routerAddr)
-		if err != nil {
-			testResult(report, "Dial router "+*routerAddr, err)
+		var derr error
+		c, derr = client.Dial(*routerAddr)
+		if derr != nil {
+			testResult(report, "Dial router "+*routerAddr, derr)
 			finish(report, true)
 			return
 		}
