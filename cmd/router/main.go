@@ -79,6 +79,7 @@ func run(configFile string, level int, requireFile bool) error {
 	if r.UDPListenAddr() != "" {
 		fmt.Printf("ADS UDP discovery/addroute on %s\n", r.UDPListenAddr())
 	}
+	fmt.Println("Press Ctrl+C to stop the router")
 	return r.Run()
 }
 
