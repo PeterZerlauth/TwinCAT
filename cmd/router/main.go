@@ -63,6 +63,7 @@ func run(configFile string, level int, requireFile bool) error {
 		return err
 	}
 	r.Logging(slog.Level(level))
+	enableUDPDefault(r)
 	defer func() { _ = r.Stop() }()
 
 	sig := make(chan os.Signal, 1)
@@ -75,5 +76,18 @@ func run(configFile string, level int, requireFile bool) error {
 	}()
 
 	fmt.Printf("ADS Router listening on %s\n", r.ListenAddr())
+	if r.UDPListenAddr() != "" {
+		fmt.Printf("ADS UDP discovery/addroute on %s\n", r.UDPListenAddr())
+	}
 	return r.Run()
+}
+
+// enableUDPDefault turns on the UDP services listener
+// when the config leaves it unset. Real TwinCAT
+// routers always answer broadcast searches, so the
+// command-line router defaults to port 48899.
+func enableUDPDefault(r *router.Router) {
+	if r.UDPListenAddr() == "" {
+		r.EnableUDP(fmt.Sprintf(":%d", router.DefaultUdpPort))
+	}
 }

@@ -14,6 +14,10 @@ const DefaultTcpPort = ads.DefaultRouterPort
 // DefaultTlsPort is the default Secure ADS TLS port.
 const DefaultTlsPort = 8016
 
+// DefaultUdpPort is the default UDP services port
+// (broadcast discovery + ADDROUTE routes).
+const DefaultUdpPort = 48899
+
 // TlsUserConfig is one inbound credential pair.
 type TlsUserConfig struct {
 	Username string `json:"Username"`
@@ -77,6 +81,7 @@ type RouterConfig struct {
 		NetId             string         `json:"NetId"`
 		TcpPort           int            `json:"TcpPort"`
 		TlsPort           int            `json:"TlsPort"`       // Secure ADS inbound listener (default 8016)
+		UdpPort           int            `json:"UdpPort"`       // UDP discovery/ADDROUTE listener (0 = off)
 		Tls               *TlsConnConfig `json:"Tls,omitempty"` // inbound listener TLS identity
 		RemoteConnections []RemoteConn   `json:"RemoteConnections"`
 	} `json:"AmsRouter"`
@@ -123,6 +128,11 @@ func (c *RouterConfig) validate() error {
 	}
 	if c.AmsRouter.TlsPort < 0 || c.AmsRouter.TlsPort > 65535 {
 		return fmt.Errorf("router: AmsRouter.TlsPort out of range: %d", c.AmsRouter.TlsPort)
+	}
+	// UdpPort stays 0 when unset: the library is
+	// opt-in; cmd/router defaults it to 48899.
+	if c.AmsRouter.UdpPort < 0 || c.AmsRouter.UdpPort > 65535 {
+		return fmt.Errorf("router: AmsRouter.UdpPort out of range: %d", c.AmsRouter.UdpPort)
 	}
 	if c.AmsRouter.Tls != nil {
 		if err := c.AmsRouter.Tls.ToRuntime().Validate(); err != nil {

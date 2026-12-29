@@ -53,14 +53,14 @@ func TestAdstoolAddRoute(t *testing.T) {
 		t.Fatalf("add symbol: %v", err)
 	}
 
-	// Router B: ephemeral TCP, UDP ADDROUTE on 48899,
+	// Router B: ephemeral TCP, UDP services on 48899,
 	// logging on so the exchange shows under -v.
 	bNetID, err := ads.ParseNetId(adstoolNetID)
 	if err != nil {
 		t.Fatalf("parse netid: %v", err)
 	}
 	b := router.NewRouterWithNetId(bNetID, "127.0.0.1:0")
-	b.EnableUDPAddRoute("127.0.0.1:48899")
+	b.EnableUDP("127.0.0.1:48899")
 	b.Logging(slog.LevelDebug)
 	if err := b.Start(); err != nil {
 		t.Fatalf("router B start (is 48899 busy?): %v", err)

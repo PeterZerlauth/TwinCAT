@@ -1,6 +1,8 @@
 package router
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -65,6 +67,7 @@ func TestParseConfigInvalid(t *testing.T) {
 		{"missing address", `{"AmsRouter": {"NetId": "1.2.3.4.5.6", "RemoteConnections": [{"Name":"x","NetId":"1.2.3.4.5.7","Type":"TCP_IP"}]}}`, "Address is required"},
 		{"duplicate netid", `{"AmsRouter": {"NetId": "1.2.3.4.5.6", "RemoteConnections": [{"Name":"x","Address":"a","NetId":"1.2.3.4.5.7","Type":"TCP_IP"},{"Name":"y","Address":"b","NetId":"1.2.3.4.5.7","Type":"TCP_IP"}]}}`, "duplicate NetId"},
 		{"port out of range", `{"AmsRouter": {"NetId": "1.2.3.4.5.6", "TcpPort": 70000}}`, "out of range"},
+		{"udp port out of range", `{"AmsRouter": {"UdpPort": 70000}}`, "out of range"},
 		{"broken json", `{`, "bad config"},
 	}
 	for _, tc := range cases {
@@ -170,5 +173,32 @@ func TestTlsListenAddr(t *testing.T) {
 	cfg.AmsRouter.TlsPort = 8016
 	if got := cfg.TlsListenAddr(); got != ":8016" {
 		t.Fatalf("TlsListenAddr = %q, want :8016", got)
+	}
+}
+
+// TestNewRouterUdpPort: config UdpPort wires the UDP
+// listen address; unset stays empty (library opt-in,
+// cmd/router supplies the 48899 default).
+func TestNewRouterUdpPort(t *testing.T) {
+	write := func(content string) string {
+		p := filepath.Join(t.TempDir(), "config.json")
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	r, err := NewRouter(write(`{"AmsRouter":{"UdpPort":48999}}`))
+	if err != nil {
+		t.Fatalf("NewRouter: %v", err)
+	}
+	if got := r.UDPListenAddr(); got != ":48999" {
+		t.Fatalf("UDPListenAddr = %q, want :48999", got)
+	}
+	r2, err := NewRouter(write(`{"AmsRouter":{}}`))
+	if err != nil {
+		t.Fatalf("NewRouter: %v", err)
+	}
+	if got := r2.UDPListenAddr(); got != "" {
+		t.Fatalf("UDPListenAddr = %q, want empty", got)
 	}
 }

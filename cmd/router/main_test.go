@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/router"
 )
 
 // TestWantHelp: every help spelling matches, in any
@@ -38,12 +41,12 @@ func TestPrintUsageCoversSchema(t *testing.T) {
 	s := b.String()
 	for _, want := range []string{
 		"-config", "-log", "/h",
-		"AmsRouter", "Name", "NetId", "TcpPort", "TlsPort",
+		"AmsRouter", "Name", "NetId", "TcpPort", "TlsPort", "UdpPort",
 		"Tls", "Mode", "SelfSigned", "SharedCA", "Fingerprint",
 		"CertFile", "KeyFile", "CaFile", "IgnoreCn", "Hostname",
 		"AllowedUsers", "Username", "Password",
 		"RemoteConnections", "Address", "Type", "TCP_IP",
-		"48898", "8016", "30000", "30127",
+		"48898", "48899", "8016", "30000", "30127",
 		"Examples", "config.json",
 	} {
 		if !strings.Contains(s, want) {
@@ -76,14 +79,31 @@ func TestRunMissingConfig(t *testing.T) {
 	}
 }
 
+// TestEnableUDPDefault: unset UDP config gets the
+// 48899 default; an explicit config value is kept.
+func TestEnableUDPDefault(t *testing.T) {
+	r := router.NewRouterWithNetId(ads.NetId{1, 2, 3, 4}, "127.0.0.1:0")
+	enableUDPDefault(r)
+	if got := r.UDPListenAddr(); got != ":48899" {
+		t.Fatalf("UDPListenAddr = %q, want :48899", got)
+	}
+	r2 := router.NewRouterWithNetId(ads.NetId{1, 2, 3, 5}, "127.0.0.1:0")
+	r2.EnableUDP(":14889")
+	enableUDPDefault(r2)
+	if got := r2.UDPListenAddr(); got != ":14889" {
+		t.Fatalf("UDPListenAddr = %q, want :14889", got)
+	}
+}
+
 // TestRunInvalidConfig: malformed JSON and schema
 // violations are rejected before anything binds.
 func TestRunInvalidConfig(t *testing.T) {
 	dir := t.TempDir()
 	cases := map[string]string{
-		"bad.json":     `{not json`,
-		"badport.json": `{"AmsRouter":{"TcpPort":99999}}`,
-		"badtype.json": `{"AmsRouter":{"RemoteConnections":[{"Address":"h","NetId":"1.2.3.4.5.6","Type":"NOPE"}]}}`,
+		"bad.json":        `{not json`,
+		"badport.json":    `{"AmsRouter":{"TcpPort":99999}}`,
+		"badudpport.json": `{"AmsRouter":{"UdpPort":99999}}`,
+		"badtype.json":    `{"AmsRouter":{"RemoteConnections":[{"Address":"h","NetId":"1.2.3.4.5.6","Type":"NOPE"}]}}`,
 		"dupnetid.json": `{"AmsRouter":{"RemoteConnections":[
 			{"Address":"a","NetId":"1.2.3.4.5.6","Type":"TCP_IP"},
 			{"Address":"b","NetId":"1.2.3.4.5.6","Type":"TCP_IP"}]}}`,

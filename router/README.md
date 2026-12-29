@@ -1,7 +1,8 @@
 # `router` — AMS router
 
-One router per PC: it listens on TCP :48898, owns the AMS port namespace,
-and routes frames between local servers, local clients, and other routers.
+One router per PC: it listens on TCP :48898, answers broadcast search on
+UDP :48899, owns the AMS port namespace, and routes frames between local
+servers, local clients, and other routers.
 
 ## Description
 
@@ -64,8 +65,8 @@ is no silent-zero fallback.
 back to defaults: `Name` = local hostname, `NetId` = the host's first
 non-loopback IPv4 + `.1.1` (derived at `Start`; startup fails with a clear
 error if no such address exists), `TcpPort` 48898, `TlsPort` 8016, Secure
-ADS off. A sparse config works the same way: absent fields take defaults,
-explicit values are kept.
+ADS off, UDP listener off. A sparse config works the same way: absent
+fields take defaults, explicit values are kept.
 
 ## API
 
@@ -78,6 +79,8 @@ explicit values are kept.
 | `Stop() error` | Shut down listeners and connections. |
 | `Address() string` / `ListenAddr() string` | Bound listen address. |
 | `NetId() ads.NetId` / `Name() string` | Router identity. |
+| `EnableUDP(addr string)` | Turn on the UDP services listener; call before `Start`/`Run` (library opt-in). |
+| `UDPListenAddr() string` / `UDPAddr() string` | Configured / bound UDP address (empty when off). |
 | `RouteCount() int` | Number of configured remote routes. |
 | `AddRoute(netId ads.NetId, gateway string) error` | Add a remote route at runtime. |
 | `AddRouteWithTLS(netId ads.NetId, gateway string, tlsConfig *TlsConfig) error` | Same with a Secure ADS route. |
@@ -92,6 +95,7 @@ explicit values are kept.
     "Name": "LocalSystem",        // label
     "NetId": "169.168.0.1.1.1",   // this router's AMS identity
     "TcpPort": 48898,             // plain ADS listener
+    "UdpPort": 48899,             // UDP discovery/ADDROUTE listener (default 48899)
     "TlsPort": 8016,              // Secure ADS listener (default 8016)
     "Tls": { ... },               // inbound listener TLS identity (opt-in)
     "RemoteConnections": [        // other routers to tunnel to
@@ -118,6 +122,25 @@ route is up, so AMS traffic itself stays unbounded.
   control request and the router assigns the first free port in the range.
 - **Server ports** are statically declared (via the server's registration);
   a registration request with port 0 registers the connection as a *client*.
+
+## UDP services (discovery + ADDROUTE)
+
+The UDP listener (default `:48899`) mirrors what the TwinCAT System
+Service does on real hardware: it answers **broadcast search** (service 1)
+so XAE/TwinCAT discovery finds the router, and **ADDROUTE** (service 6) so
+a peer can install a route over UDP. Both share one socket; the reply
+carries the router's NetId, the SYSTEM_SERVICE port (10000), and — for
+discovery — HOST_NAME, OS_DATA and VERSION tags (router version, kept in
+sync with the `VERSION` file). Malformed datagrams are dropped, never
+answered.
+
+The library is opt-in: call `EnableUDP(addr)` before `Start`/`Run`, or set
+`AmsRouter.UdpPort` in the config. `cmd/router` defaults to `:48899` when
+the config leaves `UdpPort` unset — real TwinCAT routers always answer
+broadcast searches, so allow UDP 48899 inbound in firewalls.
+
+Not implemented yet: FINGERPRINT (tag 18), DEL_ROUTE (service 7) and
+UNKNOWN_REQUEST (service 8).
 
 ## Secure ADS (TLS)
 

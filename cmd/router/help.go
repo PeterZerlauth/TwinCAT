@@ -53,6 +53,8 @@ Configuration file (JSON):
                                       // from the host when omitted; never
                                       // use loopback 127.0.0.1.1.1
       "TcpPort": 48898,               // AMS/TCP listener (default 48898)
+      "UdpPort": 48899,               // UDP discovery/ADDROUTE listener
+                                      // (default 48899 when unset)
       "TlsPort": 8016,                // Secure ADS listener (default 8016);
                                       // bound only when "Tls" is set
       "Tls": {                        // optional: inbound Secure ADS (TLS)
@@ -87,6 +89,9 @@ Notes:
     30000-30127 (fixed; not configurable).
   - Server devices register on the router and may use any AMS
     port outside that pool.
+  - The UDP listener (default :48899) answers TwinCAT
+    broadcast search and ADDROUTE requests; allow UDP 48899
+    inbound in firewalls.
   - Route dial failures are not fatal: routes re-dial on use.
   - Stop with Ctrl-C or SIGTERM.
 

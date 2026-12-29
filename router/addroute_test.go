@@ -82,21 +82,21 @@ func parseAddRouteReply(t *testing.T, req, resp []byte) uint32 {
 	return binary.LittleEndian.Uint32(resp[28:32])
 }
 
-// startAddRouteRouter starts a router with the UDP
-// ADDROUTE listener on an ephemeral port plus a UDP
+// startUDPRouter starts a router with the UDP
+// services listener on an ephemeral port plus a UDP
 // client conn pointed at it.
-func startAddRouteRouter(t *testing.T) (*Router, net.Conn) {
+func startUDPRouter(t *testing.T) (*Router, net.Conn) {
 	t.Helper()
 	r := NewRouterWithNetId(testNetId, "127.0.0.1:0")
-	r.EnableUDPAddRoute("127.0.0.1:0")
+	r.EnableUDP("127.0.0.1:0")
 	if err := r.Start(); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	t.Cleanup(func() { r.Stop() })
-	if r.UDPAddRouteAddr() == "" {
-		t.Fatal("UDPAddRouteAddr empty after Start")
+	if r.UDPAddr() == "" {
+		t.Fatal("UDPAddr empty after Start")
 	}
-	c, err := net.Dial("udp", r.UDPAddRouteAddr())
+	c, err := net.Dial("udp", r.UDPAddr())
 	if err != nil {
 		t.Fatalf("dial udp: %v", err)
 	}
@@ -122,7 +122,7 @@ func udpRoundTrip(t *testing.T, c net.Conn, req []byte) []byte {
 // TestUDPAddRouteInstallsRoute: a fresh ADDROUTE
 // installs the route and answers code 0.
 func TestUDPAddRouteInstallsRoute(t *testing.T) {
-	r, c := startAddRouteRouter(t)
+	r, c := startUDPRouter(t)
 	req := buildAddRouteRequest(remoteNetId, "127.0.0.1", "admin", "secret", "")
 	resp := udpRoundTrip(t, c, req)
 	if code := parseAddRouteReply(t, req, resp); code != 0 {
@@ -143,7 +143,7 @@ func TestUDPAddRouteInstallsRoute(t *testing.T) {
 // TestUDPAddRouteRejectsConflict: a route that exists
 // via a different gateway is rejected with code 4.
 func TestUDPAddRouteRejectsConflict(t *testing.T) {
-	r, c := startAddRouteRouter(t)
+	r, c := startUDPRouter(t)
 	// Pre-install via another gateway; the dial to :1
 	// fails fast, the route stays registered.
 	_ = r.AddRoute(remoteNetId, "127.0.0.1:1")
@@ -165,7 +165,7 @@ func TestUDPAddRouteRejectsConflict(t *testing.T) {
 // TestUDPAddRouteSameGatewayOK: re-adding the route
 // through the same gateway is a no-op success.
 func TestUDPAddRouteSameGatewayOK(t *testing.T) {
-	r, c := startAddRouteRouter(t)
+	r, c := startUDPRouter(t)
 	_ = r.AddRoute(remoteNetId, "127.0.0.1:1")
 
 	req := buildAddRouteRequest(remoteNetId, "127.0.0.1:1", "admin", "", "")
@@ -224,7 +224,7 @@ func TestUDPAddRouteLogging(t *testing.T) {
 // TestUDPAddRouteBadCookieDropped: garbage cookies get
 // no reply and install nothing.
 func TestUDPAddRouteBadCookieDropped(t *testing.T) {
-	r, c := startAddRouteRouter(t)
+	r, c := startUDPRouter(t)
 	req := buildAddRouteRequest(remoteNetId, "127.0.0.1", "admin", "", "")
 	binary.LittleEndian.PutUint32(req[0:4], 0xDEADBEEF)
 	_ = c.SetDeadline(time.Now().Add(300 * time.Millisecond))
@@ -241,14 +241,14 @@ func TestUDPAddRouteBadCookieDropped(t *testing.T) {
 }
 
 // TestUDPAddRouteDisabledByDefault: no listener unless
-// EnableUDPAddRoute was called.
+// EnableUDP was called.
 func TestUDPAddRouteDisabledByDefault(t *testing.T) {
 	r := NewRouterWithNetId(testNetId, "127.0.0.1:0")
 	if err := r.Start(); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	t.Cleanup(func() { r.Stop() })
-	if got := r.UDPAddRouteAddr(); got != "" {
-		t.Fatalf("UDPAddRouteAddr = %q, want empty", got)
+	if got := r.UDPAddr(); got != "" {
+		t.Fatalf("UDPAddr = %q, want empty", got)
 	}
 }

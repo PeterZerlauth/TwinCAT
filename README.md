@@ -145,9 +145,10 @@ router -config /etc/ads/router.json -log -4   # debug frames
 ```
 
 Without `-config`, a missing `./config.json` runs zero-config
-(plain AMS on port 48898, no routes); an explicitly named file must
-exist or the router prints the error plus help and exits. The config
-format is documented in [router/README.md](router/README.md).
+(plain AMS on port 48898, broadcast search on UDP 48899, no routes);
+an explicitly named file must exist or the router prints the error plus
+help and exits. The config format is documented in
+[router/README.md](router/README.md).
 
 ## Testing
 

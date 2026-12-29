@@ -42,8 +42,8 @@ type Router struct {
 	tlsConfig *TlsConfig   // Secure ADS TLS config (nil = disabled)
 	tlsLn     net.Listener // Secure ADS TLS listener (nil = disabled)
 
-	udpAddr string         // UDP ADDROUTE listen address ("" = disabled)
-	udpLn   net.PacketConn // UDP ADDROUTE listener (nil = disabled)
+	udpAddr string         // UDP services listen address ("" = disabled)
+	udpLn   net.PacketConn // UDP listener: discovery + ADDROUTE (nil = off)
 }
 
 // NewRouter loads the router from a JSON config file.
@@ -75,6 +75,9 @@ func NewRouter(configPath string) (*Router, error) {
 	r := newRouter(cfg.AmsRouter.Name, netId, cfg.ListenAddr())
 	r.tlsPort = cfg.AmsRouter.TlsPort
 	r.tlsConfig = cfg.AmsRouter.Tls.ToRuntime()
+	if cfg.AmsRouter.UdpPort != 0 {
+		r.udpAddr = fmt.Sprintf(":%d", cfg.AmsRouter.UdpPort)
+	}
 	cfg.LoadRoutes(r)
 	return r, nil
 }
@@ -171,7 +174,7 @@ func (r *Router) Start() error {
 	if err := r.startTLSListener(); err != nil {
 		return err
 	}
-	return r.startUDPAddRoute()
+	return r.startUDPService()
 }
 
 // startTLSListener opens the Secure ADS TLS
@@ -278,7 +281,7 @@ func (r *Router) Run() error {
 	if err := r.startTLSListener(); err != nil {
 		return err
 	}
-	if err := r.startUDPAddRoute(); err != nil {
+	if err := r.startUDPService(); err != nil {
 		return err
 	}
 	return r.acceptLoop(ln)

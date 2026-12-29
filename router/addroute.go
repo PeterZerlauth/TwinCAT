@@ -3,21 +3,13 @@ package router
 import (
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"net"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// AMS UDP ADDROUTE constants, per the AdsLib
-// reference (AdsLib.cpp: SendRecv, AddRemoteRoute).
-const (
-	udpCookie      = 0x71146603 // packet magic
-	udpSvcAddRoute = 6          // UdpServiceId::ADDROUTE
-	udpSvcResponse = 0x80000000 // response flag
-	udpHeaderLen   = 12         // cookie+invokeId+service
-	udpAmsAddrLen  = 8          // netId(6) + port(2)
-)
+// ADDROUTE service id (AdsLib.cpp UdpServiceId).
+const udpSvcAddRoute = 6
 
 // UDP tag ids (AdsLib.cpp UdpTag enum).
 const (
@@ -40,59 +32,6 @@ type addRouteReq struct {
 	addr  string              // gateway address (COMPUTERNAME tag)
 	user  string              // USERNAME tag, log only
 	route string              // ROUTENAME tag, log only
-}
-
-// EnableUDPAddRoute turns on the UDP ADDROUTE
-// listener; call it before Start.
-func (r *Router) EnableUDPAddRoute(addr string) { r.udpAddr = addr }
-
-// UDPAddRouteAddr returns the ADDROUTE listener's
-// address; empty when disabled or before Start.
-func (r *Router) UDPAddRouteAddr() string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.udpLn == nil {
-		return ""
-	}
-	return r.udpLn.LocalAddr().String()
-}
-
-// startUDPAddRoute opens the UDP ADDROUTE listener
-// when one was configured.
-func (r *Router) startUDPAddRoute() error {
-	if r.udpAddr == "" {
-		return nil
-	}
-	ln, err := net.ListenPacket("udp", r.udpAddr)
-	if err != nil {
-		return fmt.Errorf("udp addroute: %w", err)
-	}
-	r.mu.Lock()
-	if r.udpLn != nil {
-		r.mu.Unlock()
-		_ = ln.Close()
-		return nil // already serving
-	}
-	r.udpLn = ln
-	r.mu.Unlock()
-
-	go r.udpAddRouteLoop(ln)
-	return nil
-}
-
-// udpAddRouteLoop serves ADDROUTE datagrams until the
-// listener closes.
-func (r *Router) udpAddRouteLoop(ln net.PacketConn) {
-	buf := make([]byte, 2048)
-	for {
-		n, from, err := ln.ReadFrom(buf)
-		if err != nil {
-			return // listener closed: clean exit
-		}
-		req := make([]byte, n)
-		copy(req, buf[:n])
-		go r.handleAddRoute(ln, req, from)
-	}
 }
 
 // handleAddRoute answers one ADDROUTE datagram. The
