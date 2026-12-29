@@ -40,6 +40,9 @@ type Router struct {
 	tlsPort   int          // Secure ADS TLS listener port (0 = disabled)
 	tlsConfig *TlsConfig   // Secure ADS TLS config (nil = disabled)
 	tlsLn     net.Listener // Secure ADS TLS listener (nil = disabled)
+
+	udpAddr string         // UDP ADDROUTE listen address ("" = disabled)
+	udpLn   net.PacketConn // UDP ADDROUTE listener (nil = disabled)
 }
 
 // NewRouter loads the router from a JSON config file.
@@ -167,7 +170,7 @@ func (r *Router) Start() error {
 	if err := r.startTLSListener(); err != nil {
 		return err
 	}
-	return nil
+	return r.startUDPAddRoute()
 }
 
 // startTLSListener opens the Secure ADS TLS
@@ -328,6 +331,8 @@ func (r *Router) Stop() error {
 	r.ln = nil
 	tlsLn := r.tlsLn
 	r.tlsLn = nil
+	udpLn := r.udpLn
+	r.udpLn = nil
 	ports := make([]*portEntry, 0, len(r.ports))
 	for _, p := range r.ports {
 		ports = append(ports, p)
@@ -345,6 +350,9 @@ func (r *Router) Stop() error {
 	}
 	if tlsLn != nil {
 		_ = tlsLn.Close()
+	}
+	if udpLn != nil {
+		_ = udpLn.Close()
 	}
 	for _, p := range ports {
 		if p.conn != nil {

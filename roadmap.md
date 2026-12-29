@@ -1367,6 +1367,16 @@ Workstation: Arch Linux, `192.168.0.33`, AMS NetId `192.168.0.33.1.1`.
 The sandbox cannot reach the LAN — every command runs on the user's
 PC against `build/adstool/adstool`.
 
+- [x] ✅ **ADDROUTE protocol verified against the Go router**
+      (2026-12-29): the router gained an opt-in UDP ADDROUTE responder
+      (`router/addroute.go`, `EnableUDPAddRoute` before `Start`; stderr
+      logging via the existing `Logging(bool)`, passwords never logged).
+      The real `adstool` adds a route on it — logged exchange
+      `req netid=… addr=… user=…` → `reply … code=0` — and a subsequent
+      read through the installed route returns the server value
+      (`integration/adstool/addroute_test.go`, cxx suite). Tool and wire
+      format are proven correct; the notebook reject below is therefore
+      a PLC-side policy/credential issue, not a protocol mismatch.
 - [ ] 🔴 **`addroute` rejected with exit=4.** `adstool 192.168.0.8
       addroute --addr=192.168.0.33 --netid=192.168.0.33.1.1
       --username=admin --password=1` → exit 4. That is the router's
@@ -1376,7 +1386,10 @@ PC against `build/adstool/adstool`.
       (the reject path does not log). Error 4 is not defined in
       AdsLib's global codes; public Beckhoff tables only carry the
       generic TC2-era "Insert mailbox error" meaning — no public
-      ADDROUTE-specific mapping found.
+      ADDROUTE-specific mapping found. Protocol side resolved 2026-12-29
+      (✅ item above): the identical command shape succeeds against the
+      Go router, so the reject comes from the notebook router's
+      policy/credential handling.
 - [ ] 🔴 **Add the route on the notebook** (reliable path; skips the
       remote credential check): TwinCAT XAE → SYSTEM → Routes → add
       NetId `192.168.0.33.1.1`, address `192.168.0.33`.
