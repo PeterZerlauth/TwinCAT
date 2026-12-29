@@ -37,6 +37,12 @@ Add work as unchecked checkboxes under **Open**. The watcher picks the topmost o
   - Prereqs: versioned git tags (VERSION file exists); CI can build+lint
     the package (`namcap`, `makepkg`).
 
+- [ ] **Packaging spike: PKGBUILD + systemd unit for the router** (user, 2026-12-29)
+  - Draft PKGBUILD (go build cmd/router) + `ads-router.service` user unit;
+    verify with `makepkg -si` and `systemctl --user start/stop`.
+  - Install layout: `/usr/bin/router`, `/etc/ads-router/config.json`, unit
+    under `/usr/lib/systemd/user/`; feeds the AUR publishing task above.
+
 ### Phase 1 — ADS Protocol Foundation
 
 - [x] **Client API parity: ReadWrite (atomic read+write, cmdId 0x09)**
