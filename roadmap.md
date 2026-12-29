@@ -1209,6 +1209,123 @@ candidate for a dedicated batch-access milestone.
   lack SUMUP — probe TC3 3.1.2144 via the realtc suite first, then pin
   the wire format against the decompiled `SumRead`/`SumWrite`.
 
+## AMS UDP library + `adstool` CLI — planned (2026-12-29)
+
+Goal: a Go equivalent of the C++ `adstool` CLI (reference:
+`third_party/ADS/AdsTool/main.cpp`, 1144 lines) for talking to real PLCs
+and routers — discovery, AMS route management, symbol read/write, raw
+index-group access, file service, process start, state. Raised while
+diagnosing the real-PLC connectivity block (missing AMS route on
+192.168.0.8 for the workstation): `addroute` is exactly the operation
+that unblocks it, and it does not exist in Go yet.
+
+**User decision 2026-12-29: build a reusable library FIRST, then the CLI
+on top of it.** The AMS UDP service code (port 48899) exists today only
+inside `cmd/plcprober/discover.go` — `package main`, not importable.
+Extracting it into a library package first means plcprober, adstool, and
+any future tool share one implementation instead of copy-paste.
+
+### Phase 1 — reusable library: `amsudp/` package
+
+The AMS UDP service protocol (`AdsLib.cpp` `SendRecv`, ~lines 40–254):
+connectionless UDP to port 48899, 12-byte header (cookie `0x71146603`,
+invokeId 0, serviceId), then a 24-byte fixed frame (zero AmsAddr +
+tagCount) and a tag list (`u16 tag, u16 len, value`). Responses OR
+serviceId with `0x80000000`. Surface:
+
+- **Shared send/recv core** — request builder, response validation
+  (cookie, invokeId, serviceId|0x80000000), tag-list encode/decode.
+  One place for the wire format; everything below builds on it.
+- **`Discover(targets []string, wait time.Duration) ([]System, error)`**
+  — SERVERINFO (serviceId 1). Move the working code from
+  `cmd/plcprober/discover.go` (request build, response parse, broadcast
+  target computation incl. per-interface directed broadcasts, dedup).
+  `System{NetId, AMSPort, ComputerName, RouteName, Source}`.
+- **`NetId(remote string) (ads.NetId, error)`** — the
+  `GetRemoteAddress` equivalent: SERVERINFO query to `host:48899`,
+  return the responder's AMS NetId. This is what makes
+  `adstool 192.168.0.33 ...` (IP target) resolvable without knowing
+  the NetId up front.
+- **`Fingerprint(remote string) (string, error)`** — the
+  `GetRemoteFingerprint` equivalent (FINGERPRINT tag 18 in the
+  SERVERINFO response); feeds the TLS fingerprint trust option.
+- **`AddRoute(remote, addr, netId, password, username, routeName string)
+  error`** — serviceId 6 (ADDROUTE), per `AdsLib.cpp AddRemoteRoute`:
+  tags COMPUTERNAME (5), PASSWORD (2), USERNAME (13, C++ default
+  `Administrator`), NETID (7), ROUTENAME (12). Sent TO the target
+  router, which authorises the new route. **This is the unblocker for
+  the real-PLC route problem** (once one machine can reach the PLC
+  router, routes for other workstations can be added remotely).
+- **Refactor `cmd/plcprober`** onto the library (delete the ~150 lines
+  of duplicated wire code; plcprober keeps its verdict/report logic).
+- **Tests**: fake UDP AMS server answering SERVERINFO/ADDROUTE (pattern
+  from `cmd/plcprober/discover_test.go`); golden request frames pinned
+  against `AdsLib.cpp` byte layout.
+
+Naming note: `amsudp/` (top-level, next to `ads/`, `client/`,
+`server/`, `router/`, `logging/`) — it is a peer protocol (UDP service
+on :48899), not part of the TCP AMS tunnel in `ads/`. Stdlib only
+(`net`, `encoding/binary`), no CGO, per ground rules.
+
+### Phase 2 — CLI: `cmd/adstool`
+
+Shape mirrors the C++ tool:
+
+```
+adstool [global options] <target[:port]> <command> [command options]
+```
+
+- **Target parsing**: `netId[:port]` — AMS NetId, or a plain IP that
+  Phase 1's `NetId()` resolves; default AMS port 851 (PLC), same as C++.
+- **Global options**: `--gw` (router `host:port`, default: target host
+  + :48898), `--tls-gw/--tls-ca/--tls-cert/--tls-fingerprint/
+  --tls-credentials` (map onto the existing Secure ADS support),
+  `--log-level` (existing `logging/` package), `--connect-timeout`,
+  `--retry`, `--help`, `--version`. `--localams` is dropped (no local
+  AMS driver concept in Go — always goes through a router).
+- **Command → existing API map** (all already implemented in
+  `client/`, no new protocol work needed):
+
+  | adstool command | Go API |
+  |---|---|
+  | `state [--compare <state>]` | `ReadState` |
+  | `netid` / `fingerprint` | Phase 1 `amsudp` |
+  | `addroute --addr --netid [--password] [--username] [--routename]` | Phase 1 `amsudp.AddRoute` |
+  | `plc read-symbol <name>` / `write-symbol <name> <value>` | `ReadAny` / `WriteAny` |
+  | `plc show-symbols` | `ListSymbols` (+ `ReadSymbol` per symbol) |
+  | `var [--type] <name>` | `ReadAny` + `ReadSymbol` type info |
+  | `raw [--read=N] <ig> <io>` | `Read` / `Write` / `ReadWrite` (indexGroup, indexOffset) |
+  | `file read\|write\|delete\|find\|rename` | `OpenFile`+`File` I/O, `DeleteFile`, `Find`, `RenameFile` |
+  | `startprocess [--directory] [--hidden] <app>` | `StartProcess` |
+  | `sysserv reconfig [--timeout]` | `WriteControl` (RECONFIG) |
+
+- **Deferred** (device-specific index groups AdsLib itself does not
+  wrap — each needs its own investigation, none blocks PLC access):
+  `dc-diag`, `ecat list-masters/list-slaves`, `license`, `pciscan`,
+  `registry`, `rtime`. Listed here so the gap vs. the C++ tool is
+  explicit and deliberate.
+- **Exit codes / retry semantics**: follow `main.cpp` (0 ok, non-zero
+  on ADS error; `--retry N` re-dials the router).
+
+### Phase 3 — verification
+
+- **Unit**: `amsudp` against the fake UDP server; CLI arg-parsing
+  table tests (target forms, option defaults).
+- **E2E against the Go stack**: `cmd/adsrouter` + `cmd/adsserver` —
+  state/raw/file/symbols/startprocess commands work against the Go
+  server today. `netid`/`fingerprint`/`addroute` need a UDP :48899
+  service on the Go router — optional add-on (small: reuse the Phase 1
+  request/response codec server-side) that would give the discovery +
+  route commands real test coverage without a PLC.
+- **Real PLC**: manual first (the route problem is chicken-and-egg —
+  add the route once via TwinCAT XAE SYSTEM→Routes, or from any
+  machine already routed), then `adstool` manages routes for the rest
+  of the fleet. Ties into the pending realtc verification in the
+  checklist below.
+- **Gates**: standard (gofmt, vet, `go test -race ./...`, staticcheck,
+  cxx harness) + `GOOS=windows` build — the tool's primary consumer is
+  the user's Windows workstation.
+
 ## First release checklist
 
 Everything needed before tagging a first (1.0.0) release:
