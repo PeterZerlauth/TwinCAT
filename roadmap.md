@@ -1357,6 +1357,44 @@ adstool [global options] <target[:port]> <command> [command options]
     syntax, examples); `ams/` added to the per-package roadmap table
     above once the package lands.
 
+## Real-PLC AMS route block — open items (2026-12-29)
+
+All items 🔴 RED (blocked) until the notebook route is installed.
+Target: notebook with PC-based TwinCAT runtime, IP `192.168.0.8`,
+real AMS NetId `192.168.56.1.1.1` (VirtualBox host-only subnet —
+*not* IP-derived; the earlier `192.168.0.8.1.1` guess was wrong).
+Workstation: Arch Linux, `192.168.0.33`, AMS NetId `192.168.0.33.1.1`.
+The sandbox cannot reach the LAN — every command runs on the user's
+PC against `build/adstool/adstool`.
+
+- [ ] 🔴 **`addroute` rejected with exit=4.** `adstool 192.168.0.8
+      addroute --addr=192.168.0.33 --netid=192.168.0.33.1.1
+      --username=admin --password=1` → exit 4. That is the router's
+      error tag returned verbatim (`AdsLib.cpp:181`), i.e. a concrete
+      reject, not a timeout or the silent 1798. Reproduced with both
+      `admin` and `Administrator`; `--log-level=0` prints nothing extra
+      (the reject path does not log). Error 4 is not defined in
+      AdsLib's global codes; public Beckhoff tables only carry the
+      generic TC2-era "Insert mailbox error" meaning — no public
+      ADDROUTE-specific mapping found.
+- [ ] 🔴 **Add the route on the notebook** (reliable path; skips the
+      remote credential check): TwinCAT XAE → SYSTEM → Routes → add
+      NetId `192.168.0.33.1.1`, address `192.168.0.33`.
+- [ ] 🔴 **Activate / restart the TwinCAT config** after adding the
+      route — and/or restart the TwinCAT system service so the router
+      picks up the `admin` password set 2026-12-29 (a full reboot is
+      not required; the service restart is the lighter equivalent).
+- [ ] 🔴 **Determine the notebook form factor:** TwinCAT XAE installed
+      or runtime-only? Decides whether the XAE route path is available.
+- [ ] 🔴 **Verify connectivity** once the route exists:
+      `adstool 192.168.56.1.1.1:851 --gw=192.168.0.8 state` must print
+      `5` (RUN), not error 26 (connection reset — the current failure
+      while the route is missing).
+- [ ] 🔴 **Resume the plcclient suite + plcprober** (probing stays
+      read-only; report lands in `cmd/plcprober/report.md`) once the
+      route is up. This also unblocks the pending realtc re-verify in
+      the release checklist below.
+
 ## First release checklist
 
 Everything needed before tagging a first (1.0.0) release:
