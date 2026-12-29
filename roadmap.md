@@ -1545,16 +1545,36 @@ request, and hung requests still expire silently as before.
 User-queued 2026-12-29. All points may be started at any time, in
 any order; each is self-contained.
 
-- [ ] **`cmd/adsrouter` release readiness + console help.** The
-      router binary must ship with the full console help a real ADS
-      router has: `-h` and `/h` (both spellings — Windows console
-      tools accept `/`-prefixed flags), listing every config key
-      (listen address/port, TLS block, `RemoteConnections`,
-      client-port range), the CLI flags (`-config`, `-log`, …), and
-      usage examples. Steps: audit current flags against the C++
-      router's help; add a help renderer covering the config schema;
-      make a missing/invalid `-config` file print the error + help;
-      document in the README; unit-test the help output.
+- [x] **`cmd/adsrouter` release readiness + console help** (done
+      2026-12-29). `cmd/adsrouter/help.go` renders the full console
+      help: CLI flags (`-config`, `-log`), the complete config schema
+      verbatim from `router/config.go` (`AmsRouter.Name/NetId/TcpPort/
+      TlsPort`, the `Tls` block — Mode/Fingerprint/CertFile/KeyFile/
+      CaFile/IgnoreCn/Username/Password/Hostname/AllowedUsers — and
+      `RemoteConnections` with per-route TLS), the fixed client-port
+      pool note (30000–30127, `ads.PortBase`/`NumPortsMax` constants,
+      not configurable) and usage examples. Help tokens `-h`, `-help`,
+      `/h`, `/help`, `help` are matched before flag parsing, so both
+      console spellings work on every platform (Windows `/`-prefixed
+      flags included); unknown flags print flag's error plus the rich
+      help via `flag.Usage`. C++ router help audit: the vendored
+      `third_party/ADS` is client-only — there is no C++ router in the
+      repo to audit against, so the help documents the shipped schema
+      as-is. Key refinement over the original plan: an **explicitly
+      named** missing `-config` file is an error + help (exit 1) — a
+      mistyped path no longer silently falls back to zero-config —
+      while a missing *default* `config.json` keeps the intentional
+      zero-config defaults (`router.NewRouter` fallback, quickstart
+      convenience). Invalid configs (bad JSON, port out of range, bad
+      `Type`, duplicate NetId) print error + help too. README gained
+      an "adsrouter (AMS router CLI)" section. Tests:
+      `cmd/adsrouter/main_test.go` — help-token matching, schema
+      coverage of the rendered text, `explicitString` visited
+      tracking, missing/explicit-config and four invalid-config cases
+      (all fail before any bind, so they are deterministic without a
+      free :48898). Binary smoke-verified: every help spelling → full
+      help on stdout exit 0; explicit missing config → error + help on
+      stderr exit 1; unknown flag → error + rich help exit 2.
 - [ ] **`cmd/adstool` — Go rebuild of the C++ AdsTool.** Port the
       vendored C++ AdsTool console tool (`third_party/ADS`) onto the
       Go client/router stack: same subcommands and the same AMS
@@ -1579,14 +1599,49 @@ any order; each is self-contained.
       zombie-conn eviction (new). Steps: inventory existing coverage
       (`router/tls_*_test.go`, `route_test.go`, `port_test.go`),
       fill the gaps, keep names suite-scoped.
-- [ ] **Real-PLC benchmark: Go vs C++ ADS client.** A benchmark
-      against the live PLC (through the tunnel router) measuring
-      where the Go client lags the C++ AdsLib client: read/write
-      latency and throughput by payload size, handle vs name access,
-      notification delivery rate. Steps: add a Go-side benchmark and
-      a C++-side equivalent driving AdsLib against the same PLC
-      symbols; run both; record numbers + gap analysis here;
-      env-gate like `realtc` (skip without a PLC).
+- [x] **Real-PLC benchmark: Go vs C++ ADS client** (done
+      2026-12-29). Go side: `integration/realtc/realplc_bench_test.go`
+      (`-tags realtc`, env-gated like the rest of realtc — skips
+      without `REALTC_NETID`; writes gated behind
+      `REALTC_ALLOW_WRITE`). C++ side: `benchmark/cxx/plc_bench.cpp`
+      (built by `benchmark/cxx/build.sh`), driving AdsLib against the
+      same PLC through the same tunnel router, read-only by design,
+      same CSV format as the local harness. Cells: deviceinfo, state,
+      read_name (0xF004), read_hnd (0xF005); symbol size probed via
+      0xF009 and clamped like the Go side's `readSize`.
+
+      **Result (2026-12-29, live PLC "Plc30 App" v3.1 b2144 via the
+      tunnel, 3 s measured windows, back-to-back runs):**
+
+      | Cell | Go mean (ns/op) | C++ p50 | Δ |
+      |---|---|---|---|
+      | read_name | 3,014,880 | 3,018.6 µs | ~0% |
+      | read_hnd | 2,986,018 | 3,020.6 µs | Go +1.1% |
+      | state | 2,962,573 | 3,064.6 µs | Go +3.3% |
+      | deviceinfo | 2,961,356 | 2,988.8 µs | Go +0.9% |
+
+      **Gap analysis: parity.** The ~3 ms/op is entirely network-bound
+      (sandbox → tunnel router → notebook PLC); client-library
+      overhead is tens of µs and vanishes into the link. The 1.41×
+      geomean Go advantage from the local loopback harness
+      (benchmark/README.md, run 2026-12-28g) does not survive a WAN
+      path. C++ p99 (4.3–4.6 ms) vs p50 (~3.0 ms) shows the residual
+      variance is link jitter, not client behaviour.
+
+      **Wire discovery:** the real PLC rejects the plain-READ
+      name-tail shape for 0xF004/0xF009 (`0x701` service not
+      supported) — both require CmdReadWrite with the NUL-terminated
+      name in the write data, exactly what the Go client sends
+      (client/read.go, client/symbol.go). The synthetic Go server
+      accepts both shapes, so the local harness's C++ side (plain
+      READ + name tail) never caught the difference; plc_bench uses
+      the Go shapes.
+
+      Remaining (not covered by this pass): write-latency parity
+      against the PLC (Go-side benchmark exists, gated; C++ side is
+      read-only by design) and notification delivery rate vs the
+      PLC. Both need an invasive-write or notification window on the
+      live PLC — run them when a maintenance window allows.
 
 ## First release checklist
 
