@@ -118,7 +118,7 @@ func TestDefaultConfigPathWriteFails(t *testing.T) {
 }
 
 // TestDefaultConfigJSONValid: the generated default must
-// parse and carry the standard ports and the PLC route.
+// parse and carry identity, ports, logging, no routes.
 func TestDefaultConfigJSONValid(t *testing.T) {
 	cfg, err := router.ParseConfig([]byte(defaultConfigJSON))
 	if err != nil {
@@ -127,16 +127,17 @@ func TestDefaultConfigJSONValid(t *testing.T) {
 	if cfg.AmsRouter.Name != "LocalSystem" {
 		t.Errorf("Name = %q, want LocalSystem", cfg.AmsRouter.Name)
 	}
+	if cfg.AmsRouter.NetId != "192.168.1.20.1.1" {
+		t.Errorf("NetId = %q, want 192.168.1.20.1.1", cfg.AmsRouter.NetId)
+	}
 	if cfg.AmsRouter.TcpPort != 48898 || cfg.AmsRouter.UdpPort != 48899 {
 		t.Errorf("ports = %d/%d, want 48898/48899",
 			cfg.AmsRouter.TcpPort, cfg.AmsRouter.UdpPort)
 	}
-	if len(cfg.AmsRouter.RemoteConnections) != 1 {
-		t.Fatalf("routes = %d, want 1", len(cfg.AmsRouter.RemoteConnections))
+	if cfg.AmsRouter.Logging.Level != "Information" {
+		t.Errorf("Logging.Level = %q, want Information", cfg.AmsRouter.Logging.Level)
 	}
-	rc := cfg.AmsRouter.RemoteConnections[0]
-	if rc.Name != "plc" || rc.Address != "192.168.56.1" ||
-		rc.NetId != "192.168.56.1.1.1" || rc.Type != "TCP_IP" {
-		t.Errorf("route = %+v", rc)
+	if len(cfg.AmsRouter.RemoteConnections) != 0 {
+		t.Errorf("routes = %d, want 0", len(cfg.AmsRouter.RemoteConnections))
 	}
 }
