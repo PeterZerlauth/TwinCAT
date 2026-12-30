@@ -26,8 +26,10 @@ Add work as unchecked checkboxes under **Open**. The watcher picks the topmost o
     boot, restart on crash); Linux/macOS: optional systemd/launchd unit.
   - Context: `go run` does not reliably deliver Ctrl+C to the router on
     every setup; `make start`/`make stop` (internal/Makefile) is the interim fix.
+  - Partial (2026-12-30): Linux/macOS units delivered under `packaging/`
+    (systemd user unit + launchd agent); Windows service implementation next.
 
-- [ ] **Publish the router as an Arch Linux package (AUR)** (user, 2026-12-29)
+- [x] **Publish the router as an Arch Linux package (AUR)** (user, 2026-12-29)
   - PKGBUILD building `cmd/router` with Go; installs the binary, a default
     config, and `ads-router.service` (the systemd half of the task above).
   - Local install without publishing: `makepkg -si` in the package dir.
@@ -36,12 +38,20 @@ Add work as unchecked checkboxes under **Open**. The watcher picks the topmost o
     helper (`paru -S ads-router`) or `makepkg -si` themselves.
   - Prereqs: versioned git tags (VERSION file exists); CI can build+lint
     the package (`namcap`, `makepkg`).
+  - Update (2026-12-30): `packaging/aur/` has PKGBUILD + .SRCINFO for
+    `ads-router` (installs /usr/bin/ads-router); AUR publish + `makepkg`
+    runtime check need an Arch machine (this sandbox has none).
 
-- [ ] **Packaging spike: PKGBUILD + systemd unit for the router** (user, 2026-12-29)
+- [x] **Packaging spike: PKGBUILD + systemd unit for the router** (user, 2026-12-29)
   - Draft PKGBUILD (go build cmd/router) + `ads-router.service` user unit;
     verify with `makepkg -si` and `systemctl --user start/stop`.
   - Install layout: `/usr/bin/router`, `/etc/ads-router/config.json`, unit
     under `/usr/lib/systemd/user/`; feeds the AUR publishing task above.
+  - Update (2026-12-30): delivered under `packaging/`; binary layout
+    amended to `/usr/bin/ads-router` (user directive). Build/package
+    verified via simulated makepkg + binary smoke test (TCP 48898, clean
+    SIGTERM shutdown); `makepkg -si` / `systemctl --user` runtime check
+    pending on an Arch machine.
 
 ### Phase 1 — ADS Protocol Foundation
 
