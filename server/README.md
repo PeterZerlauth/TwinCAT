@@ -73,7 +73,7 @@ example lives in `cmd/server`.
 | `Stop()` | Requested-stop flag; consumed at `Start` entry or unblocks a running serve. |
 | `Register(conn net.Conn) error` | Router registration handshake on an existing conn. |
 | `Serve(conn net.Conn) error` | Serve the ADS frame loop on an established conn. |
-| `HandleFrame(src ads.Addr, hdr ads.Header, payload []byte) (ads.Header, []byte, error)` | Pure frame dispatch — no I/O; the routing core. |
+| `HandleFrame(src ads.Address, hdr ads.Header, payload []byte) (ads.Header, []byte, error)` | Pure frame dispatch — no I/O; the routing core. |
 | `Name() string` / `State() State` | Server name; current ADS + device state. |
 
 ## Symbols

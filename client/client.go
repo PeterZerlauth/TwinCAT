@@ -45,8 +45,8 @@ type Client struct {
 	stateMu    sync.Mutex
 	port       uint16 // local AMS port (0 = no port open)
 	netId      ads.NetId
-	targetAddr ads.Addr // device bound via Connect (zero until then)
-	connected  bool     // Connect bound the target; Close clears it
+	targetAddr ads.Address // device bound via Connect (zero until then)
+	connected  bool        // Connect bound the target; Close clears it
 
 	// invokeId is monotonic and skips 0; mutated
 	// under reqMu inside request.
@@ -162,7 +162,7 @@ func (c *Client) Connect(netId string, port uint16) error {
 	if nid.IsZero() {
 		nid = c.netId
 	}
-	c.targetAddr = ads.Addr{NetId: nid, Port: port}
+	c.targetAddr = ads.Address{NetId: nid, Port: port}
 	c.connected = true
 	c.stateMu.Unlock()
 
@@ -175,10 +175,10 @@ func (c *Client) Connect(netId string, port uint16) error {
 
 // localAddr returns the client's AMS address as the
 // router sees it: NetId plus allocated port.
-func (c *Client) localAddr() ads.Addr {
+func (c *Client) localAddr() ads.Address {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
-	return ads.Addr{NetId: c.netId, Port: c.port}
+	return ads.Address{NetId: c.netId, Port: c.port}
 }
 
 // reset drops the symbol caches and closes every live

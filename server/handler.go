@@ -6,14 +6,14 @@ import (
 
 // HandleFrame dispatches one inbound request frame.
 // Protocol errors travel in the payload Result code.
-func (s *Server) HandleFrame(src ads.Addr, hdr ads.Header, payload []byte) (ads.Header, []byte, error) {
+func (s *Server) HandleFrame(src ads.Address, hdr ads.Header, payload []byte) (ads.Header, []byte, error) {
 	respPayload := s.dispatch(src, hdr.CmdId, payload)
 	return responseHeader(hdr, respPayload), respPayload, nil
 }
 
 // dispatch routes one request frame by cmdId.
 // Unknown cmds answer ErrServiceNotSupported.
-func (s *Server) dispatch(src ads.Addr, cmdId uint16, payload []byte) []byte {
+func (s *Server) dispatch(src ads.Address, cmdId uint16, payload []byte) []byte {
 	if s.log.Enabled() {
 		s.log.Logf("req src=%s:%d cmd=0x%04X len=%d", src.NetId, src.Port, cmdId, len(payload))
 	}

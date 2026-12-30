@@ -25,7 +25,7 @@ func (r *Router) handleControlFrame(conn *amsConn, hdr ads.Header, payload []byt
 		respPayload = ads.ResultResponse{Result: result}.Encode()
 	}
 
-	r.writeResponse(conn, hdr, ads.Addr{NetId: r.netId, Port: hdr.SourcePort},
+	r.writeResponse(conn, hdr, ads.Address{NetId: r.netId, Port: hdr.SourcePort},
 		result, respPayload)
 }
 
@@ -65,7 +65,7 @@ func (r *Router) registerPort(conn *amsConn, payload []byte) (uint32, []byte) {
 
 // writeResponse sends a response frame on conn,
 // swapping Target/Source, echoing InvokeId.
-func (r *Router) writeResponse(conn *amsConn, req ads.Header, src ads.Addr, errorCode uint32, payload []byte) {
+func (r *Router) writeResponse(conn *amsConn, req ads.Header, src ads.Address, errorCode uint32, payload []byte) {
 	resp := ads.Header{
 		TargetNetId: req.SourceNetId,
 		TargetPort:  req.SourcePort,

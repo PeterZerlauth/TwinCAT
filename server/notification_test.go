@@ -15,7 +15,7 @@ import (
 var notifTestNetId = ads.NetId{0xC0, 0xA8, 64, 1}
 
 // notifSrc is the ADD push destination in these tests.
-var notifSrc = ads.Addr{NetId: ads.NetId{9, 9, 9, 9}, Port: 30005}
+var notifSrc = ads.Address{NetId: ads.NetId{9, 9, 9, 9}, Port: 30005}
 
 // pushFrame is one frame from the push channel.
 type pushFrame struct {
@@ -63,7 +63,7 @@ func addReq(igrp, iofs, cbSample uint32, transMode ads.TransMode, cycleTime uint
 }
 
 // callSrc sends one request from an explicit source.
-func callSrc(t *testing.T, s *Server, src ads.Addr, cmdId uint16, payload []byte) (ads.Header, []byte) {
+func callSrc(t *testing.T, s *Server, src ads.Address, cmdId uint16, payload []byte) (ads.Header, []byte) {
 	t.Helper()
 	hdr, resp, err := s.HandleFrame(src, reqHeader(cmdId), payload)
 	if err != nil {

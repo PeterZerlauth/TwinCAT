@@ -83,7 +83,7 @@ func (r *Router) dispatchLocalInProcess(src *amsConn, hdr ads.Header, payload []
 	// Record the claimed port so deliverPush can
 	// restore it on pushes.
 	r.recordPushPort(src, hdr)
-	srcAddr := ads.Addr{NetId: hdr.SourceNetId, Port: hdr.SourcePort}
+	srcAddr := ads.Address{NetId: hdr.SourceNetId, Port: hdr.SourcePort}
 	_, respPayload, err := p.handler.HandleFrame(srcAddr, hdr, payload)
 
 	out := ads.Header{

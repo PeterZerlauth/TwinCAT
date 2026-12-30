@@ -93,7 +93,7 @@ func reqHeader(cmdId uint16) ads.Header {
 // call dispatches one request and fails on error.
 func call(t *testing.T, s *server.Server, cmdId uint16, payload []byte) (ads.Header, []byte) {
 	t.Helper()
-	hdr, resp, err := s.HandleFrame(ads.Addr{}, reqHeader(cmdId), payload)
+	hdr, resp, err := s.HandleFrame(ads.Address{}, reqHeader(cmdId), payload)
 	if err != nil {
 		t.Fatalf("HandleFrame: %v", err)
 	}

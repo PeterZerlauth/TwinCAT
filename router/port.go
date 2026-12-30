@@ -15,7 +15,7 @@ const (
 // FrameHandler serves frames for a server port.
 // The returned header is the response header.
 type FrameHandler interface {
-	HandleFrame(src ads.Addr, hdr ads.Header, payload []byte) (ads.Header, []byte, error)
+	HandleFrame(src ads.Address, hdr ads.Header, payload []byte) (ads.Header, []byte, error)
 }
 
 // portEntry binds one AMS port to a live connection.

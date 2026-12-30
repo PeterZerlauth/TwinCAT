@@ -91,7 +91,7 @@ func (s *Server) Serve(conn net.Conn) error {
 			continue
 		}
 		respPayload := s.dispatch(
-			ads.Addr{NetId: hdr.SourceNetId, Port: hdr.SourcePort}, hdr.CmdId, payload)
+			ads.Address{NetId: hdr.SourceNetId, Port: hdr.SourcePort}, hdr.CmdId, payload)
 		respHdr := responseHeader(hdr, respPayload)
 		// dispatch has no Go-error path: failures travel
 		// in the payload Result, not a Go error.

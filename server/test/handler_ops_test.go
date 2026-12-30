@@ -493,7 +493,7 @@ func TestHandleFrameReadWriteAtomicity(t *testing.T) {
 			defer wg.Done()
 			for i := 1; i <= iterations; i++ {
 				v := uint32(writer*iterations + i)
-				_, resp, err := s.HandleFrame(ads.Addr{}, reqHeader(ads.CmdReadWrite),
+				_, resp, err := s.HandleFrame(ads.Address{}, reqHeader(ads.CmdReadWrite),
 					rwPayload(ads.IGrpSymValByHnd, 1, 4, u32Bytes(v)...))
 				if err != nil {
 					t.Errorf("write %d: %v", v, err)
@@ -517,7 +517,7 @@ func TestHandleFrameReadWriteAtomicity(t *testing.T) {
 				return
 			default:
 			}
-			_, resp, err := s.HandleFrame(ads.Addr{}, reqHeader(ads.CmdRead),
+			_, resp, err := s.HandleFrame(ads.Address{}, reqHeader(ads.CmdRead),
 				readPayload(ads.IGrpSymValByHnd, 1, 4))
 			if err != nil {
 				readErr <- err

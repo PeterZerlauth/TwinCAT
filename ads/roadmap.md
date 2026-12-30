@@ -55,7 +55,7 @@ error; non-numeric → error; IPv4 constructor; MakeAbsolute cases.
 C++ source: `standalone/AdsDef.h` (struct + constants), `AdsDef.cpp`.
 
 ```go
-type Addr struct { NetId NetId; Port uint16 }
+type Address struct { NetId NetId; Port uint16 }
 
 const (
     PortBase    = 30000 // first local AMS port
@@ -72,7 +72,7 @@ const (
     // ... full set from AdsDef.h as needed
 )
 ```
-Tests: trivial (constants + `Addr` equality via `==`).
+Tests: trivial (constants + `Address` equality via `==`).
 
 ## A3. `cmd.go` — command ids, index groups, flags
 

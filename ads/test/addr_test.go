@@ -8,10 +8,10 @@ import (
 
 // TestAddrEquality: == distinguishes ads.NetId and Port.
 func TestAddrEquality(t *testing.T) {
-	a := ads.Addr{NetId: ads.NetId{192, 168, 0, 2, 1, 1}, Port: ads.PortPLC}
-	b := ads.Addr{NetId: ads.NetId{192, 168, 0, 2, 1, 1}, Port: ads.PortPLC}
-	otherNet := ads.Addr{NetId: ads.NetId{192, 168, 0, 3, 1, 1}, Port: ads.PortPLC}
-	otherPort := ads.Addr{NetId: ads.NetId{192, 168, 0, 2, 1, 1}, Port: ads.PortPLCTC3}
+	a := ads.Address{NetId: ads.NetId{192, 168, 0, 2, 1, 1}, Port: ads.PortPLC}
+	b := ads.Address{NetId: ads.NetId{192, 168, 0, 2, 1, 1}, Port: ads.PortPLC}
+	otherNet := ads.Address{NetId: ads.NetId{192, 168, 0, 3, 1, 1}, Port: ads.PortPLC}
+	otherPort := ads.Address{NetId: ads.NetId{192, 168, 0, 2, 1, 1}, Port: ads.PortPLCTC3}
 
 	if a != b {
 		t.Errorf("identical addrs compare unequal via ==")
@@ -23,10 +23,10 @@ func TestAddrEquality(t *testing.T) {
 		t.Errorf("addrs differing only in Port compare equal")
 	}
 
-	// The zero ads.Addr is usable as a map key / sentinel.
-	var zero ads.Addr
-	if zero != (ads.Addr{}) {
-		t.Errorf("zero ads.Addr != ads.Addr{}")
+	// The zero ads.Address is usable as a map key / sentinel.
+	var zero ads.Address
+	if zero != (ads.Address{}) {
+		t.Errorf("zero ads.Address != ads.Address{}")
 	}
 }
 

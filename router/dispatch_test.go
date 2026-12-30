@@ -15,7 +15,7 @@ import (
 
 // fakeHandler is an in-process FrameHandler for tests.
 type fakeHandler struct {
-	gotSrc    ads.Addr
+	gotSrc    ads.Address
 	gotHdr    ads.Header
 	gotPay    []byte
 	respHdr   ads.Header
@@ -24,7 +24,7 @@ type fakeHandler struct {
 	callCount int
 }
 
-func (h *fakeHandler) HandleFrame(src ads.Addr, hdr ads.Header, payload []byte) (ads.Header, []byte, error) {
+func (h *fakeHandler) HandleFrame(src ads.Address, hdr ads.Header, payload []byte) (ads.Header, []byte, error) {
 	h.gotSrc = src
 	h.gotHdr = hdr
 	h.gotPay = payload

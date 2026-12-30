@@ -38,7 +38,7 @@ func TestHooksOnReadOverride(t *testing.T) {
 
 	callRead := func(payload []byte) []byte {
 		t.Helper()
-		_, resp, err := s.HandleFrame(ads.Addr{}, reqHeader(ads.CmdRead), payload)
+		_, resp, err := s.HandleFrame(ads.Address{}, reqHeader(ads.CmdRead), payload)
 		if err != nil {
 			t.Fatalf("HandleFrame: %v", err)
 		}

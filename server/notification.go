@@ -25,7 +25,7 @@ type notification struct {
 	symbolHandle uint32        // symbol handle: re-reads the current value by it
 	transMode    ads.TransMode // TransServerCycle or TransServerOnCha
 	cycleTime    uint32        // push interval in 100ns units (cycle mode only)
-	target       ads.Addr      // push destination: the ADD request's source addr
+	target       ads.Address   // push destination: the ADD request's source addr
 	lastValue    []byte        // value of the last push (ONCHA change guard)
 	ticker       *time.Ticker
 	done         chan struct{}
@@ -68,7 +68,7 @@ func filetimeNow() uint64 {
 
 // handleAddDevNote serves CmdAddDevNote.
 // The 8-byte response carries {Result, hNotify}.
-func (s *Server) handleAddDevNote(src ads.Addr, payload []byte) []byte {
+func (s *Server) handleAddDevNote(src ads.Address, payload []byte) []byte {
 	req, err := parseAddDevNote(payload)
 	if err != nil {
 		return s.resultPayload(errorCode(err))
@@ -205,7 +205,7 @@ func (s *Server) notifyChanged(name string, value []byte) {
 		return
 	}
 	type send struct {
-		target ads.Addr
+		target ads.Address
 		handle uint32
 	}
 	var sends []send
@@ -229,7 +229,7 @@ func (s *Server) notifyChanged(name string, value []byte) {
 
 // pushSample writes one single-sample push frame.
 // connW is read under notifyMu; a nil connW skips.
-func (s *Server) pushSample(target ads.Addr, handle uint32, value []byte) {
+func (s *Server) pushSample(target ads.Address, handle uint32, value []byte) {
 	s.notifyMu.Lock()
 	w := s.connW
 	s.notifyMu.Unlock()

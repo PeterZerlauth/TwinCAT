@@ -1,7 +1,7 @@
 package ads
 
-// Addr is a complete AMS address: NetId plus AMS port.
-type Addr struct {
+// Address is a complete AMS address: NetId plus AMS port.
+type Address struct {
 	NetId NetId
 	Port  uint16
 }
