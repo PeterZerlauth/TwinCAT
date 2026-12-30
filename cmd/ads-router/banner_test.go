@@ -1,0 +1,86 @@
+package main
+
+import (
+	"log/slog"
+	"strings"
+	"testing"
+
+	"github.com/PeterZerlauth/TwinCAT/router"
+)
+
+// TestPrintConfigInfoFull checks the banner for a fully
+// configured router: file, identity, TLS, log, routes.
+func TestPrintConfigInfoFull(t *testing.T) {
+	info := router.ConfigInfo{
+		Source:   "/etc/ads-router/config.json",
+		Name:     "TestRouter",
+		TcpPort:  48898,
+		UdpPort:  48899,
+		TlsPort:  8016,
+		TlsMode:  "SelfSigned",
+		LogLevel: "Debug",
+		LogFile:  "/var/log/ads-router.log",
+		Routes: []router.RouteInfo{
+			{Name: "plc", NetId: "192.168.56.1.1.1", Address: "192.168.56.1"},
+			{Name: "", NetId: "10.0.0.5.1.1", Address: "10.0.0.5", Tls: true},
+		},
+	}
+	var b strings.Builder
+	printConfigInfo(&b, info, "192.168.1.20.1.1", slog.LevelDebug)
+	want := "ads-router: config /etc/ads-router/config.json\n" +
+		"  name:   TestRouter\n" +
+		"  netid:  192.168.1.20.1.1\n" +
+		"  tls:    inbound SelfSigned\n" +
+		"  log:    Debug to /var/log/ads-router.log\n" +
+		"  routes: 2\n" +
+		"    plc: 192.168.56.1.1.1 via 192.168.56.1\n" +
+		"    10.0.0.5.1.1 via 10.0.0.5 (TLS)\n"
+	if got := b.String(); got != want {
+		t.Errorf("printConfigInfo =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestPrintConfigInfoZeroConfig checks the banner for the
+// zero-config fallback: no file, no routes, secure-only.
+func TestPrintConfigInfoZeroConfig(t *testing.T) {
+	info := router.ConfigInfo{
+		Name:       "buildhost",
+		TlsMode:    "SelfSigned",
+		SecureOnly: true,
+	}
+	var b strings.Builder
+	printConfigInfo(&b, info, "10.0.0.2.1.1", slog.LevelInfo)
+	want := "ads-router: config zero-config (no config file; host defaults)\n" +
+		"  name:   buildhost\n" +
+		"  netid:  10.0.0.2.1.1\n" +
+		"  tls:    secure-only (inbound SelfSigned)\n" +
+		"  log:    Information to stderr\n" +
+		"  routes: none\n"
+	if got := b.String(); got != want {
+		t.Errorf("printConfigInfo =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestEffectiveLevel: -log wins over the config level;
+// unknown or empty config levels fall back to Information.
+func TestEffectiveLevel(t *testing.T) {
+	cases := []struct {
+		name     string
+		flag     int
+		flagSet  bool
+		cfgLevel string
+		want     slog.Level
+	}{
+		{"flag wins", int(slog.LevelWarn), true, "Debug", slog.LevelWarn},
+		{"config level", 0, false, "Warning", slog.LevelWarn},
+		{"empty config", 0, false, "", slog.LevelInfo},
+		{"unknown config", 0, false, "bogus", slog.LevelInfo},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := effectiveLevel(c.flag, c.flagSet, c.cfgLevel); got != c.want {
+				t.Errorf("effectiveLevel = %v, want %v", got, c.want)
+			}
+		})
+	}
+}

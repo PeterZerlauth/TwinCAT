@@ -34,7 +34,7 @@ func main() {
 		return
 	}
 
-	config := &explicitString{val: "config.json"}
+	config := &explicitString{val: configFileName}
 	level := flag.Int("log", int(slog.LevelInfo), "Set protocol log level (slog.Level int; overrides Logging.Level)")
 	flag.Var(config, "config", "Router configuration JSON")
 	svcRun := flag.Bool("service", false, "Run under the OS service manager (Windows)")
@@ -109,6 +109,9 @@ func main() {
 		_ = r.Stop()
 	}()
 
+	info := r.ConfigInfo()
+	printConfigInfo(os.Stdout, info, r.NetId().String(),
+		effectiveLevel(*level, logSet, info.LogLevel))
 	if r.SecureOnly() {
 		fmt.Println("ADS Router: secure-only mode (unsecure ADS disabled)")
 	} else {

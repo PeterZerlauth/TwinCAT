@@ -218,3 +218,25 @@ func TestLoggerFileAppend(t *testing.T) {
 		t.Fatalf("zero Close: %v", err)
 	}
 }
+
+// TestLevelName maps every known level to its .NET-style
+// name; unknown levels render as "Level(n)".
+func TestLevelName(t *testing.T) {
+	cases := []struct {
+		level slog.Level
+		want  string
+	}{
+		{LevelTrace, "Trace"},
+		{slog.LevelDebug, "Debug"},
+		{slog.LevelInfo, "Information"},
+		{slog.LevelWarn, "Warning"},
+		{slog.LevelError, "Error"},
+		{slog.LevelError + 4, "Critical"},
+		{slog.LevelDebug - 8, "Level(-12)"},
+	}
+	for _, c := range cases {
+		if got := LevelName(c.level); got != c.want {
+			t.Errorf("LevelName(%d) = %q, want %q", int(c.level), got, c.want)
+		}
+	}
+}

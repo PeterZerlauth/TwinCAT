@@ -1,3 +1,15 @@
 {
-  "AmsRouter": {}
+  "AmsRouter": {
+    "Name": "LocalSystem",
+    "TcpPort": 48898,
+    "UdpPort": 48899,
+    "RemoteConnections": [
+      {
+        "Name": "plc",
+        "Address": "192.168.56.1",
+        "NetId": "192.168.56.1.1.1",
+        "Type": "TCP_IP"
+      }
+    ]
+  }
 }

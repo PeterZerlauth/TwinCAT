@@ -18,10 +18,11 @@ import (
 
 // Router is the central AMS router service.
 type Router struct {
-	name       string    // log label (NewRouter); empty when built via NewRouterWithNetId
-	netId      ads.NetId // this router's AMS NetId (derived at Start when zero)
-	listenAddr string    // e.g. ":48898"
-	secureOnly bool      // AllowUnsecureAds=false: no plain TCP listener
+	name       string     // log label (NewRouter); empty when built via NewRouterWithNetId
+	netId      ads.NetId  // this router's AMS NetId (derived at Start when zero)
+	listenAddr string     // e.g. ":48898"
+	secureOnly bool       // AllowUnsecureAds=false: no plain TCP listener
+	info       ConfigInfo // loaded-config snapshot for startup display
 
 	// log is this router's protocol logger (Info by
 	// default); assigned in newRouter, never nil.
@@ -50,6 +51,7 @@ type Router struct {
 // A missing file selects zero-config defaults.
 func NewRouter(configPath string) (*Router, error) {
 	cfg, err := LoadConfig(configPath)
+	source := configPath
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return nil, fmt.Errorf("load config: %w", err)
@@ -60,6 +62,7 @@ func NewRouter(configPath string) (*Router, error) {
 		if err != nil {
 			return nil, fmt.Errorf("zero-config defaults: %w", err)
 		}
+		source = ""
 	}
 	if err := cfg.applyDefaults(); err != nil {
 		return nil, err
@@ -82,6 +85,7 @@ func NewRouter(configPath string) (*Router, error) {
 	if err := r.applyLogging(cfg.AmsRouter.Logging); err != nil {
 		return nil, fmt.Errorf("logging: %w", err)
 	}
+	r.info = configSnapshot(source, cfg, r.secureOnly)
 	cfg.LoadRoutes(r)
 	return r, nil
 }

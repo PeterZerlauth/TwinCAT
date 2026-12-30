@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -37,6 +38,26 @@ func ParseLevel(name string) (slog.Level, bool) {
 		return slog.LevelError + 4, true
 	}
 	return 0, false
+}
+
+// LevelName maps a slog.Level to its .NET-style
+// name; unknown values render as "Level(n)".
+func LevelName(level slog.Level) string {
+	switch level {
+	case LevelTrace:
+		return "Trace"
+	case slog.LevelDebug:
+		return "Debug"
+	case slog.LevelInfo:
+		return "Information"
+	case slog.LevelWarn:
+		return "Warning"
+	case slog.LevelError:
+		return "Error"
+	case slog.LevelError + 4:
+		return "Critical"
+	}
+	return "Level(" + strconv.Itoa(int(level)) + ")"
 }
 
 // stderrWriter resolves os.Stderr on every write so

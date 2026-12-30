@@ -19,7 +19,22 @@ const serviceDescription = "AMS router for the TwinCAT ADS protocol"
 
 // defaultConfigJSON is written when a config file is
 // missing: service start and the XDG user config path.
-const defaultConfigJSON = "{\n  \"AmsRouter\": {}\n}\n"
+const defaultConfigJSON = `{
+  "AmsRouter": {
+    "Name": "LocalSystem",
+    "TcpPort": 48898,
+    "UdpPort": 48899,
+    "RemoteConnections": [
+      {
+        "Name": "plc",
+        "Address": "192.168.56.1",
+        "NetId": "192.168.56.1.1.1",
+        "Type": "TCP_IP"
+      }
+    ]
+  }
+}
+`
 
 // serviceProgram adapts the router to the service
 // interface; the service manager starts and stops it.
@@ -43,9 +58,9 @@ func resolveServiceConfigPath(config *explicitString) string {
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		return "config.json"
+		return configFileName
 	}
-	return filepath.Join(filepath.Dir(exe), "config.json")
+	return filepath.Join(filepath.Dir(exe), configFileName)
 }
 
 // ensureConfig returns the config path, writing a
@@ -82,6 +97,9 @@ func (p *serviceProgram) Start(s service.Service) error {
 		return err
 	}
 	p.r = r
+	info := r.ConfigInfo()
+	p.logServicef(s, "config: %s; router %s (%s); routes: %d",
+		configSourceLabel(info.Source), info.Name, r.NetId().String(), len(info.Routes))
 	p.logServicef(s, "ADS Router listening on %s", r.ListenAddress())
 	if r.UDPListenAddress() != "" {
 		p.logServicef(s, "ADS UDP discovery/addroute on %s", r.UDPListenAddress())

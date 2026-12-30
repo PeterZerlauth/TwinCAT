@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/PeterZerlauth/TwinCAT/router"
 )
 
 // TestDefaultConfigPathCwdWins: ./config.json in the
@@ -112,5 +114,29 @@ func TestDefaultConfigPathWriteFails(t *testing.T) {
 	}
 	if got := defaultConfigPath(); got != "config.json" {
 		t.Fatalf("defaultConfigPath() = %q, want config.json", got)
+	}
+}
+
+// TestDefaultConfigJSONValid: the generated default must
+// parse and carry the standard ports and the PLC route.
+func TestDefaultConfigJSONValid(t *testing.T) {
+	cfg, err := router.ParseConfig([]byte(defaultConfigJSON))
+	if err != nil {
+		t.Fatalf("ParseConfig: %v", err)
+	}
+	if cfg.AmsRouter.Name != "LocalSystem" {
+		t.Errorf("Name = %q, want LocalSystem", cfg.AmsRouter.Name)
+	}
+	if cfg.AmsRouter.TcpPort != 48898 || cfg.AmsRouter.UdpPort != 48899 {
+		t.Errorf("ports = %d/%d, want 48898/48899",
+			cfg.AmsRouter.TcpPort, cfg.AmsRouter.UdpPort)
+	}
+	if len(cfg.AmsRouter.RemoteConnections) != 1 {
+		t.Fatalf("routes = %d, want 1", len(cfg.AmsRouter.RemoteConnections))
+	}
+	rc := cfg.AmsRouter.RemoteConnections[0]
+	if rc.Name != "plc" || rc.Address != "192.168.56.1" ||
+		rc.NetId != "192.168.56.1.1.1" || rc.Type != "TCP_IP" {
+		t.Errorf("route = %+v", rc)
 	}
 }

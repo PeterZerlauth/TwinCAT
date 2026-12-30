@@ -157,6 +157,16 @@ func TestServiceProgramLifecycle(t *testing.T) {
 	}
 	checkServiceServing(t, tcpPort, udpPort, p, fs)
 
+	var cfgLogged bool
+	for _, m := range fs.infos {
+		if strings.Contains(m, path) {
+			cfgLogged = true
+		}
+	}
+	if !cfgLogged {
+		t.Errorf("service log lacks the config line: %v", fs.infos)
+	}
+
 	if err := p.Stop(fs); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
