@@ -26,7 +26,8 @@ C++ client. Go-only tests are noted but do NOT count as Beckhoff proof.
 | AdsDelRoute | AdsDevice destructor (tls_client), adstool | ✅ |
 | AdsSetLocalAddress | TwinCAT router-side only | n/a |
 | AddLocalRoute / DelLocalRoute (GatewayConfig) | tls_client.cpp (TestCppSecureRouteEndToEnd) | ✅ |
-| AddRemoteRoute / GetRemoteAddress / GetRemoteFingerprint | TwinCAT router-side only | n/a |
+| AddRemoteRoute | adstool addroute (addroute_test.go, route-then-read) | ✅ |
+| GetRemoteAddress / GetRemoteFingerprint | adstool netid / fingerprint vs ads-router binary (routerbin_test.go; fingerprint negative: no tag → clean error) | ✅ |
 
 ## 2. C++ high-level APIs
 
@@ -96,7 +97,12 @@ the entire array"). Formats are compatible.
 | Secure ADS Go ↔ Go | router/tls_test.go | ✅ |
 | Missing route, concurrent clients, OOM guard, resync | router tests | ✅ |
 | Client port allocation 30000–30127 | AdsPortOpenEx paths | ✅ |
-| UDP broadcast discovery (cmd/ads-router binary) | unit tests + adstool addroute only | ☐ |
+| UDP broadcast discovery (cmd/ads-router binary) | routerbin_test.go (TestAdsRouterBinaryDiscovery: Go unicast + 255.255.255.255 broadcast probes, adstool netid) | ✅ |
+
+Wire note: AdsLib's `UdpSocket` never sets `SO_BROADCAST`, so adstool's
+`sendto` to 255.255.255.255 fails with EPERM on Linux — its discovery is
+unicast-oriented by design (hostname/IP targets). The broadcast leg is
+proven by the Go sender in TestAdsRouterBinaryDiscovery.
 
 ## 6. Open items (fill order)
 
@@ -105,4 +111,6 @@ the entire array"). Formats are compatible.
 2. ~~Negative tests: TwinCAT-only services~~ — done 2026-12-30:
    TestAdsToolTwinCATOnlyServicesNegative (registry/license/rtime/ecat/
    dc-diag/pciscan all answer clean ErrInvalidGroup 0x0702).
-3. ☐ cmd/ads-router UDP broadcast discovery E2E (broadcast sender → real binary).
+3. ~~cmd/ads-router UDP broadcast discovery E2E~~ — done 2026-12-30:
+   TestAdsRouterBinaryDiscovery (real binary from JSON config; Go unicast +
+   broadcast probes + adstool netid/fingerprint). All open items closed.
