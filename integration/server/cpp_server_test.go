@@ -96,6 +96,14 @@ func startGoServer(t *testing.T, r *router.Router, fileDir string, procs bool) *
 	if err := s.AddSymbol("MAIN.pt", ads.BIGTYPE, []byte{1, 2, 3, 4}); err != nil {
 		t.Fatalf("AddSymbol MAIN.pt: %v", err)
 	}
+	// STRING/WSTRING: fixed NUL-terminated buffers; the
+	// buffer length IS the wire size (mirrors server tests).
+	if err := s.AddSymbol("MAIN.greeting", ads.STRING, []byte("hello\x00\x00")); err != nil {
+		t.Fatalf("AddSymbol MAIN.greeting: %v", err)
+	}
+	if err := s.AddSymbol("MAIN.wname", ads.WSTRING, []byte{0x68, 0x00, 0x69, 0x00, 0x00, 0x00}); err != nil {
+		t.Fatalf("AddSymbol MAIN.wname: %v", err)
+	}
 
 	conn, err := net.Dial("tcp", r.Address())
 	if err != nil {

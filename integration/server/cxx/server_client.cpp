@@ -22,7 +22,9 @@
 // (integration/server/cpp_server_test.go, mirroring server testServer):
 // handle 1 MAIN.nCounter (DINT, writable, 42), handle 2 MAIN.byFlag (BOOL,
 // writable, true), handle 3 MAIN.roConst (WORD, read-only, 0x0102),
-// handle 4 MAIN.pt (BIGTYPE, writable, {1,2,3,4}). Keep the two in sync.
+// handle 4 MAIN.pt (BIGTYPE, writable, {1,2,3,4}), handle 5 MAIN.greeting
+// (STRING, writable, "hello\0\0"), handle 6 MAIN.wname (WSTRING, writable,
+// "hi" UTF-16LE). Keep the two in sync.
 //
 // Usage:
 //
@@ -105,6 +107,8 @@ struct NotifyState {
 	uint32_t lastCbSampleSize = 0;
 	int32_t lastValue = 0;
 	uint16_t lastAddrPort = 0;
+	uint8_t lastSample[32]; // raw bytes, for string/BIGTYPE pushes
+	uint32_t lastSampleLen = 0;
 };
 NotifyState g_notify;
 
@@ -126,6 +130,14 @@ void notifyCallback(const AmsAddr *pAddr, const AdsNotificationHeader *pHeader,
 		value |= static_cast<int32_t>(static_cast<uint8_t>(data[i])) << (8 * i);
 	}
 	g_notify.lastValue = value;
+	// Keep the raw sample for the string/BIGTYPE push checks.
+	const uint32_t cap = pHeader->cbSampleSize < sizeof(g_notify.lastSample)
+				 ? pHeader->cbSampleSize
+				 : uint32_t(sizeof(g_notify.lastSample));
+	for (uint32_t i = 0; i < cap; ++i) {
+		g_notify.lastSample[i] = data[i];
+	}
+	g_notify.lastSampleLen = cap;
 	if (pAddr) {
 		g_notify.lastAddrPort = pAddr->port;
 	}
@@ -148,6 +160,7 @@ void resetNotifyState()
 	g_notify.lastCbSampleSize = 0;
 	g_notify.lastValue = 0;
 	g_notify.lastAddrPort = 0;
+	g_notify.lastSampleLen = 0;
 }
 
 } // namespace
@@ -429,6 +442,165 @@ int main(int argc, char **argv)
 		      "atomic READ_WRITE returns the post-write image");
 	}
 
+	// ---- STRING symbol: fixed NUL-terminated buffer ----------------------
+	// The buffer length IS the wire size; a write replaces the whole
+	// buffer (AdsLib's "overwrite the entire array" rule). Handle 5,
+	// 7 bytes, initial image "hello\0\0".
+	{
+		const uint8_t initial[7] = {'h', 'e', 'l', 'l', 'o', 0, 0};
+		uint8_t value[7]{};
+		uint32_t bytesRead = 0;
+
+		// Read by name (READ_WRITE 0xF004).
+		const std::string name = "MAIN.greeting";
+		const long nameRes = AdsSyncReadWriteReqEx2(port, &addr,
+							    kIdxGrpSymValByName,
+							    0, sizeof(value), value,
+							    uint32_t(name.size()),
+							    name.data(), &bytesRead);
+		checkEq(nameRes, 0, "read MAIN.greeting by name (READ_WRITE 0xF004)");
+		check(bytesRead == sizeof(value) &&
+		      std::memcmp(value, initial, sizeof(value)) == 0,
+		      "MAIN.greeting reads back the initial buffer");
+
+		// Get the handle (READ_WRITE 0xF003): fifth symbol added.
+		uint32_t strHandle = 0;
+		bytesRead = 0;
+		const long hRes = AdsSyncReadWriteReqEx2(port, &addr,
+							 kIdxGrpSymHndByName,
+							 0, sizeof(strHandle),
+							 &strHandle,
+							 uint32_t(name.size()),
+							 name.data(), &bytesRead);
+		checkEq(hRes, 0, "get handle for MAIN.greeting");
+		check(strHandle == 5, "fifth symbol added has handle 5");
+
+		// Read by handle (CMD_READ 0xF005).
+		std::memset(value, 0, sizeof(value));
+		bytesRead = 0;
+		const long hReadRes = AdsSyncReadReqEx2(port, &addr,
+							kIdxGrpSymValByHnd,
+							strHandle, sizeof(value),
+							value, &bytesRead);
+		checkEq(hReadRes, 0, "read MAIN.greeting by handle (CMD_READ 0xF005)");
+		check(bytesRead == sizeof(value) &&
+		      std::memcmp(value, initial, sizeof(value)) == 0,
+		      "by-handle read matches the initial buffer");
+
+		// Full-buffer overwrite by handle: "bye" must erase "hello"
+		// entirely, trailing NULs included.
+		const uint8_t updated[7] = {'b', 'y', 'e', 0, 0, 0, 0};
+		const long wRes = AdsSyncWriteReqEx(port, &addr,
+						    kIdxGrpSymValByHnd,
+						    strHandle, sizeof(updated),
+						    updated);
+		checkEq(wRes, 0, "write MAIN.greeting by handle (CMD_WRITE 0xF005)");
+		std::memset(value, 0, sizeof(value));
+		bytesRead = 0;
+		const long rbRes = AdsSyncReadReqEx2(port, &addr,
+						     kIdxGrpSymValByHnd,
+						     strHandle, sizeof(value),
+						     value, &bytesRead);
+		checkEq(rbRes, 0, "read MAIN.greeting after write");
+		check(bytesRead == sizeof(value) &&
+		      std::memcmp(value, updated, sizeof(value)) == 0,
+		      "STRING write overwrites the entire buffer");
+
+		// Short write: the exact-size rule rejects it (0x070B).
+		const uint8_t shortBuf[3] = {'n', 'o', 'p'};
+		const long badRes = AdsSyncWriteReqEx(port, &addr,
+						      kIdxGrpSymValByHnd,
+						      strHandle, sizeof(shortBuf),
+						      shortBuf);
+		checkEq(badRes, ADSERR_DEVICE_INVALIDPARM,
+			"short STRING write rejected (ADSERR_DEVICE_INVALIDPARM)");
+
+		// Write by name (0xF004): name + NUL + the full buffer.
+		const uint8_t byName[7] = {'h', 'i', 0, 0, 0, 0, 0};
+		std::string payload;
+		payload.append(name);
+		payload.push_back('\0');
+		payload.append(reinterpret_cast<const char*>(byName),
+			       sizeof(byName));
+		const long wnRes = AdsSyncWriteReqEx(port, &addr,
+						     kIdxGrpSymValByName,
+						     0,
+						     uint32_t(payload.size()),
+						     payload.data());
+		checkEq(wnRes, 0, "write MAIN.greeting by name (0xF004)");
+
+		// The write-by-name result reads back over the handle.
+		std::memset(value, 0, sizeof(value));
+		bytesRead = 0;
+		const long rb2Res = AdsSyncReadReqEx2(port, &addr,
+						      kIdxGrpSymValByHnd,
+						      strHandle, sizeof(value),
+						      value, &bytesRead);
+		checkEq(rb2Res, 0, "read MAIN.greeting after write-by-name");
+		check(bytesRead == sizeof(value) &&
+		      std::memcmp(value, byName, sizeof(byName)) == 0,
+		      "write-by-name result reads back over the handle");
+	}
+
+	// ---- WSTRING symbol: UTF-16LE code units -----------------------------
+	// Handle 6, 6 bytes: 'h','i' as UTF-16LE plus a NUL unit.
+	{
+		const uint8_t initial[6] = {0x68, 0x00, 0x69, 0x00, 0x00, 0x00};
+		uint8_t value[6]{};
+		uint32_t bytesRead = 0;
+		const std::string name = "MAIN.wname";
+
+		const long nameRes = AdsSyncReadWriteReqEx2(port, &addr,
+							    kIdxGrpSymValByName,
+							    0, sizeof(value),
+							    value,
+							    uint32_t(name.size()),
+							    name.data(),
+							    &bytesRead);
+		checkEq(nameRes, 0, "read MAIN.wname by name (READ_WRITE 0xF004)");
+		check(bytesRead == sizeof(value) &&
+		      std::memcmp(value, initial, sizeof(value)) == 0,
+		      "MAIN.wname reads back UTF-16LE 'hi'");
+
+		// Handle: sixth symbol added.
+		uint32_t wHandle = 0;
+		bytesRead = 0;
+		const long hRes = AdsSyncReadWriteReqEx2(port, &addr,
+							 kIdxGrpSymHndByName,
+							 0, sizeof(wHandle),
+							 &wHandle,
+							 uint32_t(name.size()),
+							 name.data(), &bytesRead);
+		checkEq(hRes, 0, "get handle for MAIN.wname");
+		check(wHandle == 6, "sixth symbol added has handle 6");
+
+		// Full-buffer overwrite: 'h','o' + NUL unit.
+		const uint8_t updated[6] = {0x68, 0x00, 0x6F, 0x00, 0x00, 0x00};
+		const long wRes = AdsSyncWriteReqEx(port, &addr,
+						    kIdxGrpSymValByHnd,
+						    wHandle, sizeof(updated),
+						    updated);
+		checkEq(wRes, 0, "write MAIN.wname by handle (CMD_WRITE 0xF005)");
+		std::memset(value, 0, sizeof(value));
+		bytesRead = 0;
+		const long rbRes = AdsSyncReadReqEx2(port, &addr,
+						     kIdxGrpSymValByHnd,
+						     wHandle, sizeof(value),
+						     value, &bytesRead);
+		checkEq(rbRes, 0, "read MAIN.wname after write");
+		check(bytesRead == sizeof(value) &&
+		      std::memcmp(value, updated, sizeof(value)) == 0,
+		      "WSTRING write reads back as UTF-16LE 'ho'");
+
+		// Odd size: the exact-size rule rejects it (0x070B).
+		const uint8_t odd[5] = {1, 2, 3, 4, 5};
+		const long badRes = AdsSyncWriteReqEx(port, &addr,
+						      kIdxGrpSymValByHnd,
+						      wHandle, sizeof(odd), odd);
+		checkEq(badRes, ADSERR_DEVICE_INVALIDPARM,
+			"odd-size WSTRING write rejected (ADSERR_DEVICE_INVALIDPARM)");
+	}
+
 	// ---- device notifications (phase 2: 0x06 / 0x07 / push 0x08) ---------
 	//
 	// The Go server serves handle-based notifications only (IGrpSymValByHnd
@@ -475,6 +647,86 @@ int main(int argc, char **argv)
 			const long delRes = AdsSyncDelDeviceNotificationReqEx(
 				port, &addr, hNotify);
 			checkEq(delRes, 0, "DEL notification (0x07)");
+		}
+	}
+
+	// ---- ONCHA push carries the full STRING buffer -----------------------
+	// The server pushes the whole NUL-terminated buffer, so the raw-sample
+	// check proves string payloads cross the wire byte-for-byte.
+	{
+		resetNotifyState();
+		AdsNotificationAttrib attrib{};
+		attrib.cbLength = 7;
+		attrib.nTransMode = ADSTRANS_SERVERONCHA;
+		attrib.nMaxDelay = 0;
+		attrib.nCycleTime = 0;
+		uint32_t hNotify = 0;
+		const long addRes = AdsSyncAddDeviceNotificationReqEx(
+			port, &addr, kIdxGrpSymValByHnd, 5, &attrib,
+			notifyCallback, kNotifyHSentinel, &hNotify);
+		checkEq(addRes, 0, "ADD ONCHA notification on STRING (0x06)");
+		check(hNotify != 0, "STRING ADD returned a non-zero handle");
+		if (addRes == 0 && hNotify != 0) {
+			const uint8_t pushed[7] = {'p', 'u', 's', 'h', 0, 0, 0};
+			uint8_t payload[21]; // "MAIN.greeting" + NUL + 7 bytes
+			std::memcpy(payload, "MAIN.greeting", 13);
+			payload[13] = 0;
+			std::memcpy(payload + 14, pushed, 7);
+			const long writeRes = AdsSyncWriteReqEx(
+				port, &addr, kIdxGrpSymValByName, 0,
+				sizeof(payload), payload);
+			checkEq(writeRes, 0, "write STRING to trigger ONCHA push");
+			check(waitForPushes(1, std::chrono::seconds(5)),
+			      "STRING ONCHA push arrived");
+			{
+				std::lock_guard<std::mutex> lock(g_notify.mu);
+				check(g_notify.lastCbSampleSize == 7,
+				      "STRING push sample size == 7");
+				check(g_notify.lastSampleLen == 7 &&
+				      std::memcmp(g_notify.lastSample, pushed, 7) == 0,
+				      "pushed bytes == written STRING buffer");
+			}
+			const long delRes = AdsSyncDelDeviceNotificationReqEx(
+				port, &addr, hNotify);
+			checkEq(delRes, 0, "DEL STRING notification (0x07)");
+		}
+	}
+
+	// ---- ONCHA push carries a BIGTYPE memory image -----------------------
+	// MAIN.pt holds {9,9,9,9} from the atomic check, so writing {7,7,7,7}
+	// is a change and must produce a 4-byte raw-image push.
+	{
+		resetNotifyState();
+		AdsNotificationAttrib attrib{};
+		attrib.cbLength = 4;
+		attrib.nTransMode = ADSTRANS_SERVERONCHA;
+		attrib.nMaxDelay = 0;
+		attrib.nCycleTime = 0;
+		uint32_t hNotify = 0;
+		const long addRes = AdsSyncAddDeviceNotificationReqEx(
+			port, &addr, kIdxGrpSymValByHnd, 4, &attrib,
+			notifyCallback, kNotifyHSentinel, &hNotify);
+		checkEq(addRes, 0, "ADD ONCHA notification on BIGTYPE (0x06)");
+		check(hNotify != 0, "BIGTYPE ADD returned a non-zero handle");
+		if (addRes == 0 && hNotify != 0) {
+			const uint8_t pushed[4] = {7, 7, 7, 7};
+			const long writeRes = AdsSyncWriteReqEx(
+				port, &addr, kIdxGrpSymValByHnd, 4,
+				sizeof(pushed), pushed);
+			checkEq(writeRes, 0, "write BIGTYPE to trigger ONCHA push");
+			check(waitForPushes(1, std::chrono::seconds(5)),
+			      "BIGTYPE ONCHA push arrived");
+			{
+				std::lock_guard<std::mutex> lock(g_notify.mu);
+				check(g_notify.lastCbSampleSize == 4,
+				      "BIGTYPE push sample size == 4");
+				check(g_notify.lastSampleLen == 4 &&
+				      std::memcmp(g_notify.lastSample, pushed, 4) == 0,
+				      "pushed bytes == written BIGTYPE image");
+			}
+			const long delRes = AdsSyncDelDeviceNotificationReqEx(
+				port, &addr, hNotify);
+			checkEq(delRes, 0, "DEL BIGTYPE notification (0x07)");
 		}
 	}
 
