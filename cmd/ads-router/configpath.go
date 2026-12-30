@@ -30,7 +30,7 @@ func defaultConfigPath() string {
 		fmt.Fprintf(os.Stderr, "ads-router: warning: %v; running zero-config\n", err)
 		return "config.json"
 	}
-	fmt.Printf("ads-router: created default config at %s\n", p)
+	fmt.Printf("ads-router: no config file found; default config generated at %s\n", p)
 	return p
 }
 
