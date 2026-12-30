@@ -77,14 +77,14 @@ fields take defaults, explicit values are kept.
 | `Run() error` | Start and block until `Stop`. |
 | `Start() error` / `Wait()` | Async twin of `Run`. |
 | `Stop() error` | Shut down listeners and connections. |
-| `Address() string` / `ListenAddr() string` | Bound listen address. |
+| `Address() string` / `ListenAddress() string` | Bound listen address. |
 | `NetId() ads.NetId` / `Name() string` | Router identity. |
 | `EnableUDP(addr string)` | Turn on the UDP services listener; call before `Start`/`Run` (library opt-in). |
-| `UDPListenAddr() string` / `UDPAddr() string` | Configured / bound UDP address (empty when off). |
+| `UDPListenAddress() string` / `UDPAddress() string` | Configured / bound UDP address (empty when off). |
 | `RouteCount() int` | Number of configured remote routes. |
 | `AddRoute(netId ads.NetId, gateway string) error` | Add a remote route at runtime. |
 | `AddRouteWithTLS(netId ads.NetId, gateway string, tlsConfig *TlsConfig) error` | Same with a Secure ADS route. |
-| `DelRoute(netId ads.NetId) error` | Remove a route. |
+| `DeleteRoute(netId ads.NetId) error` | Remove a route. |
 | `LoadConfig(path string) (*RouterConfig, error)` / `ParseConfig(data []byte)` | Config loading helpers. |
 
 ## Config format

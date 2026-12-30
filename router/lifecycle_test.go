@@ -9,15 +9,15 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// TestRouterGetName checks the Name and ListenAddr
+// TestRouterGetName checks the Name and ListenAddress
 // getters of a programmatically built router.
 func TestRouterGetName(t *testing.T) {
 	r := NewRouterWithNetId(ads.NetId{1, 2, 3, 4}, "127.0.0.1:0")
 	if r.Name() != "" {
 		t.Errorf("Name() = %q, want empty", r.Name())
 	}
-	if r.ListenAddr() != "127.0.0.1:0" {
-		t.Errorf("ListenAddr() = %q", r.ListenAddr())
+	if r.ListenAddress() != "127.0.0.1:0" {
+		t.Errorf("ListenAddress() = %q", r.ListenAddress())
 	}
 }
 
@@ -33,8 +33,8 @@ func TestNewRouterZeroConfig(t *testing.T) {
 	if r.Name() != host {
 		t.Errorf("Name() = %q, want hostname %q", r.Name(), host)
 	}
-	if r.ListenAddr() != ":48898" {
-		t.Errorf("ListenAddr() = %q, want :48898", r.ListenAddr())
+	if r.ListenAddress() != ":48898" {
+		t.Errorf("ListenAddress() = %q, want :48898", r.ListenAddress())
 	}
 	if r.NetId() != (ads.NetId{}) {
 		t.Errorf("NetId() = %v, want zero (derived at Start)", r.NetId())
@@ -57,8 +57,8 @@ func TestNewRouterSparseConfig(t *testing.T) {
 	if r.Name() != host {
 		t.Errorf("Name() = %q, want hostname %q", r.Name(), host)
 	}
-	if r.ListenAddr() != ":12345" {
-		t.Errorf("ListenAddr() = %q, want :12345", r.ListenAddr())
+	if r.ListenAddress() != ":12345" {
+		t.Errorf("ListenAddress() = %q, want :12345", r.ListenAddress())
 	}
 }
 
@@ -93,8 +93,8 @@ func TestRouterFromConfigName(t *testing.T) {
 	if r.Name() != "TestRouter" {
 		t.Errorf("Name() = %q, want TestRouter", r.Name())
 	}
-	if r.ListenAddr() != ":48898" {
-		t.Errorf("ListenAddr() = %q, want :48898", r.ListenAddr())
+	if r.ListenAddress() != ":48898" {
+		t.Errorf("ListenAddress() = %q, want :48898", r.ListenAddress())
 	}
 }
 

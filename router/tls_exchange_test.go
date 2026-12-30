@@ -106,7 +106,7 @@ func TestExchangeTlsConnectInfoCredentialFlags(t *testing.T) {
 	}
 	<-done
 
-	want := ads.FlagAddRemote | ads.FlagIPAddr | ads.FlagIgnoreCn | ads.FlagForcePwdChk
+	want := ads.FlagAddRemote | ads.FlagIPAddress | ads.FlagIgnoreCn | ads.FlagForcePwdChk
 	if gotReq.Flags&want != want {
 		t.Errorf("request Flags = %#x, want credential flags %#x set", gotReq.Flags, want)
 	}

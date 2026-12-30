@@ -51,11 +51,11 @@ func TestAddRouteGatewayMismatch(t *testing.T) {
 	}
 
 	// Rejected add did not bump the refcount.
-	if err := r.DelRoute(remoteNetId); err != nil {
-		t.Fatalf("DelRoute: %v", err)
+	if err := r.DeleteRoute(remoteNetId); err != nil {
+		t.Fatalf("DeleteRoute: %v", err)
 	}
 	if r.RouteCount() != 0 {
-		t.Fatalf("RouteCount = %d after DelRoute, want 0", r.RouteCount())
+		t.Fatalf("RouteCount = %d after DeleteRoute, want 0", r.RouteCount())
 	}
 
 	// Same gateway can be re-added (refs++ path).
@@ -65,14 +65,14 @@ func TestAddRouteGatewayMismatch(t *testing.T) {
 	if err := r.AddRoute(remoteNetId, ln.Addr().String()); err != nil {
 		t.Fatalf("second AddRoute with same gateway: %v", err)
 	}
-	if err := r.DelRoute(remoteNetId); err != nil {
-		t.Fatalf("first DelRoute: %v", err)
+	if err := r.DeleteRoute(remoteNetId); err != nil {
+		t.Fatalf("first DeleteRoute: %v", err)
 	}
 	if r.RouteCount() != 1 {
-		t.Fatalf("RouteCount = %d after first DelRoute, want 1 (refs were 2)", r.RouteCount())
+		t.Fatalf("RouteCount = %d after first DeleteRoute, want 1 (refs were 2)", r.RouteCount())
 	}
-	if err := r.DelRoute(remoteNetId); err != nil {
-		t.Fatalf("second DelRoute: %v", err)
+	if err := r.DeleteRoute(remoteNetId); err != nil {
+		t.Fatalf("second DeleteRoute: %v", err)
 	}
 }
 
@@ -116,8 +116,8 @@ func TestDelRouteDuringDialDropsOrphanConn(t *testing.T) {
 		t.Fatal("no connection reached the listener")
 	}
 
-	if err := r.DelRoute(remoteNetId); err != nil {
-		t.Fatalf("DelRoute: %v", err)
+	if err := r.DeleteRoute(remoteNetId); err != nil {
+		t.Fatalf("DeleteRoute: %v", err)
 	}
 
 	select {
@@ -127,13 +127,13 @@ func TestDelRouteDuringDialDropsOrphanConn(t *testing.T) {
 	}
 
 	if r.RouteCount() != 0 {
-		t.Fatal("route still registered after DelRoute")
+		t.Fatal("route still registered after DeleteRoute")
 	}
 
 	// The accepted conn must be closed: reads hit EOF.
 	_ = remote.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if _, err := remote.Read(make([]byte, 1)); err == nil {
-		t.Fatal("orphan route conn still open: read succeeded after DelRoute")
+		t.Fatal("orphan route conn still open: read succeeded after DeleteRoute")
 	}
 }
 
@@ -174,7 +174,7 @@ func TestAddDelRouteConcurrent(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				_ = r.DelRoute(shared)
+				_ = r.DeleteRoute(shared)
 			}()
 		}
 		wg.Wait()
@@ -191,7 +191,7 @@ func TestAddDelRouteConcurrent(t *testing.T) {
 			defer wg.Done()
 			netId := ads.NetId{10, 0, 0, byte(i), 1, 1}
 			_ = r.AddRoute(netId, addr)
-			_ = r.DelRoute(netId)
+			_ = r.DeleteRoute(netId)
 		}(i)
 	}
 	wg.Wait()

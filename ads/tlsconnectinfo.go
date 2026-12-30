@@ -24,7 +24,7 @@ const (
 	FlagServerInfo  uint16 = 0x0004 // server info present
 	FlagOwnFile     uint16 = 0x0008 // own file
 	FlagSelfSigned  uint16 = 0x0010 // self-signed mode
-	FlagIPAddr      uint16 = 0x0020 // IP address present
+	FlagIPAddress   uint16 = 0x0020 // IP address present
 	FlagIgnoreCn    uint16 = 0x0040 // ignore certificate CN
 	FlagAddRemote   uint16 = 0x0080 // add remote route
 	FlagForcePwdChk uint16 = 0x0100 // force password check

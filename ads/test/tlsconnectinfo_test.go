@@ -37,7 +37,7 @@ func TestTlsConnectInfoEncodeDecodeRoundTrip(t *testing.T) {
 		{
 			name: "long hostname >32 bytes",
 			info: ads.TlsConnectInfo{
-				Flags:    ads.FlagSelfSigned | ads.FlagIPAddr | ads.FlagIgnoreCn,
+				Flags:    ads.FlagSelfSigned | ads.FlagIPAddress | ads.FlagIgnoreCn,
 				Error:    ads.TlsErrNone,
 				NetId:    [6]byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF},
 				Username: "user",
@@ -48,7 +48,7 @@ func TestTlsConnectInfoEncodeDecodeRoundTrip(t *testing.T) {
 		{
 			name: "all flags set",
 			info: ads.TlsConnectInfo{
-				Flags:    ads.FlagResponse | ads.FlagAmsAllowed | ads.FlagServerInfo | ads.FlagOwnFile | ads.FlagSelfSigned | ads.FlagIPAddr | ads.FlagIgnoreCn | ads.FlagAddRemote | ads.FlagForcePwdChk,
+				Flags:    ads.FlagResponse | ads.FlagAmsAllowed | ads.FlagServerInfo | ads.FlagOwnFile | ads.FlagSelfSigned | ads.FlagIPAddress | ads.FlagIgnoreCn | ads.FlagAddRemote | ads.FlagForcePwdChk,
 				Error:    ads.TlsErrUnsupportedVer,
 				NetId:    [6]byte{},
 				Username: "x",
@@ -320,7 +320,7 @@ func TestTlsConnectInfoCredentialLengthLimit(t *testing.T) {
 	}
 
 	info := ads.TlsConnectInfo{
-		Flags:    ads.FlagResponse | ads.FlagAddRemote | ads.FlagIPAddr | ads.FlagIgnoreCn | ads.FlagForcePwdChk,
+		Flags:    ads.FlagResponse | ads.FlagAddRemote | ads.FlagIPAddress | ads.FlagIgnoreCn | ads.FlagForcePwdChk,
 		NetId:    [6]byte{},
 		Username: longUser,
 		Password: longPass,

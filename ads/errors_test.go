@@ -93,7 +93,7 @@ func TestCodeNameComplete(t *testing.T) {
 		ErrForwardPl, ErrForwardDl, ErrForwardRt,
 		ErrClientError, ErrClientInvalidParam, ErrListEmpty, ErrVarUsed,
 		ErrDupInvokeId, ErrSyncTimeout, ErrW32Error, ErrTimeoutInvalid,
-		ErrPortNotOpen, ErrNoAmsAddr, ErrSyncInternal, ErrAddHash, ErrRemoveHash,
+		ErrPortNotOpen, ErrNoAmsAddress, ErrSyncInternal, ErrAddHash, ErrRemoveHash,
 		ErrNoMoreSym, ErrSyncResInvalid, ErrSyncPortLocked, ErrRequestCancelled,
 		ErrRtInternal, ErrRtBadTimerPeriods, ErrRtInvalidTaskPtr,
 		ErrRtInvalidStackPtr, ErrRtPrioExists, ErrRtNoMoreTCB,

@@ -135,7 +135,7 @@ var (
 	ErrW32Error           = &Error{Code: 0x0746} // Windows subsystem error
 	ErrTimeoutInvalid     = &Error{Code: 0x0747} // timeout value invalid
 	ErrPortNotOpen        = &Error{Code: 0x0748} // ADS port not open/connected
-	ErrNoAmsAddr          = &Error{Code: 0x0749} // AMS address not configured
+	ErrNoAmsAddress       = &Error{Code: 0x0749} // AMS address not configured
 	ErrSyncInternal       = &Error{Code: 0x0750} // internal sync error
 	ErrAddHash            = &Error{Code: 0x0751} // key already exists in hash table
 	ErrRemoveHash         = &Error{Code: 0x0752} // key not found in hash table

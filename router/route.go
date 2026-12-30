@@ -95,9 +95,9 @@ func (r *Router) addRoute(netId ads.NetId, gateway string, tlsConfig *TlsConfig)
 	return err
 }
 
-// DelRoute decrements the route's refcount; the
+// DeleteRoute decrements the route's refcount; the
 // last user closes and removes the route.
-func (r *Router) DelRoute(netId ads.NetId) error {
+func (r *Router) DeleteRoute(netId ads.NetId) error {
 	r.mu.Lock()
 	rt, ok := r.routes[netId]
 	if !ok {
@@ -160,7 +160,7 @@ func (rt *route) ensureConn() (*amsConn, error) {
 		close(rt.dialCh)
 		if err == nil {
 			if rt.closed {
-				// DelRoute ran during the dial: drop the
+				// DeleteRoute ran during the dial: drop the
 				// orphaned conn so it can't outlive the route.
 				rt.mu.Unlock()
 				_ = conn.Close()
@@ -252,7 +252,7 @@ func exchangeTlsConnectInfo(conn net.Conn, localNetId ads.NetId, cfg *TlsConfig)
 		req.Flags |= ads.FlagSelfSigned
 	}
 	if cfg.Username != "" || cfg.Password != "" {
-		req.Flags |= ads.FlagAddRemote | ads.FlagIPAddr | ads.FlagIgnoreCn | ads.FlagForcePwdChk
+		req.Flags |= ads.FlagAddRemote | ads.FlagIPAddress | ads.FlagIgnoreCn | ads.FlagForcePwdChk
 		req.Username = cfg.Username
 		req.Password = cfg.Password
 	}

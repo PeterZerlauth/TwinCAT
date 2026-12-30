@@ -26,7 +26,7 @@ func TestReadTlsConnectInfo(t *testing.T) {
 		Hostname: "clienthost",
 		Username: "alice",
 		Password: "s3cret",
-		Flags: ads.FlagSelfSigned | ads.FlagAddRemote | ads.FlagIPAddr |
+		Flags: ads.FlagSelfSigned | ads.FlagAddRemote | ads.FlagIPAddress |
 			ads.FlagIgnoreCn | ads.FlagForcePwdChk,
 	}
 	info, err := readTlsConnectInfo(bytes.NewReader(req.Encode()))

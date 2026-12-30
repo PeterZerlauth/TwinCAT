@@ -187,13 +187,13 @@ func (c *RouterConfig) NetId() (ads.NetId, error) {
 	return ads.ParseNetId(c.AmsRouter.NetId)
 }
 
-// ListenAddr returns the TCP listen address.
-func (c *RouterConfig) ListenAddr() string {
+// ListenAddress returns the TCP listen address.
+func (c *RouterConfig) ListenAddress() string {
 	return fmt.Sprintf(":%d", c.AmsRouter.TcpPort)
 }
 
-// TlsListenAddr returns the TLS listen address.
-func (c *RouterConfig) TlsListenAddr() string {
+// TlsListenAddress returns the TLS listen address.
+func (c *RouterConfig) TlsListenAddress() string {
 	return fmt.Sprintf(":%d", c.AmsRouter.TlsPort)
 }
 

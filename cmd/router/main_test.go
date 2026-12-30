@@ -94,14 +94,14 @@ func TestMissingConfigFails(t *testing.T) {
 func TestEnableUDPDefault(t *testing.T) {
 	r := router.NewRouterWithNetId(ads.NetId{1, 2, 3, 4}, "127.0.0.1:0")
 	enableUDPDefault(r)
-	if got := r.UDPListenAddr(); got != ":48899" {
-		t.Fatalf("UDPListenAddr = %q, want :48899", got)
+	if got := r.UDPListenAddress(); got != ":48899" {
+		t.Fatalf("UDPListenAddress = %q, want :48899", got)
 	}
 	r2 := router.NewRouterWithNetId(ads.NetId{1, 2, 3, 5}, "127.0.0.1:0")
 	r2.EnableUDP(":14889")
 	enableUDPDefault(r2)
-	if got := r2.UDPListenAddr(); got != ":14889" {
-		t.Fatalf("UDPListenAddr = %q, want :14889", got)
+	if got := r2.UDPListenAddress(); got != ":14889" {
+		t.Fatalf("UDPListenAddress = %q, want :14889", got)
 	}
 }
 

@@ -35,8 +35,8 @@ func TestParseConfigValid(t *testing.T) {
 	if cfg.AmsRouter.TcpPort != 48898 {
 		t.Fatalf("TcpPort = %d, want 48898", cfg.AmsRouter.TcpPort)
 	}
-	if got := cfg.ListenAddr(); got != ":48898" {
-		t.Fatalf("ListenAddr = %q, want :48898", got)
+	if got := cfg.ListenAddress(); got != ":48898" {
+		t.Fatalf("ListenAddress = %q, want :48898", got)
 	}
 	if len(cfg.AmsRouter.RemoteConnections) != 2 {
 		t.Fatalf("RemoteConnections = %d, want 2", len(cfg.AmsRouter.RemoteConnections))
@@ -167,12 +167,12 @@ func TestAddRouteWithTLSPort(t *testing.T) {
 	}
 }
 
-// TestTlsListenAddr formats the TLS listen address.
-func TestTlsListenAddr(t *testing.T) {
+// TestTlsListenAddress formats the TLS listen address.
+func TestTlsListenAddress(t *testing.T) {
 	cfg := &RouterConfig{}
 	cfg.AmsRouter.TlsPort = 8016
-	if got := cfg.TlsListenAddr(); got != ":8016" {
-		t.Fatalf("TlsListenAddr = %q, want :8016", got)
+	if got := cfg.TlsListenAddress(); got != ":8016" {
+		t.Fatalf("TlsListenAddress = %q, want :8016", got)
 	}
 }
 
@@ -191,14 +191,14 @@ func TestNewRouterUdpPort(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
-	if got := r.UDPListenAddr(); got != ":48999" {
-		t.Fatalf("UDPListenAddr = %q, want :48999", got)
+	if got := r.UDPListenAddress(); got != ":48999" {
+		t.Fatalf("UDPListenAddress = %q, want :48999", got)
 	}
 	r2, err := NewRouter(write(`{"AmsRouter":{}}`))
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
-	if got := r2.UDPListenAddr(); got != "" {
-		t.Fatalf("UDPListenAddr = %q, want empty", got)
+	if got := r2.UDPListenAddress(); got != "" {
+		t.Fatalf("UDPListenAddress = %q, want empty", got)
 	}
 }

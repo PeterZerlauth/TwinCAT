@@ -20,13 +20,13 @@ const (
 // (broadcast discovery + ADDROUTE); call before Start.
 func (r *Router) EnableUDP(addr string) { r.udpAddr = addr }
 
-// UDPListenAddr returns the configured UDP listen
+// UDPListenAddress returns the configured UDP listen
 // address; empty when unset (EnableUDP or config).
-func (r *Router) UDPListenAddr() string { return r.udpAddr }
+func (r *Router) UDPListenAddress() string { return r.udpAddr }
 
-// UDPAddr returns the UDP listener's bound address;
+// UDPAddress returns the UDP listener's bound address;
 // empty when disabled or before Start.
-func (r *Router) UDPAddr() string {
+func (r *Router) UDPAddress() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.udpLn == nil {

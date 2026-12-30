@@ -191,7 +191,7 @@ var (
     ErrDupInvokeId      = &Error{Code: 0x0744}
     ErrSyncTimeout      = &Error{Code: 0x0745}
     ErrPortNotOpen      = &Error{Code: 0x0748}
-    ErrNoAmsAddr        = &Error{Code: 0x0749}
+    ErrNoAmsAddress        = &Error{Code: 0x0749}
     ErrSyncInternal     = &Error{Code: 0x0750}
     ErrRemoveHash       = &Error{Code: 0x0752}
     ErrSyncPortLocked   = &Error{Code: 0x0755}

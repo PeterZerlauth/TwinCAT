@@ -374,30 +374,30 @@ func TestDelRouteRefcount(t *testing.T) {
 		t.Fatalf("refs after two AddRoutes = %+v, want 2", rt)
 	}
 
-	if err := r.DelRoute(remoteNetId); err != nil {
+	if err := r.DeleteRoute(remoteNetId); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
 	rt = r.routes[remoteNetId]
 	r.mu.Unlock()
 	if rt == nil || rt.refs != 1 {
-		t.Fatal("route removed after first DelRoute, want refs 1")
+		t.Fatal("route removed after first DeleteRoute, want refs 1")
 	}
 
-	if err := r.DelRoute(remoteNetId); err != nil {
+	if err := r.DeleteRoute(remoteNetId); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
 	_, still := r.routes[remoteNetId]
 	r.mu.Unlock()
 	if still {
-		t.Fatal("route still present after last DelRoute")
+		t.Fatal("route still present after last DeleteRoute")
 	}
 
 	select {
 	case <-remoteClosed:
 	case <-time.After(2 * time.Second):
-		t.Fatal("remote conn not closed by last DelRoute")
+		t.Fatal("remote conn not closed by last DeleteRoute")
 	}
 }
 

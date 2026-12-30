@@ -93,10 +93,10 @@ func startUDPRouter(t *testing.T) (*Router, net.Conn) {
 		t.Fatalf("start: %v", err)
 	}
 	t.Cleanup(func() { r.Stop() })
-	if r.UDPAddr() == "" {
-		t.Fatal("UDPAddr empty after Start")
+	if r.UDPAddress() == "" {
+		t.Fatal("UDPAddress empty after Start")
 	}
-	c, err := net.Dial("udp", r.UDPAddr())
+	c, err := net.Dial("udp", r.UDPAddress())
 	if err != nil {
 		t.Fatalf("dial udp: %v", err)
 	}
@@ -248,7 +248,7 @@ func TestUDPAddRouteDisabledByDefault(t *testing.T) {
 		t.Fatalf("start: %v", err)
 	}
 	t.Cleanup(func() { r.Stop() })
-	if got := r.UDPAddr(); got != "" {
-		t.Fatalf("UDPAddr = %q, want empty", got)
+	if got := r.UDPAddress(); got != "" {
+		t.Fatalf("UDPAddress = %q, want empty", got)
 	}
 }

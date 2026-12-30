@@ -6,8 +6,8 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// TestAddrEquality: == distinguishes ads.NetId and Port.
-func TestAddrEquality(t *testing.T) {
+// TestAddressEquality: == distinguishes ads.NetId and Port.
+func TestAddressEquality(t *testing.T) {
 	a := ads.Address{NetId: ads.NetId{192, 168, 0, 2, 1, 1}, Port: ads.PortPLC}
 	b := ads.Address{NetId: ads.NetId{192, 168, 0, 2, 1, 1}, Port: ads.PortPLC}
 	otherNet := ads.Address{NetId: ads.NetId{192, 168, 0, 3, 1, 1}, Port: ads.PortPLC}

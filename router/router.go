@@ -72,7 +72,7 @@ func NewRouter(configPath string) (*Router, error) {
 		}
 	}
 	// Zero NetId: bind() derives it at Start.
-	r := newRouter(cfg.AmsRouter.Name, netId, cfg.ListenAddr())
+	r := newRouter(cfg.AmsRouter.Name, netId, cfg.ListenAddress())
 	r.tlsPort = cfg.AmsRouter.TlsPort
 	r.tlsConfig = cfg.AmsRouter.Tls.ToRuntime()
 	if cfg.AmsRouter.UdpPort != 0 {
@@ -121,8 +121,8 @@ func (r *Router) logf(format string, args ...any) {
 // NetId returns the router's AMS NetId.
 func (r *Router) NetId() ads.NetId { return r.netId }
 
-// ListenAddr returns the configured listen address.
-func (r *Router) ListenAddr() string { return r.listenAddr }
+// ListenAddress returns the configured listen address.
+func (r *Router) ListenAddress() string { return r.listenAddr }
 
 // RouteCount returns the number of remote routes.
 func (r *Router) RouteCount() int {

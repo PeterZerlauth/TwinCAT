@@ -68,9 +68,9 @@ func main() {
 		_ = r.Stop()
 	}()
 
-	fmt.Printf("ADS Router listening on %s\n", r.ListenAddr())
-	if r.UDPListenAddr() != "" {
-		fmt.Printf("ADS UDP discovery/addroute on %s\n", r.UDPListenAddr())
+	fmt.Printf("ADS Router listening on %s\n", r.ListenAddress())
+	if r.UDPListenAddress() != "" {
+		fmt.Printf("ADS UDP discovery/addroute on %s\n", r.UDPListenAddress())
 	}
 	fmt.Println("Press Ctrl+C to stop the router")
 
@@ -90,7 +90,7 @@ func die(err error) {
 // routers always answer broadcast searches, so the
 // command-line router defaults to port 48899.
 func enableUDPDefault(r *router.Router) {
-	if r.UDPListenAddr() == "" {
+	if r.UDPListenAddress() == "" {
 		r.EnableUDP(fmt.Sprintf(":%d", router.DefaultUdpPort))
 	}
 }
