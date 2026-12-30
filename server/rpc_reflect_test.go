@@ -167,7 +167,7 @@ func TestRegisterRpcErrors(t *testing.T) {
 			t.Errorf("%s: expected an error", c.name)
 			continue
 		}
-		if code := errorCode(err); code != c.code {
+		if code := ads.ErrorCode(err); code != c.code {
 			t.Errorf("%s: code = 0x%X, want 0x%X", c.name, code, c.code)
 		}
 	}
@@ -180,7 +180,7 @@ func TestRegisterRpcErrors(t *testing.T) {
 		t.Fatalf("first register: %v", err)
 	}
 	if err := RegisterRpc(s, "MAIN.calc", "Dup", func() int32 { return 2 }); err == nil ||
-		errorCode(err) != ads.ErrDeviceExists.Code {
+		ads.ErrorCode(err) != ads.ErrDeviceExists.Code {
 		t.Errorf("duplicate: err = %v, want ErrDeviceExists", err)
 	}
 }
@@ -280,7 +280,7 @@ func TestRegisterRpcCharArraysRejected(t *testing.T) {
 	}
 	for _, tc := range bad {
 		if err := RegisterRpc(s, "MAIN.calc", "Bad_"+tc.name, tc.fn); err == nil ||
-			errorCode(err) != ads.ErrDeviceInvalidParam.Code {
+			ads.ErrorCode(err) != ads.ErrDeviceInvalidParam.Code {
 			t.Errorf("%s: err = %v, want ErrDeviceInvalidParam", tc.name, err)
 		}
 	}

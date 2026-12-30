@@ -165,7 +165,7 @@ func TestAddDataTypeValidation(t *testing.T) {
 	if err == nil {
 		t.Fatal("duplicate accepted")
 	}
-	if code := errorCode(err); code != ads.ErrDeviceExists.Code {
+	if code := ads.ErrorCode(err); code != ads.ErrDeviceExists.Code {
 		t.Errorf("duplicate code = 0x%X, want 0x%X",
 			code, ads.ErrDeviceExists.Code)
 	}
@@ -173,7 +173,7 @@ func TestAddDataTypeValidation(t *testing.T) {
 	if err == nil {
 		t.Fatal("empty name accepted")
 	}
-	if code := errorCode(err); code != ads.ErrDeviceInvalidParam.Code {
+	if code := ads.ErrorCode(err); code != ads.ErrDeviceInvalidParam.Code {
 		t.Errorf("empty name code = 0x%X, want 0x%X",
 			code, ads.ErrDeviceInvalidParam.Code)
 	}

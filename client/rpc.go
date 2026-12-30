@@ -178,17 +178,10 @@ func buildRpcCall(symbolPath, methodName string, args [][]byte) []byte {
 	b = append(b, 0)
 	b = append(b, methodName...)
 	b = append(b, 0)
-	b = appendU32(b, uint32(len(args)))
+	b = ads.AppendU32(b, uint32(len(args)))
 	for _, a := range args {
-		b = appendU32(b, uint32(len(a)))
+		b = ads.AppendU32(b, uint32(len(a)))
 		b = append(b, a...)
 	}
 	return b
-}
-
-// appendU32 appends v little-endian to b.
-func appendU32(b []byte, v uint32) []byte {
-	var tmp [4]byte
-	binary.LittleEndian.PutUint32(tmp[:], v)
-	return append(b, tmp[:]...)
 }

@@ -97,7 +97,7 @@ func (r *Router) dispatchLocalInProcess(src *amsConn, hdr ads.Header, payload []
 		InvokeId:    hdr.InvokeId,
 	}
 	if err != nil {
-		out.ErrorCode = errorCode(err)
+		out.ErrorCode = ads.ErrorCode(err)
 		if respPayload == nil {
 			respPayload = []byte{}
 		}
@@ -248,20 +248,10 @@ func (r *Router) sendError(src *amsConn, req ads.Header, err error) {
 		SourcePort:  req.TargetPort,
 		CmdId:       req.CmdId,
 		StateFlags:  ads.StateFlagResponse,
-		ErrorCode:   errorCode(err),
+		ErrorCode:   ads.ErrorCode(err),
 		InvokeId:    req.InvokeId,
 	}
 	_ = writeFrame(src, resp, []byte{})
-}
-
-// errorCode extracts an ADS code from a Go error;
-// else a generic device error.
-func errorCode(err error) uint32 {
-	var ae *ads.Error
-	if errors.As(err, &ae) {
-		return ae.Code
-	}
-	return ads.ErrDeviceError.Code
 }
 
 // addPending records an outstanding forwarded request.

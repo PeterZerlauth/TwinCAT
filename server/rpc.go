@@ -103,7 +103,7 @@ func validateRpcParam(what string, p rpcParam, allowVoid bool) error {
 		return symError(ads.ErrDeviceInvalidParam.Code,
 			fmt.Sprintf("register rpc %s: VOID is only valid as the return type", what))
 	}
-	size, ok := typeSize(p.DataType)
+	size, ok := ads.ArrayElemSize(p.DataType)
 	if ok {
 		if p.Size != 0 && p.Size != size {
 			return symError(ads.ErrDeviceInvalidParam.Code,
@@ -170,7 +170,7 @@ func (s *Server) rpcMethodInfo(tail []byte, size uint32) ([]byte, error) {
 
 // rpcParamWireSize reports a parameter's wire size.
 func rpcParamWireSize(p rpcParam) int {
-	if n, ok := typeSize(p.DataType); ok {
+	if n, ok := ads.ArrayElemSize(p.DataType); ok {
 		return n
 	}
 	return p.Size
@@ -239,16 +239,16 @@ func (s *Server) rpcCall(req ads.ReadWriteRequest) ([]byte, error) {
 				fmt.Sprintf("rpc call %s.%s: return value: %s", path, method, err))
 		}
 	}
-	b = appendU32(b, uint32(len(retBytes)))
+	b = ads.AppendU32(b, uint32(len(retBytes)))
 	b = append(b, retBytes...)
-	b = appendU32(b, uint32(len(m.Out)))
+	b = ads.AppendU32(b, uint32(len(m.Out)))
 	for i, p := range m.Out {
 		ob, err := ads.RpcEncodeParam(p.DataType, p.Size, out[i])
 		if err != nil {
 			return nil, symError(ads.ErrInvalidData.Code,
 				fmt.Sprintf("rpc call %s.%s: output %d: %s", path, method, i, err))
 		}
-		b = appendU32(b, uint32(len(ob)))
+		b = ads.AppendU32(b, uint32(len(ob)))
 		b = append(b, ob...)
 	}
 	// A structured response must fit the read
@@ -300,11 +300,4 @@ func splitRpcArgs(b []byte) ([][]byte, error) {
 		b = b[n:]
 	}
 	return args, nil
-}
-
-// appendU32 appends v little-endian to b.
-func appendU32(b []byte, v uint32) []byte {
-	var tmp [4]byte
-	binary.LittleEndian.PutUint32(tmp[:], v)
-	return append(b, tmp[:]...)
 }

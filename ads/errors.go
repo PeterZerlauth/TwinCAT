@@ -38,3 +38,13 @@ func Check(code uint32, op string) error {
 	}
 	return &Error{Code: code, Op: op}
 }
+
+// ErrorCode returns the ADS code of err, or
+// ErrDeviceError.Code for non-ADS errors.
+func ErrorCode(err error) uint32 {
+	var ae *Error
+	if errors.As(err, &ae) {
+		return ae.Code
+	}
+	return ErrDeviceError.Code
+}

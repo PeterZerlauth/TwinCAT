@@ -92,7 +92,7 @@ func (t *SymbolTable) AddWithTypeName(
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
 			"add symbol "+strconv.Quote(name)+": "+err.Error())
 	}
-	size, ok := typeSize(dataType)
+	size, ok := ads.ArrayElemSize(dataType)
 	if !ok {
 		size, ok = variableSize(dataType, len(image))
 	}
@@ -285,7 +285,7 @@ func (t *SymbolTable) Download(blob []byte) error {
 		if e.Name == "" {
 			return symError(ads.ErrDeviceInvalidParam.Code, "download symbol: empty name")
 		}
-		size, ok := typeSize(e.DataType)
+		size, ok := ads.ArrayElemSize(e.DataType)
 		if !ok {
 			size, ok = variableSize(e.DataType, int(e.Size))
 		}
@@ -374,23 +374,6 @@ func (s *Symbol) typeName() string {
 		return s.TypeName
 	}
 	return ads.DataTypeName(s.DataType)
-}
-
-// typeSize returns the fixed wire size of a type.
-// Variable-size types and VOID report false.
-func typeSize(dataType uint32) (int, bool) {
-	switch dataType {
-	case ads.BOOL, ads.SINT, ads.BYTE:
-		return 1, true
-	case ads.INT, ads.WORD:
-		return 2, true
-	case ads.DINT, ads.REAL, ads.DWORD:
-		return 4, true
-	case ads.LINT, ads.LWORD, ads.LREAL:
-		return 8, true
-	default:
-		return 0, false
-	}
 }
 
 // variableSize checks a variable-size type's size.

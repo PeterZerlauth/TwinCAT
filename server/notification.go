@@ -71,7 +71,7 @@ func filetimeNow() uint64 {
 func (s *Server) handleAddDevNote(src ads.Address, payload []byte) []byte {
 	req, err := parseAddDevNote(payload)
 	if err != nil {
-		return s.resultPayload(errorCode(err))
+		return s.resultPayload(ads.ErrorCode(err))
 	}
 	mode := ads.TransMode(req.TransMode)
 	if mode != ads.TransServerCycle && mode != ads.TransServerOnCha {
@@ -82,7 +82,7 @@ func (s *Server) handleAddDevNote(src ads.Address, payload []byte) []byte {
 	}
 	sym, err := s.table.GetByHandle(req.IOffset)
 	if err != nil {
-		return s.resultPayload(errorCode(err))
+		return s.resultPayload(ads.ErrorCode(err))
 	}
 	// A watch smaller than the symbol is rejected:
 	// the client aborts the push stream otherwise.

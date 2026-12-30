@@ -1,12 +1,21 @@
 package ads
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 )
 
 // RPC parameters use symbol-value data-type codes;
 // variable-size types need an explicit buffer size.
+
+// AppendU32 appends v to dst as a little-endian
+// uint32 and returns the extended buffer.
+func AppendU32(dst []byte, v uint32) []byte {
+	var tmp [4]byte
+	binary.LittleEndian.PutUint32(tmp[:], v)
+	return append(dst, tmp[:]...)
+}
 
 // RpcEncodeParam encodes one RPC parameter value.
 // STRING/WSTRING need size; BIGTYPE takes raw bytes.

@@ -25,9 +25,9 @@ func rpcCallData(path, method string, args ...[]byte) []byte {
 	b = append(b, 0)
 	b = append(b, method...)
 	b = append(b, 0)
-	b = appendU32(b, uint32(len(args)))
+	b = ads.AppendU32(b, uint32(len(args)))
 	for _, a := range args {
-		b = appendU32(b, uint32(len(a)))
+		b = ads.AppendU32(b, uint32(len(a)))
 		b = append(b, a...)
 	}
 	return b
@@ -386,14 +386,14 @@ func TestRpcMethodInfo(t *testing.T) {
 	data := rpcRespData(t, resp)
 	// {retDT, retSize, inCount, outs..., outCount}
 	want := []byte{}
-	want = appendU32(want, ads.DINT)
-	want = appendU32(want, 4)
-	want = appendU32(want, 2)
-	want = appendU32(want, ads.DINT)
-	want = appendU32(want, 4)
-	want = appendU32(want, ads.DINT)
-	want = appendU32(want, 4)
-	want = appendU32(want, 0)
+	want = ads.AppendU32(want, ads.DINT)
+	want = ads.AppendU32(want, 4)
+	want = ads.AppendU32(want, 2)
+	want = ads.AppendU32(want, ads.DINT)
+	want = ads.AppendU32(want, 4)
+	want = ads.AppendU32(want, ads.DINT)
+	want = ads.AppendU32(want, 4)
+	want = ads.AppendU32(want, 0)
 	if len(data) != len(want) {
 		t.Fatalf("info = %x, want %x", data, want)
 	}

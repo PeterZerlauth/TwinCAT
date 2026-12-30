@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/binary"
-	"errors"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
@@ -28,16 +27,6 @@ func (s *Server) readDataPayload(data []byte) []byte {
 // Errors must be 8 bytes; the client rejects short.
 func (s *Server) readErrorPayload(err error) []byte {
 	b := make([]byte, 8)
-	binary.LittleEndian.PutUint32(b[0:4], errorCode(err))
+	binary.LittleEndian.PutUint32(b[0:4], ads.ErrorCode(err))
 	return b
-}
-
-// errorCode lifts the ADS code out of an error.
-// Non-ads.Error values report as device errors.
-func errorCode(err error) uint32 {
-	var ae *ads.Error
-	if errors.As(err, &ae) {
-		return ae.Code
-	}
-	return ads.ErrDeviceError.Code
 }

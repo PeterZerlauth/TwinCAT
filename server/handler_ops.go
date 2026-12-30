@@ -27,14 +27,14 @@ func (s *Server) handleRead(payload []byte) []byte {
 	}
 	if name != "" && s.OnReadBySymbol != nil {
 		data, err := s.OnReadBySymbol(name, int(req.Size))
-		if err != nil && errorCode(err) != 0 {
+		if err != nil && ads.ErrorCode(err) != 0 {
 			return s.readErrorPayload(err)
 		}
 		return s.readDataPayload(clampRead(data, req.Size))
 	}
 	if name == "" && s.OnRead != nil {
 		data, err := s.OnRead(uint(req.IGroup), uint(req.IOffset), int(req.Size))
-		if err != nil && errorCode(err) != 0 {
+		if err != nil && ads.ErrorCode(err) != 0 {
 			return s.readErrorPayload(err)
 		}
 		return s.readDataPayload(clampRead(data, req.Size))
@@ -189,26 +189,26 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 func (s *Server) handleWrite(payload []byte) []byte {
 	req, err := parseWriteRequest(payload)
 	if err != nil {
-		return s.resultPayload(errorCode(err))
+		return s.resultPayload(ads.ErrorCode(err))
 	}
 	if req.IGroup == ads.IGrpSymValByName && s.OnWriteBySymbol != nil {
 		name, value, err := splitWriteByName(req.Data)
 		if err != nil {
-			return s.resultPayload(errorCode(err))
+			return s.resultPayload(ads.ErrorCode(err))
 		}
-		if err := s.OnWriteBySymbol(name, value); err != nil && errorCode(err) != 0 {
-			return s.resultPayload(errorCode(err))
+		if err := s.OnWriteBySymbol(name, value); err != nil && ads.ErrorCode(err) != 0 {
+			return s.resultPayload(ads.ErrorCode(err))
 		}
 		return s.resultPayload(0)
 	}
 	if req.IGroup != ads.IGrpSymValByName && s.OnWrite != nil {
-		if err := s.OnWrite(uint(req.IGroup), uint(req.IOffset), req.Data); err != nil && errorCode(err) != 0 {
-			return s.resultPayload(errorCode(err))
+		if err := s.OnWrite(uint(req.IGroup), uint(req.IOffset), req.Data); err != nil && ads.ErrorCode(err) != 0 {
+			return s.resultPayload(ads.ErrorCode(err))
 		}
 		return s.resultPayload(0)
 	}
 	if err := s.write(req.IGroup, req.IOffset, req.Data); err != nil {
-		return s.resultPayload(errorCode(err))
+		return s.resultPayload(ads.ErrorCode(err))
 	}
 	return s.resultPayload(0)
 }
@@ -277,18 +277,18 @@ func (s *Server) handleReadState() []byte {
 func (s *Server) handleWriteControl(payload []byte) []byte {
 	req, err := parseWriteControlRequest(payload)
 	if err != nil {
-		return s.resultPayload(errorCode(err))
+		return s.resultPayload(ads.ErrorCode(err))
 	}
 	// RECONFIG restarts the device rather than being
 	// stored; SysServAccess::Reconfig drives this.
 	if req.AdsState == ads.StateReconfig {
 		if err := s.Reconfig(req.DevState); err != nil {
-			return s.resultPayload(errorCode(err))
+			return s.resultPayload(ads.ErrorCode(err))
 		}
 		return s.resultPayload(0)
 	}
 	if err := s.SetState(req.AdsState, req.DevState); err != nil {
-		return s.resultPayload(errorCode(err))
+		return s.resultPayload(ads.ErrorCode(err))
 	}
 	return s.resultPayload(0)
 }
@@ -308,14 +308,14 @@ func (s *Server) handleReadWrite(payload []byte) []byte {
 	}
 	if name != "" && s.OnReadWriteBySymbol != nil {
 		data, err := s.OnReadWriteBySymbol(name, int(req.ReadSize), req.WriteData)
-		if err != nil && errorCode(err) != 0 {
+		if err != nil && ads.ErrorCode(err) != 0 {
 			return s.readErrorPayload(err)
 		}
 		return s.readDataPayload(clampRead(data, req.ReadSize))
 	}
 	if name == "" && s.OnReadWrite != nil {
 		data, err := s.OnReadWrite(uint(req.IGroup), uint(req.IOffset), int(req.ReadSize), req.WriteData)
-		if err != nil && errorCode(err) != 0 {
+		if err != nil && ads.ErrorCode(err) != 0 {
 			return s.readErrorPayload(err)
 		}
 		return s.readDataPayload(clampRead(data, req.ReadSize))
