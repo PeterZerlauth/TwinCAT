@@ -17,7 +17,7 @@ internal/integration/client/build/
 internal/build/
 # Built tool binaries (go build inside the per-tool modules).
 /cmd/client/client
-/cmd/router/router
+/cmd/ads-router/ads-router
 /cmd/server/server
 
 # Local scratch space (never committed).

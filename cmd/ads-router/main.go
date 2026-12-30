@@ -37,8 +37,32 @@ func main() {
 	config := &explicitString{val: "config.json"}
 	level := flag.Int("log", int(slog.LevelInfo), "Set protocol log level (slog.Level int; -4=Debug prints, 0+=silent)")
 	flag.Var(config, "config", "Router configuration JSON")
+	svcRun := flag.Bool("service", false, "Run under the OS service manager (Windows)")
+	svcInstall := flag.Bool("install", false, "Install the OS service (Windows)")
+	svcUninstall := flag.Bool("uninstall", false, "Uninstall the OS service (Windows)")
+	svcStart := flag.Bool("start", false, "Start the installed OS service (Windows)")
+	svcStop := flag.Bool("stop", false, "Stop the installed OS service (Windows)")
+	svcStatus := flag.Bool("status", false, "Show the installed OS service status (Windows)")
 	flag.Usage = func() { printUsage(os.Stderr) }
 	flag.Parse()
+
+	// Service operations run before the console path;
+	// service mode auto-creates a missing config file.
+	ran, svcErr := handleServiceOp(config, *level, serviceOps{
+		run:       *svcRun,
+		install:   *svcInstall,
+		uninstall: *svcUninstall,
+		start:     *svcStart,
+		stop:      *svcStop,
+		status:    *svcStatus,
+	})
+	if ran {
+		if svcErr != nil {
+			fmt.Fprintf(os.Stderr, "ads-router: %v\n", svcErr)
+			os.Exit(1)
+		}
+		return
+	}
 
 	// An explicitly named config file must exist; the
 	// default config.json may be absent (zero-config).

@@ -1,6 +1,6 @@
 # Packaging — `ads-router`
 
-Service and packaging artifacts for the AMS router (`cmd/router`).
+Service and packaging artifacts for the AMS router (`cmd/ads-router`).
 The router binds only unprivileged ports (TCP 48898, UDP 48899,
 TLS 8016), so it runs as a normal user service — no root needed.
 
@@ -40,8 +40,8 @@ Publishing (once, from an AUR account): commit `PKGBUILD` plus the
 ## Any distro (manual)
 
 ```bash
-cd cmd/router && go build -o router .
-sudo install -Dm755 router /usr/local/bin/ads-router
+cd cmd/ads-router && go build .
+sudo install -Dm755 ads-router /usr/local/bin/ads-router
 sudo install -Dm644 ../../packaging/config.json /usr/local/etc/ads-router/config.json
 ```
 
@@ -53,6 +53,28 @@ Then copy `systemd/ads-router.service` to `/usr/lib/systemd/user/`
 Copy the plist to `~/Library/LaunchAgents/` and load it — the exact
 commands are in the plist's header comment. Adjust the binary/config
 paths in the plist if you installed elsewhere than `/usr/local`.
+
+## Windows (service)
+
+`ads-router.exe` runs as a native Windows service: automatic start on
+boot, restart on crash, messages in the Windows Event Log. Install and
+manage it from an **elevated** PowerShell or cmd:
+
+```powershell
+go build .                      # produces ads-router.exe
+.\ads-router.exe -install       # register the service
+.\ads-router.exe -start         # start it now
+.\ads-router.exe -status        # running / stopped
+.\ads-router.exe -stop
+.\ads-router.exe -uninstall
+```
+
+The service runs with `config.json` next to the executable by default
+and creates a zero-config default there on first start. To use another
+file, pass `-config <file>` to `-install` (the absolute path is
+embedded; the file must exist at install time). `-service` runs the
+router under the service manager — mainly for debugging the install;
+in a plain console it behaves like a foreground run.
 
 ## Configuration
 

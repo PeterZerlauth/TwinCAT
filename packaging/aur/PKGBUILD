@@ -1,5 +1,5 @@
 # Maintainer: Peter Zerlauth
-# AUR package for the AMS router (cmd/router) of the
+# AUR package for the AMS router (cmd/ads-router) of the
 # TwinCAT ADS Go implementation. Build and install:
 #   makepkg -si        (or: paru -S ads-router)
 #
@@ -31,15 +31,15 @@ pkgver() {
 }
 
 build() {
-	cd TwinCAT/cmd/router
-	CGO_ENABLED=0 go build -trimpath -o router .
+	cd TwinCAT/cmd/ads-router
+	CGO_ENABLED=0 go build -trimpath .
 }
 
 package() {
 	cd TwinCAT
 	# Binary: /usr/bin/ads-router (the unit's ExecStart
-	# target); built as "router", renamed at install time.
-	install -Dm755 cmd/router/router "$pkgdir/usr/bin/ads-router"
+	# target); the folder name is the default output.
+	install -Dm755 cmd/ads-router/ads-router "$pkgdir/usr/bin/ads-router"
 	# Default config: every field optional, empty = zero-config.
 	install -Dm644 packaging/config.json "$pkgdir/etc/ads-router/config.json"
 	# systemd user unit (all router ports are unprivileged).

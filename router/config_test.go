@@ -178,7 +178,7 @@ func TestTlsListenAddress(t *testing.T) {
 
 // TestNewRouterUdpPort: config UdpPort wires the UDP
 // listen address; unset stays empty (library opt-in,
-// cmd/router supplies the 48899 default).
+// cmd/ads-router supplies the 48899 default).
 func TestNewRouterUdpPort(t *testing.T) {
 	write := func(content string) string {
 		p := filepath.Join(t.TempDir(), "config.json")

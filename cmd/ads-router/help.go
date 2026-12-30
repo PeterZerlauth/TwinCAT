@@ -29,11 +29,12 @@ func printUsage(w io.Writer) {
 
 // usageText is the complete console help: CLI flags, the
 // full config schema, notes and examples.
-const usageText = `router — Go AMS router (TwinCAT ADS protocol)
+const usageText = `ads-router — Go AMS router (TwinCAT ADS protocol)
 
 Usage:
-  router [-config <file>] [-log <level>]
-  router -h | -help | /h | /help | help
+  ads-router [-config <file>] [-log <level>]
+  ads-router -h | -help | /h | /help | help
+  ads-router -install | -uninstall | -start | -stop | -status
 
 Flags:
   -config <file>    Router configuration JSON (default: config.json).
@@ -43,6 +44,15 @@ Flags:
   -log <level>      Protocol log level (slog.Level int; -4=Debug
                     prints AMS frames, 0+=silent)
   -h, -help, /h     Show this help and exit
+  -install          Install as an OS service (Windows; admin shell).
+                    Starts on boot, restarts on crash; a missing
+                    config file is created next to the executable
+                    on first start.
+  -uninstall        Remove the installed OS service (Windows)
+  -start            Start the installed OS service (Windows)
+  -stop             Stop the installed OS service (Windows)
+  -status           Show the installed OS service status (Windows)
+  -service          Run under the OS service manager (internal)
 
 Configuration file (JSON):
 
@@ -94,9 +104,14 @@ Notes:
     inbound in firewalls.
   - Route dial failures are not fatal: routes re-dial on use.
   - Stop with Ctrl-C or SIGTERM.
+  - Windows service: logs go to the Windows Event Log; its
+    config file defaults to config.json next to the executable
+    and is created with zero-config defaults when missing.
 
 Examples:
-  router                             # ./config.json, plain AMS
-  router -config /etc/ads/router.json -log -4   # debug frames
-  router -config tunnel.json         # routes to a remote PLC
+  ads-router                             # ./config.json, plain AMS
+  ads-router -config /etc/ads/router.json -log -4   # debug frames
+  ads-router -config tunnel.json         # routes to a remote PLC
+  ads-router.exe -install                # Windows service (admin)
+  ads-router.exe -start                  # start the service
 `

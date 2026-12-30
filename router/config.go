@@ -130,7 +130,7 @@ func (c *RouterConfig) validate() error {
 		return fmt.Errorf("router: AmsRouter.TlsPort out of range: %d", c.AmsRouter.TlsPort)
 	}
 	// UdpPort stays 0 when unset: the library is
-	// opt-in; cmd/router defaults it to 48899.
+	// opt-in; cmd/ads-router defaults it to 48899.
 	if c.AmsRouter.UdpPort < 0 || c.AmsRouter.UdpPort > 65535 {
 		return fmt.Errorf("router: AmsRouter.UdpPort out of range: %d", c.AmsRouter.UdpPort)
 	}

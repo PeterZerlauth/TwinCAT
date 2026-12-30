@@ -101,7 +101,7 @@ cat > config.json <<'EOF'
   }
 }
 EOF
-go run ./cmd/router -config config.json
+go run ./cmd/ads-router -config config.json
 
 # 2. Server — registers on the local router and serves a small sample
 #    symbol table (MAIN.byByte, MAIN.iInt, …) on AMS port 26000.
@@ -111,7 +111,7 @@ go run ./cmd/server -port 26000
 go run ./cmd/client
 ```
 
-Each tool under `cmd/` is its own Go module as well — `cd cmd/router`
+Each tool under `cmd/` is its own Go module as well — `cd cmd/ads-router`
 and `go run .` behaves the same way; the `go.work` at the repo root
 ties the tools to the library module.
 
@@ -172,7 +172,7 @@ client logs `->` requests and `<-` responses, including the first 12
 bytes of each response payload in hex. The hot path is guarded by
 `Enabled()`, so a silent logger costs nothing.
 
-`cmd/router` exposes this as a flag (`-log` takes a `slog.Level` int):
+`cmd/ads-router` exposes this as a flag (`-log` takes a `slog.Level` int):
 
 ```bash
 router -config config.json -log -4   # debug frames
@@ -242,7 +242,7 @@ types with `s.AddDataType(...)` — see [server/README.md](server/README.md).
 
 ### router (AMS router CLI)
 
-`cmd/router` is the standalone router binary. Full console help —
+`cmd/ads-router` is the standalone router binary. Full console help —
 CLI flags, the complete config schema (listener, Secure ADS TLS block,
 `RemoteConnections` routes) and examples — is built in:
 
@@ -311,7 +311,7 @@ working under Peter's direction — the commit history shows the split.
   packages (`ads/`, `client/`, `router/`, `server/`, `logging/`),
   `cmd/` and the root docs stay at the top level.
 - Router answers ADS broadcast search on UDP :48899 (discovery and
-  ADDROUTE share one socket; `cmd/router` enables it by default).
+  ADDROUTE share one socket; `cmd/ads-router` enables it by default).
 - README: protocol-logging, RPC and symbol-listing guides.
 - Zero-allocation `Into` read/write family (`ReadByNameInto`,
   `ReadByHandleInto`, `ReadWriteInto`).

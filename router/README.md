@@ -29,7 +29,7 @@ go get github.com/PeterZerlauth/TwinCAT
 ```
 
 Then `import "github.com/PeterZerlauth/TwinCAT/router"`, or run the
-standalone service straight from a checkout: `go run ./cmd/router
+standalone service straight from a checkout: `go run ./cmd/ads-router
 -config config.json`.
 
 ### Executing program
@@ -44,7 +44,7 @@ cat > config.json <<'EOF'
   }
 }
 EOF
-go run ./cmd/router -config config.json
+go run ./cmd/ads-router -config config.json
 ```
 
 ```go
@@ -135,7 +135,7 @@ sync with the `VERSION` file). Malformed datagrams are dropped, never
 answered.
 
 The library is opt-in: call `EnableUDP(addr)` before `Start`/`Run`, or set
-`AmsRouter.UdpPort` in the config. `cmd/router` defaults to `:48899` when
+`AmsRouter.UdpPort` in the config. `cmd/ads-router` defaults to `:48899` when
 the config leaves `UdpPort` unset — real TwinCAT routers always answer
 broadcast searches, so allow UDP 48899 inbound in firewalls.
 

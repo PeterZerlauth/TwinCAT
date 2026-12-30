@@ -3,7 +3,7 @@
 # Background mode (start/stop) needs no Ctrl+C: stop sends
 # SIGTERM, which the router traps for a clean shutdown.
 
-## build    compile cmd/router/router
+## build    compile cmd/ads-router/ads-router
 ## run      run in the foreground (Ctrl+C stops it)
 ## start    run in the background; the terminal stays free
 ## stop     stop the background router (clean SIGTERM shutdown)
@@ -12,7 +12,8 @@
 ## logs     follow the background router log
 ## test     run the Go test suites (all modules)
 
-ROUTER_DIR := ../cmd/router
+ROUTER_DIR := ../cmd/ads-router
+BIN        := ads-router
 PID_FILE   := /tmp/ads-router.pid
 LOG_FILE   := /tmp/ads-router.log
 LOGFLAGS   ?=
@@ -24,10 +25,10 @@ help:
 	@grep '^## ' Makefile | cut -c 4-
 
 build:
-	cd $(ROUTER_DIR) && go build -o router .
+	cd $(ROUTER_DIR) && go build -o $(BIN) .
 
 run: build
-	cd $(ROUTER_DIR) && exec ./router $(LOGFLAGS)
+	cd $(ROUTER_DIR) && exec ./$(BIN) $(LOGFLAGS)
 
 start: build
 	@if [ -f $(PID_FILE) ] && ps -p $$(cat $(PID_FILE)) -o args= 2>/dev/null | grep -q router; then \
@@ -35,7 +36,7 @@ start: build
 		exit 1; \
 	fi; \
 	rm -f $(PID_FILE); \
-	nohup sh -c 'cd $(ROUTER_DIR) && exec ./router $(LOGFLAGS)' >$(LOG_FILE) 2>&1 & \
+	nohup sh -c 'cd $(ROUTER_DIR) && exec ./$(BIN) $(LOGFLAGS)' >$(LOG_FILE) 2>&1 & \
 	echo $$! > $(PID_FILE); \
 	sleep 1; \
 	if ps -p $$(cat $(PID_FILE)) >/dev/null 2>&1; then \
@@ -88,7 +89,7 @@ logs:
 
 test:
 	go test -race -count=1 ./...
-	@for d in ../cmd/client ../cmd/router ../cmd/server; do \
+	@for d in ../cmd/client ../cmd/ads-router ../cmd/server; do \
 		echo "==> $$d"; \
 		(cd $$d && go test -race -count=1 ./...) || exit 1; \
 	done

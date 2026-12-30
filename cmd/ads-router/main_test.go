@@ -42,6 +42,7 @@ func TestPrintUsageCoversSchema(t *testing.T) {
 	s := b.String()
 	for _, want := range []string{
 		"-config", "-log", "/h",
+		"-install", "-uninstall", "-status", "-service",
 		"AmsRouter", "Name", "NetId", "TcpPort", "TlsPort", "UdpPort",
 		"Tls", "Mode", "SelfSigned", "SharedCA", "Fingerprint",
 		"CertFile", "KeyFile", "CaFile", "IgnoreCn", "Hostname",

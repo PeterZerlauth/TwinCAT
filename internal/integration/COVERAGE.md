@@ -96,11 +96,11 @@ the entire array"). Formats are compatible.
 | Secure ADS Go ↔ Go | router/tls_test.go | ✅ |
 | Missing route, concurrent clients, OOM guard, resync | router tests | ✅ |
 | Client port allocation 30000–30127 | AdsPortOpenEx paths | ✅ |
-| UDP broadcast discovery (cmd/router binary) | unit tests + adstool addroute only | ☐ |
+| UDP broadcast discovery (cmd/ads-router binary) | unit tests + adstool addroute only | ☐ |
 
 ## 6. Open items (fill order)
 
 1. ☐ AdsNotification OO class + AdsVariable\<T\> + GetTimeout/SetTimeout.
 2. ☐ Negative tests: TwinCAT-only services (registry/license/rtime/ecat/
    dcdiag) return clean ADS errors against the Go server.
-3. ☐ cmd/router UDP broadcast discovery E2E (broadcast sender → real binary).
+3. ☐ cmd/ads-router UDP broadcast discovery E2E (broadcast sender → real binary).
