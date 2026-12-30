@@ -12,6 +12,7 @@ TLS 8016), so it runs as a normal user service — no root needed.
 | `systemd/ads-router.service` | systemd **user** unit |
 | `launchd/com.peterzerlauth.ads-router.plist` | macOS user agent |
 | `aur/PKGBUILD`, `aur/.SRCINFO` | Arch Linux AUR package |
+| `windows/ads-router.iss` | Windows installer (Inno Setup) |
 
 ## Arch Linux (AUR)
 
@@ -82,6 +83,27 @@ service has no console, so this is the only way to capture the
 router's operational records; the two startup lines go to the Windows
 Event Log. The service starts automatically on boot and restarts on
 crash.
+
+## Windows installer (release pipeline)
+
+`windows/ads-router.iss` is the Inno Setup script the release pipeline
+compiles on a Windows runner (`.github/workflows/release.yml`,
+`windows-installer` job). The resulting `ads-router-setup-<tag>.exe`
+is attached to every GitHub release next to the per-platform archives
+(hashes in `SHA256SUMS.txt`).
+
+The installer needs admin rights, installs to `%ProgramFiles%\ADS
+Router`, bundles the default `config.json` (user edits survive
+upgrades) and offers an optional task to register and start the
+Windows service from the section above; uninstalling removes the
+service again.
+
+To build it locally you need [Inno Setup 6](https://jrsoftware.org/isinfo.php):
+
+```powershell
+go build -o packaging\windows\ads-router.exe .\cmd\ads-router
+iscc /DMyAppVersion=0.5.0 packaging\windows\ads-router.iss
+```
 
 ## Configuration
 

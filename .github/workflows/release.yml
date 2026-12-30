@@ -1,9 +1,11 @@
 # Release pipeline: a manual run takes a tag name, runs the full CI gate
 # (the reusable CI workflow: Go tests on Linux, macOS and Windows, gofmt,
 # vet, staticcheck, and the C++ AdsLib harnesses). Only when that gate is
-# green does this job build client, router and server for
+# green the pipeline builds the Windows installer (Inno Setup, on a
+# windows runner) and client, ads-router and server for
 # linux/amd64, linux/arm64, darwin/amd64, darwin/arm64 and windows/amd64,
-# package them, and attach them to a GitHub release.
+# packages them with a SHA256SUMS file, and attaches everything to a
+# GitHub release.
 #
 # Manual trigger only (user, 2026-12-27): tag pushes no longer auto-release.
 # Usage:  tag the release commit, push the tag, then run this workflow with
@@ -31,8 +33,52 @@ jobs:
       checks: write
     uses: ./.github/workflows/ci.yml
 
-  release:
+  windows-installer:
+    # Builds ads-router.exe and compiles the Inno Setup installer
+    # (packaging/windows/ads-router.iss) on a Windows runner; the release
+    # job downloads the artifact and attaches it to the GitHub release.
+    name: Windows installer
     needs: ci
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build router binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -o packaging/windows/ads-router.exe ./cmd/ads-router
+
+      - name: Compile Inno Setup installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = $env:TAG -replace '^v', ''
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "/DMyAppVersion=$ver" "packaging\windows\ads-router.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Move-Item "packaging\windows\Output\ads-router-setup.exe" `
+            "ads-router-setup-$env:TAG.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: ads-router-setup-*.exe
+
+  release:
+    needs: [ci, windows-installer]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -63,6 +109,12 @@ jobs:
           done
           ls -l dist
 
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: dist
+
       - name: Package
         shell: bash
         run: |
@@ -79,6 +131,8 @@ jobs:
             fi
             rm -f $files
           done
+          # Checksums for every release asset (archives + installer).
+          sha256sum TwinCAT-* ads-router-setup-* > SHA256SUMS.txt
           ls -l
 
       - name: Create GitHub release

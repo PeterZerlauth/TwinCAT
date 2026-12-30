@@ -20,5 +20,9 @@ internal/build/
 /cmd/ads-router/ads-router
 /cmd/server/server
 
+# Inno Setup installer build artifacts (packaging/windows).
+/packaging/windows/Output/
+/packaging/windows/ads-router.exe
+
 # Local scratch space (never committed).
 tmp/
