@@ -19,3 +19,6 @@ internal/build/
 /cmd/client/client
 /cmd/router/router
 /cmd/server/server
+
+# Local scratch space (never committed).
+tmp/
