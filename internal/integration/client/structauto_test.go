@@ -8,8 +8,8 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"github.com/PeterZerlauth/TwinCAT/internal/ads"
-	"github.com/PeterZerlauth/TwinCAT/internal/client"
+	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
 // autoEntries builds the registry the auto tests serve.

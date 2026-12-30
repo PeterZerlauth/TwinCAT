@@ -1,0 +1,210 @@
+package router
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"github.com/PeterZerlauth/TwinCAT/ads"
+)
+
+// DefaultTcpPort is the default AMS/TCP router port.
+const DefaultTcpPort = ads.DefaultRouterPort
+
+// DefaultTlsPort is the default Secure ADS TLS port.
+const DefaultTlsPort = 8016
+
+// DefaultUdpPort is the default UDP services port
+// (broadcast discovery + ADDROUTE routes).
+const DefaultUdpPort = 48899
+
+// TlsUserConfig is one inbound credential pair.
+type TlsUserConfig struct {
+	Username string `json:"Username"`
+	Password string `json:"Password"`
+}
+
+// TlsConnConfig is the on-disk TLS config; ToRuntime
+// converts it to the runtime TlsConfig.
+type TlsConnConfig struct {
+	Mode         string          `json:"Mode"`         // "SelfSigned" or "SharedCA"
+	Fingerprint  string          `json:"Fingerprint"`  // SelfSigned: expected SHA-256 (hex)
+	CertFile     string          `json:"CertFile"`     // PEM client/server cert
+	KeyFile      string          `json:"KeyFile"`      // PEM private key
+	CaFile       string          `json:"CaFile"`       // PEM CA cert (SharedCA)
+	IgnoreCn     bool            `json:"IgnoreCn"`     // skip hostname verification
+	Username     string          `json:"Username"`     // optional credential
+	Password     string          `json:"Password"`     // optional credential
+	Hostname     string          `json:"Hostname"`     // override sent hostname
+	AllowedUsers []TlsUserConfig `json:"AllowedUsers"` // inbound-accepted credentials
+}
+
+// ToRuntime converts the config to a runtime TlsConfig,
+// or nil when Mode is empty.
+func (t *TlsConnConfig) ToRuntime() *TlsConfig {
+	if t == nil || t.Mode == "" {
+		return nil
+	}
+	rt := &TlsConfig{
+		Mode:        t.Mode,
+		Fingerprint: t.Fingerprint,
+		CertFile:    t.CertFile,
+		KeyFile:     t.KeyFile,
+		CaFile:      t.CaFile,
+		IgnoreCn:    t.IgnoreCn,
+		Username:    t.Username,
+		Password:    t.Password,
+		Hostname:    t.Hostname,
+	}
+	if len(t.AllowedUsers) > 0 {
+		rt.AllowedUsers = make([]TlsUser, len(t.AllowedUsers))
+		for i, u := range t.AllowedUsers {
+			rt.AllowedUsers[i] = TlsUser(u)
+		}
+	}
+	return rt
+}
+
+// RemoteConn is one entry of the router's route table.
+type RemoteConn struct {
+	Name    string         `json:"Name"`          // label
+	Address string         `json:"Address"`       // hostname (DNS) or IPv4 dotted-decimal
+	NetId   string         `json:"NetId"`         // remote AMS NetId
+	Type    string         `json:"Type"`          // "TCP_IP" (the only supported type)
+	Tls     *TlsConnConfig `json:"Tls,omitempty"` // Secure ADS: TLS for this route
+}
+
+// RouterConfig is the on-disk router JSON config shape.
+type RouterConfig struct {
+	AmsRouter struct {
+		Name              string         `json:"Name"`
+		NetId             string         `json:"NetId"`
+		TcpPort           int            `json:"TcpPort"`
+		TlsPort           int            `json:"TlsPort"`       // Secure ADS inbound listener (default 8016)
+		UdpPort           int            `json:"UdpPort"`       // UDP discovery/ADDROUTE listener (0 = off)
+		Tls               *TlsConnConfig `json:"Tls,omitempty"` // inbound listener TLS identity
+		RemoteConnections []RemoteConn   `json:"RemoteConnections"`
+	} `json:"AmsRouter"`
+}
+
+// LoadConfig reads and validates a router config file.
+func LoadConfig(path string) (*RouterConfig, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConfig(data)
+}
+
+// ParseConfig unmarshals and validates config JSON.
+func ParseConfig(data []byte) (*RouterConfig, error) {
+	var cfg RouterConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("router: bad config: %w", err)
+	}
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+// validate checks the config invariants.
+func (c *RouterConfig) validate() error {
+	// Empty NetId is valid: bind() derives one from
+	// the host at Start (zero-config).
+	if c.AmsRouter.NetId != "" {
+		if _, err := ads.ParseNetId(c.AmsRouter.NetId); err != nil {
+			return fmt.Errorf("router: AmsRouter.NetId: %w", err)
+		}
+	}
+	if c.AmsRouter.TcpPort == 0 {
+		c.AmsRouter.TcpPort = DefaultTcpPort
+	}
+	if c.AmsRouter.TcpPort < 0 || c.AmsRouter.TcpPort > 65535 {
+		return fmt.Errorf("router: AmsRouter.TcpPort out of range: %d", c.AmsRouter.TcpPort)
+	}
+	if c.AmsRouter.TlsPort == 0 {
+		c.AmsRouter.TlsPort = DefaultTlsPort
+	}
+	if c.AmsRouter.TlsPort < 0 || c.AmsRouter.TlsPort > 65535 {
+		return fmt.Errorf("router: AmsRouter.TlsPort out of range: %d", c.AmsRouter.TlsPort)
+	}
+	// UdpPort stays 0 when unset: the library is
+	// opt-in; cmd/router defaults it to 48899.
+	if c.AmsRouter.UdpPort < 0 || c.AmsRouter.UdpPort > 65535 {
+		return fmt.Errorf("router: AmsRouter.UdpPort out of range: %d", c.AmsRouter.UdpPort)
+	}
+	if c.AmsRouter.Tls != nil {
+		if err := c.AmsRouter.Tls.ToRuntime().Validate(); err != nil {
+			return fmt.Errorf("router: AmsRouter.Tls: %w", err)
+		}
+	}
+
+	seen := make(map[ads.NetId]string, len(c.AmsRouter.RemoteConnections))
+	for i, rc := range c.AmsRouter.RemoteConnections {
+		if rc.Address == "" {
+			return fmt.Errorf("router: RemoteConnections[%d] (%s): Address is required", i, rc.Name)
+		}
+		if rc.Type != "TCP_IP" {
+			return fmt.Errorf("router: RemoteConnections[%d] (%s): unsupported Type %q (want \"TCP_IP\")",
+				i, rc.Name, rc.Type)
+		}
+		if rc.Tls != nil {
+			if err := rc.Tls.ToRuntime().Validate(); err != nil {
+				return fmt.Errorf("router: RemoteConnections[%d] (%s): Tls: %w", i, rc.Name, err)
+			}
+		}
+		netId, err := ads.ParseNetId(rc.NetId)
+		if err != nil {
+			return fmt.Errorf("router: RemoteConnections[%d] (%s): %w", i, rc.Name, err)
+		}
+		if prev, dup := seen[netId]; dup {
+			return fmt.Errorf("router: duplicate NetId %s in RemoteConnections (%s and %s)",
+				netId, prev, rc.Name)
+		}
+		seen[netId] = rc.Name
+	}
+	return nil
+}
+
+// applyDefaults fills the zero-config gaps: Name falls
+// back to the local hostname. NetId stays empty; bind()
+// derives it from the host at Start.
+func (c *RouterConfig) applyDefaults() error {
+	if c.AmsRouter.Name != "" {
+		return nil
+	}
+	h, err := os.Hostname()
+	if err != nil {
+		return fmt.Errorf("router: default Name: %w", err)
+	}
+	c.AmsRouter.Name = h
+	return nil
+}
+
+// NetId parses the router's own NetId.
+func (c *RouterConfig) NetId() (ads.NetId, error) {
+	return ads.ParseNetId(c.AmsRouter.NetId)
+}
+
+// ListenAddr returns the TCP listen address.
+func (c *RouterConfig) ListenAddr() string {
+	return fmt.Sprintf(":%d", c.AmsRouter.TcpPort)
+}
+
+// TlsListenAddr returns the TLS listen address.
+func (c *RouterConfig) TlsListenAddr() string {
+	return fmt.Sprintf(":%d", c.AmsRouter.TlsPort)
+}
+
+// LoadRoutes registers every configured route.
+// Dial failures are not fatal; routes re-dial on use.
+func (c *RouterConfig) LoadRoutes(r *Router) {
+	for _, rc := range c.AmsRouter.RemoteConnections {
+		netId, err := ads.ParseNetId(rc.NetId)
+		if err != nil {
+			continue // unreachable: ParseConfig validated
+		}
+		_ = r.addRoute(netId, rc.Address, rc.Tls.ToRuntime())
+	}
+}

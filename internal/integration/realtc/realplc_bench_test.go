@@ -22,7 +22,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/PeterZerlauth/TwinCAT/internal/client"
+	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
 // benchClient dials the router and binds the PLC, or skips

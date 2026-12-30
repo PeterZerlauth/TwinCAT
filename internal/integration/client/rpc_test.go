@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/PeterZerlauth/TwinCAT/internal/ads"
-	"github.com/PeterZerlauth/TwinCAT/internal/server"
+	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/server"
 )
 
 // rpcServer adds the BIGTYPE symbol and two methods

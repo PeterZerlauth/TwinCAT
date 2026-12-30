@@ -8,8 +8,8 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/PeterZerlauth/TwinCAT/internal/ads"
-	"github.com/PeterZerlauth/TwinCAT/internal/client"
+	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
 // mockServerPort is the target port; the mock

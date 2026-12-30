@@ -3,8 +3,8 @@ package integration
 import (
 	"testing"
 
-	"github.com/PeterZerlauth/TwinCAT/internal/ads"
-	"github.com/PeterZerlauth/TwinCAT/internal/client"
+	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/client"
 )
 
 // TestLocalhostAliasDispatch: alias dispatch.

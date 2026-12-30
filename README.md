@@ -37,15 +37,15 @@ end-to-end by Beckhoff's own C++ AdsLib and AdsTool CLI.
 **The stack** — one router per PC, clients and servers opening AMS ports on
 it, exactly like a real TwinCAT installation:
 
-- **[Router](internal/router/README.md)** (`internal/router/`) — AMS port namespace, frame
+- **[Router](router/README.md)** (`router/`) — AMS port namespace, frame
   routing, remote routes, router↔router TLS (Secure ADS S1–S4), JSON config.
-- **[Server](internal/server/README.md)** (`internal/server/`) — an in-memory symbol table:
+- **[Server](server/README.md)** (`server/`) — an in-memory symbol table:
   add symbols in Go, and any ADS client can read and write them. Device
   notifications, RPC, jailed file service, handler hooks.
-- **[Client](internal/client/README.md)** (`internal/client/`) — a synchronous API mirroring
+- **[Client](client/README.md)** (`client/`) — a synchronous API mirroring
   AdsLib's `AdsSyncApi`: one outstanding request per port, typed
   reads/writes, notifications.
-- **[Protocol](internal/ads/)** (`internal/ads/`) — the wire format itself: AMS NetIds,
+- **[Protocol](ads/)** (`ads/`) — the wire format itself: AMS NetIds,
   headers, frames, symbol entries, data types, RPC codecs.
 
 **Coverage** — full ADS command set (READ / WRITE / READ_WRITE / READ_STATE /
@@ -238,7 +238,7 @@ types, err := c.ListDataTypes()
 
 Server-side, the table is built with `s.AddSymbol(...)` /
 `s.AddReflectSymbol(...)` (register straight from a Go type) and named
-types with `s.AddDataType(...)` — see [internal/server/README.md](internal/server/README.md).
+types with `s.AddDataType(...)` — see [server/README.md](server/README.md).
 
 ### router (AMS router CLI)
 
@@ -255,7 +255,7 @@ Without `-config`, a missing `./config.json` runs zero-config
 (plain AMS on port 48898, broadcast search on UDP 48899, no routes);
 an explicitly named file must exist or the router prints the error plus
 help and exits. The config format is documented in
-[internal/router/README.md](internal/router/README.md).
+[router/README.md](router/README.md).
 
 ## Testing
 
@@ -280,8 +280,8 @@ Beckhoff clients really ran. Details:
   Beckhoff's real clients; run it and compare.
 - **Debugging a live PLC** — the [`realtc` suite](internal/integration/README.md)
   drives a real TwinCAT system.
-- **Protocol details** — the [ads package](internal/ads/) owns the wire format;
-  router TLS is documented in [internal/router/README.md](internal/router/README.md).
+- **Protocol details** — the [ads package](ads/) owns the wire format;
+  router TLS is documented in [router/README.md](router/README.md).
 - Something looks wrong? Open an issue on
   [GitHub](https://github.com/PeterZerlauth/TwinCAT).
 
@@ -289,11 +289,11 @@ Beckhoff clients really ran. Details:
 
 | Document | What's in it |
 |---|---|
-| [internal/router/README.md](internal/router/README.md) | Router public API + config format |
-| [internal/client/README.md](internal/client/README.md) | Client public API reference |
-| [internal/server/README.md](internal/server/README.md) | Server public API reference |
+| [router/README.md](router/README.md) | Router public API + config format |
+| [client/README.md](client/README.md) | Client public API reference |
+| [server/README.md](server/README.md) | Server public API reference |
 | [internal/integration/README.md](internal/integration/README.md) | C++ AdsLib/AdsTool harnesses + live-PLC test suite |
-| [internal/ads/roadmap.md](internal/ads/roadmap.md) | Protocol-package roadmap + resolved issues |
+| [ads/roadmap.md](ads/roadmap.md) | Protocol-package roadmap + resolved issues |
 
 ## Authors
 
@@ -306,10 +306,10 @@ working under Peter's direction — the commit history shows the split.
 
 ### Unreleased (2026-12-29)
 
-- Repository layout: the library packages (`ads/`, `client/`, `router/`,
-  `server/`, `logging/`), `third_party/`, `tools/`, the integration
-  harnesses and the Makefile moved under `internal/`; `cmd/` and the root
-  docs stay at the top level.
+- Repository layout: `third_party/`, `tools/`, the integration
+  harnesses and the Makefile live under `internal/`; the library
+  packages (`ads/`, `client/`, `router/`, `server/`, `logging/`),
+  `cmd/` and the root docs stay at the top level.
 - Router answers ADS broadcast search on UDP :48899 (discovery and
   ADDROUTE share one socket; `cmd/router` enables it by default).
 - README: protocol-logging, RPC and symbol-listing guides.

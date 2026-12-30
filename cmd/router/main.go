@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/PeterZerlauth/TwinCAT/internal/router"
+	"github.com/PeterZerlauth/TwinCAT/router"
 	"log/slog"
 )
 

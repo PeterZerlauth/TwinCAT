@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterZerlauth/TwinCAT/internal/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 func TestClientNotificationsOnCha(t *testing.T) {

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterZerlauth/TwinCAT/internal/ads"
-	"github.com/PeterZerlauth/TwinCAT/internal/server"
+	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/server"
 )
 
 // TestClientReadWrite exercises CmdReadWrite.

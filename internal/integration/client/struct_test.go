@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/PeterZerlauth/TwinCAT/internal/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // stFields declares the test struct's four fields.

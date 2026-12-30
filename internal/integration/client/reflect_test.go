@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/PeterZerlauth/TwinCAT/internal/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // rfPose puts a bool before an int32: the aligned

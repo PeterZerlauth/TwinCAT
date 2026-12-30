@@ -5,7 +5,7 @@ package realtc
 import (
 	"testing"
 
-	"github.com/PeterZerlauth/TwinCAT/internal/ads"
+	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
 // TestCreateHandleRelease: 0xF003 resolve + 0xF006 release.

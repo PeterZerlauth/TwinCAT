@@ -25,7 +25,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterZerlauth/TwinCAT/internal/router"
+	"github.com/PeterZerlauth/TwinCAT/router"
 )
 
 // writeCppClientCert writes a self-signed ECDSA P-256

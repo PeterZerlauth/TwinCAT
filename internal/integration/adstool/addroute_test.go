@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterZerlauth/TwinCAT/internal/ads"
-	"github.com/PeterZerlauth/TwinCAT/internal/router"
-	"github.com/PeterZerlauth/TwinCAT/internal/server"
+	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/router"
+	"github.com/PeterZerlauth/TwinCAT/server"
 	"log/slog"
 )
 

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterZerlauth/TwinCAT/internal/ads"
-	"github.com/PeterZerlauth/TwinCAT/internal/router"
+	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/router"
 )
 
 // routerNetIDStr is the Go router's AMS identity.
