@@ -28,17 +28,21 @@ const targetNetID = "192.168.100.20.1.1"
 func TestAdstoolAddRoute(t *testing.T) {
 	bin := adstoolBin(t)
 
-	// Router A binds the fixed port 48898: the route
-	// adstool installs dials host:48898.
+	// Router A binds an ephemeral TCP port (not 48898)
+	// to avoid clashing with other fixed-port tests.
 	aNetID, err := ads.ParseNetId(targetNetID)
 	if err != nil {
 		t.Fatalf("parse netid: %v", err)
 	}
-	a := router.NewRouterWithNetId(aNetID, "127.0.0.1:48898")
+	a := router.NewRouterWithNetId(aNetID, "127.0.0.1:0")
 	if err := a.Start(); err != nil {
-		t.Fatalf("router A start (is 48898 busy?): %v", err)
+		t.Fatalf("router A start: %v", err)
 	}
 	t.Cleanup(func() { _ = a.Stop() })
+	_, aPort, err := net.SplitHostPort(a.Address())
+	if err != nil {
+		t.Fatalf("router A address %q: %v", a.Address(), err)
+	}
 
 	// Real Go server behind A with MAIN.byByte = 42.
 	s := server.NewServer("AddRouteE2EServer", adstoolPort)
@@ -69,9 +73,10 @@ func TestAdstoolAddRoute(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = b.Stop() })
 
-	// adstool asks B (UDP 48899) to add a route to A.
+	// adstool asks B (UDP 48899) to add a route to A,
+	// pointing at A's ephemeral port.
 	_, errs, err := runAdstool(t, bin, "127.0.0.1", "addroute",
-		"--addr=127.0.0.1", "--netid="+targetNetID,
+		"--addr=127.0.0.1:"+aPort, "--netid="+targetNetID,
 		"--username=admin", "--password=1")
 	if err != nil {
 		t.Fatalf("addroute: %v\n%s", err, errs)
