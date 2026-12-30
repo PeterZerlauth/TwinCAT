@@ -20,7 +20,7 @@ C++ client. Go-only tests are noted but do NOT count as Beckhoff proof.
 | AdsSyncWriteControlReqEx (STOP/RUN) | server_client.cpp, adstool `state` | ✅ |
 | AdsSyncAddDeviceNotificationReqEx | server_client.cpp (ONCHA + SERVERCYCLE, DINT) | ✅ |
 | AdsSyncDelDeviceNotificationReqEx | server_client.cpp (incl. bogus-handle error) | ✅ |
-| AdsSyncGetTimeoutEx / SetTimeout | — | ☐ |
+| AdsSyncGetTimeoutEx / SetTimeout | variable_client.cpp (Get/SetTimeout round-trip) | ✅ |
 | AdsAddRoute / AdsAddRouteEx | client.cpp via router (TestCppClientThroughRouter) | ✅ |
 | AdsAddRouteSelfSigned / SelfSigned + SharedCa C wrappers | tls_client.cpp via GatewayConfig/AddLocalRoute | ✅ |
 | AdsDelRoute | AdsDevice destructor (tls_client), adstool | ✅ |
@@ -36,19 +36,19 @@ C++ client. Go-only tests are noted but do NOT count as Beckhoff proof.
 | AdsDevice::GetDeviceInfo | tls_client.cpp (name+version) | ✅ |
 | AdsDevice::GetHandle(name) | tls_client.cpp, adstool `var` | ✅ |
 | AdsDevice::GetHandle(offset) | via adstool `raw`/`var` group/offset paths | ✅ |
-| AdsDevice::GetHandle(notification) | C-API equivalent proven; OO class — | 🚧 |
+| AdsDevice::GetHandle(notification) | variable_client.cpp (AdsNotification OO ctor) | ✅ |
 | AdsDevice::OpenFile / CloseFile | adstool `file` (AdsFile uses OpenFile) | ✅ |
 | AdsDevice::GetState | tls_client.cpp (ads=5 dev=0) | ✅ |
 | AdsDevice::SetState | adstool `state`/`sysserv` WRITE_CONTROL paths | ✅ |
 | AdsDevice::ReadReqEx2 / WriteReqEx | tls_client.cpp, adstool `var` | ✅ |
 | AdsDevice::ReadWriteReqEx2 | tls_client.cpp (read MAIN.nCounter by name) | ✅ |
 | AdsDevice::DeleteSymbolHandle (0xF006) | server_client.cpp | ✅ |
-| AdsDevice::DeleteNotificationHandle | C-API Del covered; OO class — | 🚧 |
-| AdsVariable\<T\> (typed R/W by name & group/offset) | adstool `var` uses GetHandle+ReadReqEx2; typed template itself — | ☐ |
+| AdsDevice::DeleteNotificationHandle | variable_client.cpp (OO RAII teardown) | ✅ |
+| AdsVariable\<T\> (typed R/W by name & group/offset) | variable_client.cpp (DINT/BOOL by name + 0xF005 handle) | ✅ |
 | SymbolAccess (FetchSymbolEntries 0xF00B/0xF00C, Read/Write by name) | adstool `plc show-symbols/read-symbol/write-symbol` | ✅ |
 | AdsFile (Read/Write/Delete/Find/Rename) | adstool `file write/read/delete/find/rename/append` | ✅ |
 | SysServAccess::Reconfig | adstool `sysserv reconfig` | ✅ |
-| AdsNotification (OOI class, AdsNotificationOOI.h) | server_client.cpp uses C-API callbacks only | ☐ |
+| AdsNotification (OOI class, AdsNotificationOOI.h) | variable_client.cpp (ONCHA push, DINT, RAII) | ✅ |
 | RouterAccess::PciScan | TwinCAT-only service | ☐ (negative) |
 | LicenseAccess (ShowOnlineInfo/PlatformId/SystemId/VolumeNo) | TwinCAT-only service | ☐ (negative) |
 | RegistryAccess (Enumerate/Export/Import/Verify) | TwinCAT-only service | ☐ (negative) |
@@ -100,7 +100,8 @@ the entire array"). Formats are compatible.
 
 ## 6. Open items (fill order)
 
-1. ☐ AdsNotification OO class + AdsVariable\<T\> + GetTimeout/SetTimeout.
+1. ~~AdsNotification OO class + AdsVariable\<T\> + GetTimeout/SetTimeout~~ —
+   done 2026-12-30: variable_client.cpp + TestCppVariableClientOOThroughGoServer.
 2. ☐ Negative tests: TwinCAT-only services (registry/license/rtime/ecat/
    dcdiag) return clean ADS errors against the Go server.
 3. ☐ cmd/ads-router UDP broadcast discovery E2E (broadcast sender → real binary).

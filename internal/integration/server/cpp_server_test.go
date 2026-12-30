@@ -191,6 +191,21 @@ func TestCppClientUnregisteredPort(t *testing.T) {
 	checkClientRun(t, out, se, runErr, timedOut)
 }
 
+// TestCppVariableClientOOThroughGoServer: the C++ OO high-level APIs
+// (AdsVariable<T>, AdsNotification, Get/SetTimeout) talk to the Go
+// server through the Go router.
+func TestCppVariableClientOOThroughGoServer(t *testing.T) {
+	clientBin := requireBin(t, "variable_client")
+
+	routerNetID := parseNetID(t, routerNetIDStr)
+	r := startRouter(t, routerNetID)
+	startGoServer(t, r, "", false)
+
+	args := []string{routerNetIDStr, r.Address()}
+	out, se, runErr, timedOut := runClient(t, clientBin, args, 90*time.Second)
+	checkClientRun(t, out, se, runErr, timedOut)
+}
+
 // parseNetID parses a dotted NetId, failing on error.
 func parseNetID(t *testing.T, s string) ads.NetId {
 	t.Helper()

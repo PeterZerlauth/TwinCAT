@@ -6,7 +6,9 @@
 #   1. AdsLib        (static, from the vendored internal/third_party/ADS/
 #                     clone, via cmake)
 #   2. server_client (drives the original C++ AdsLib against the Go server)
-#   3. adstool       (Beckhoff's AdsTool CLI, an independent external client)
+#   3. variable_client (drives the C++ OO high-level APIs: AdsVariable<T>,
+#                     AdsNotification, Get/SetTimeout)
+#   4. adstool       (Beckhoff's AdsTool CLI, an independent external client)
 #
 # Outputs land in internal/integration/server/build/. The Go test harnesses
 # (cpp_server_test.go, cpp_adstool_test.go) skip themselves when a binary is
@@ -55,7 +57,14 @@ echo "== building server_client =="
 $CXX $CXXFLAGS -I "$ADS_SRC" -o "$BUILD/server_client" "$HERE/server_client.cpp" \
 	"$ADS_LIB" -pthread
 
-# --- 3. adstool (Beckhoff AdsTool CLI) ------------------------------------
+# --- 3. variable_client (OO high-level APIs) ------------------------------
+# Drives AdsDevice/AdsVariable<T>/AdsNotification (OO) + Get/SetTimeout
+# against the Go server; same single-TU pattern as server_client.
+echo "== building variable_client =="
+$CXX $CXXFLAGS -I "$ADS_SRC" -o "$BUILD/variable_client" "$HERE/variable_client.cpp" \
+	"$ADS_LIB" -pthread
+
+# --- 4. adstool (Beckhoff AdsTool CLI) ------------------------------------
 # A single translation unit (AdsTool/main.cpp) built directly against the
 # prebuilt AdsLib static library — same pattern as server_client, no cmake
 # target needed. It is an independent external client: an end-to-end
@@ -67,5 +76,6 @@ $CXX $CXXFLAGS -I "$ADS_SRC" -o "$BUILD/adstool" \
 echo
 echo "built:"
 echo "  $BUILD/server_client"
+echo "  $BUILD/variable_client"
 echo "  $BUILD/adstool"
 echo "run the Go harness with:  go test -tags cxx ./internal/integration/server/ -v"
