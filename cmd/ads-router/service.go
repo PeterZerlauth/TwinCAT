@@ -17,9 +17,9 @@ const serviceName = "AdsRouter"
 // serviceDescription names the product in services lists.
 const serviceDescription = "AMS router for the TwinCAT ADS protocol"
 
-// defaultServiceConfig is written when the service
-// starts without an existing config file.
-const defaultServiceConfig = "{\n  \"AmsRouter\": {}\n}\n"
+// defaultConfigJSON is written when a config file is
+// missing: service start and the XDG user config path.
+const defaultConfigJSON = "{\n  \"AmsRouter\": {}\n}\n"
 
 // serviceProgram adapts the router to the service
 // interface; the service manager starts and stops it.
@@ -57,7 +57,7 @@ func (p *serviceProgram) ensureConfig() (string, error) {
 	if err := os.MkdirAll(filepath.Dir(p.configPath), 0o755); err != nil {
 		return "", fmt.Errorf("service: create config dir: %w", err)
 	}
-	if err := os.WriteFile(p.configPath, []byte(defaultServiceConfig), 0o644); err != nil {
+	if err := os.WriteFile(p.configPath, []byte(defaultConfigJSON), 0o644); err != nil {
 		return "", fmt.Errorf("service: write default config: %w", err)
 	}
 	return p.configPath, nil

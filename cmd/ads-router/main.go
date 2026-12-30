@@ -73,6 +73,12 @@ func main() {
 		return
 	}
 
+	// Without -config, search ./config.json, then the
+	// per-user XDG config, creating a default when needed.
+	if !config.visited {
+		config.val = defaultConfigPath()
+	}
+
 	// An explicitly named config file must exist; the
 	// default config.json may be absent (zero-config).
 	if config.visited {

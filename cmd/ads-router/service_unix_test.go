@@ -86,7 +86,7 @@ func TestEnsureConfigCreatesDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != defaultServiceConfig {
+	if string(data) != defaultConfigJSON {
 		t.Errorf("written config = %q", data)
 	}
 	var parsed map[string]any

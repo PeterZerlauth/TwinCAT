@@ -37,10 +37,13 @@ Usage:
   ads-router -install | -uninstall | -start | -stop | -status
 
 Flags:
-  -config <file>    Router configuration JSON (default: config.json).
-                    A missing default file runs zero-config (port
-                    48898, no routes); an explicitly named missing
-                    file is an error.
+  -config <file>    Router configuration JSON. Without -config the
+                    router uses ./config.json when present, else the
+                    per-user ~/.config/ads-router/config.json
+                    (created with zero-config defaults when missing).
+                    An explicitly named missing file is an error;
+                    with no usable config location it runs
+                    zero-config (port 48898, no routes).
   -log <level>      Protocol log level (slog.Level int; overrides
                     AmsRouter.Logging.Level when set)
   -h, -help, /h     Show this help and exit
@@ -128,7 +131,7 @@ Notes:
     and is created with zero-config defaults when missing.
 
 Examples:
-  ads-router                             # ./config.json, plain AMS
+  ads-router                             # ./config.json, else ~/.config/ads-router/
   ads-router -config /etc/ads/router.json -log -4   # debug frames
   ads-router -config tunnel.json         # routes to a remote PLC
   ads-router.exe -install                # Windows service (admin)
