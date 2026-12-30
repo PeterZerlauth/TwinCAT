@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // ReadReflect/WriteReflect tests via the fake router.
@@ -22,7 +23,7 @@ var rfPointImage = []byte{7, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF}
 // rfPointBlob is the struct symbol's info blob.
 func rfPointBlob() []byte {
 	// IOffset 200 is an address, not the handle.
-	return symEntryBlob("MAIN.pt", "BIGTYPE", 200, 8, ads.BIGTYPE)
+	return symEntryBlob("MAIN.pt", "BIGTYPE", 200, 8, symbol.BIGTYPE)
 }
 
 func TestReadReflect(t *testing.T) {
@@ -76,7 +77,7 @@ func TestReadReflectScalar(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
+				symEntryBlob("MAIN.n", "DINT", 2, 4, symbol.DINT))}
 		case ads.IGrpSymValByHnd:
 			if offset != 2 || size != 4 {
 				t.Errorf("value read = offset %d size %d, want 2/4", offset, size)
@@ -124,7 +125,7 @@ func TestReadReflectErrors(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
+				symEntryBlob("MAIN.n", "DINT", 2, 4, symbol.DINT))}
 		case ads.IGrpSymValByHnd:
 			atomic.AddInt32(&valueHits, 1)
 			return &fakeResp{payload: readDataPayload([]byte{1, 0, 0, 0})}
@@ -215,7 +216,7 @@ func TestWriteReflectScalar(t *testing.T) {
 				return &fakeResp{payload: readDataPayload(u32LE(2))}
 			case ads.IGrpSymInfoByNameEx:
 				return &fakeResp{payload: readDataPayload(
-					symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
+					symEntryBlob("MAIN.n", "DINT", 2, 4, symbol.DINT))}
 			}
 		case ads.CmdWrite:
 			_, _, _, data := parseReadReq(t, payload)
@@ -257,7 +258,7 @@ func TestWriteReflectErrors(t *testing.T) {
 				return &fakeResp{payload: readDataPayload(u32LE(2))}
 			case ads.IGrpSymInfoByNameEx:
 				return &fakeResp{payload: readDataPayload(
-					symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
+					symEntryBlob("MAIN.n", "DINT", 2, 4, symbol.DINT))}
 			}
 		case ads.CmdWrite:
 			t.Error("WriteReflect wrote despite the type mismatch")
@@ -279,7 +280,7 @@ type rfMixed struct {
 
 // rfMixedBlob is a BIGTYPE info blob of the given size.
 func rfMixedBlob(size uint32) []byte {
-	return symEntryBlob("MAIN.mx", "BIGTYPE", 200, size, ads.BIGTYPE)
+	return symEntryBlob("MAIN.mx", "BIGTYPE", 200, size, symbol.BIGTYPE)
 }
 
 // TestReadReflectPackMode: ReadReflect/WriteReflect move
@@ -337,7 +338,7 @@ func TestReadReflectPackMode(t *testing.T) {
 		}
 		return nil
 	})
-	p.SetPackMode(ads.LayoutPacked)
+	p.SetPackMode(symbol.LayoutPacked)
 	var m2 rfMixed
 	if err := p.ReadReflect("MAIN.mx", &m2); err != nil {
 		t.Fatalf("packed ReadReflect: %v", err)
@@ -360,7 +361,7 @@ func TestReadReflectPackMode(t *testing.T) {
 		}
 		return nil
 	})
-	drift.SetPackMode(ads.LayoutPacked)
+	drift.SetPackMode(symbol.LayoutPacked)
 	var m3 rfMixed
 	if err := drift.ReadReflect("MAIN.mx", &m3); err == nil {
 		t.Error("ReadReflect packed across an aligned symbol should fail")

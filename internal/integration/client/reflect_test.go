@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // rfPose puts a bool before an int32: the aligned
@@ -67,13 +67,13 @@ func TestClientReflectPacked(t *testing.T) {
 	netID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, netID)
 	s := startGoServer(t, r)
-	s.SetPackMode(ads.LayoutPacked)
+	s.SetPackMode(symbol.LayoutPacked)
 	p := &rfPose{B: true, X: 7}
 	if err := s.AddReflectSymbol("MAIN.poseP", p); err != nil {
 		t.Fatalf("AddReflectSymbol: %v", err)
 	}
 	c := newTestClient(t, r)
-	c.SetPackMode(ads.LayoutPacked)
+	c.SetPackMode(symbol.LayoutPacked)
 
 	// The packed image is tight: B @0, X @1.
 	raw, err := c.ReadAny("MAIN.poseP")

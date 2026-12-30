@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // Typed reflection support: ReadReflect/WriteReflect move
@@ -23,7 +23,7 @@ func (c *Client) ReadReflect(name string, ptr any) error {
 	}
 	layout := c.structPackMode()
 	base := rv.Type().Elem()
-	dt, size, ok := ads.ReflectType(layout, base)
+	dt, size, ok := symbol.ReflectType(layout, base)
 	if !ok {
 		return fmt.Errorf("client.ReadReflect: %s: %s has no fixed wire layout", name, base)
 	}
@@ -44,19 +44,19 @@ func (c *Client) ReadReflect(name string, ptr any) error {
 	if err != nil {
 		return err
 	}
-	return ads.ReflectDecode(layout, base, rv.Elem(), data)
+	return symbol.ReflectDecode(layout, base, rv.Elem(), data)
 }
 
 // WriteReflect encodes value by its Go type and writes
 // it to the symbol. value may be a pointer or a plain
 // value; the layout is the client's pack mode.
 func (c *Client) WriteReflect(name string, value any) error {
-	base, src, err := ads.ReflectBase(value)
+	base, src, err := symbol.ReflectBase(value)
 	if err != nil {
 		return fmt.Errorf("client.WriteReflect: %s: %w", name, err)
 	}
 	layout := c.structPackMode()
-	dt, size, ok := ads.ReflectType(layout, base)
+	dt, size, ok := symbol.ReflectType(layout, base)
 	if !ok {
 		return fmt.Errorf("client.WriteReflect: %s: %s has no fixed wire layout", name, base)
 	}
@@ -67,7 +67,7 @@ func (c *Client) WriteReflect(name string, value any) error {
 	if err := reflectDrift(name, entry, dt, size); err != nil {
 		return err
 	}
-	data, err := ads.ReflectEncode(layout, base, src)
+	data, err := symbol.ReflectEncode(layout, base, src)
 	if err != nil {
 		return fmt.Errorf("client.WriteReflect: %s: %w", name, err)
 	}
@@ -80,11 +80,11 @@ func (c *Client) WriteReflect(name string, value any) error {
 
 // reflectDrift rejects symbols whose wire type or size
 // disagree with the Go type's layout.
-func reflectDrift(name string, entry ads.SymbolEntry, dt uint32, size int) error {
+func reflectDrift(name string, entry symbol.SymbolEntry, dt uint32, size int) error {
 	if entry.DataType != dt {
 		return fmt.Errorf("client: %s is %s (0x%X), not %s (0x%X)",
-			name, ads.DataTypeName(entry.DataType), entry.DataType,
-			ads.DataTypeName(dt), dt)
+			name, symbol.DataTypeName(entry.DataType), entry.DataType,
+			symbol.DataTypeName(dt), dt)
 	}
 	if uint64(entry.Size) != uint64(size) {
 		return fmt.Errorf("client: %s is %d bytes, the Go type needs %d",

@@ -8,13 +8,14 @@ import (
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/server"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // rpcServer adds the BIGTYPE symbol and two methods
 // registered via RegisterRpc (scalars only).
 func rpcServer(t *testing.T, s *server.Server) {
 	t.Helper()
-	if _, err := s.Table().Add("MAIN.calc", ads.BIGTYPE, make([]byte, 8), true); err != nil {
+	if _, err := s.Table().Add("MAIN.calc", symbol.BIGTYPE, make([]byte, 8), true); err != nil {
 		t.Fatalf("Add MAIN.calc: %v", err)
 	}
 	if err := server.RegisterRpc(s, "MAIN.calc", "Sum",
@@ -118,11 +119,11 @@ func TestClientRpcStringRoundTrip(t *testing.T) {
 	type Name80 [81]byte // STRING(80): 81 bytes = 80 chars + NUL
 	greet := func(in Name80) Name80 {
 		var out Name80
-		name, err := ads.DecodePlcString(in[:])
+		name, err := symbol.DecodePlcString(in[:])
 		if err != nil {
 			return out
 		}
-		enc, err := ads.EncodePlcString("hi "+name, len(out))
+		enc, err := symbol.EncodePlcString("hi "+name, len(out))
 		if err != nil {
 			return out
 		}

@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // errNilBuffer: an Into read got a nil destination.
@@ -27,7 +28,7 @@ func (c *Client) ReadAny(name string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ads.DecodeValue(entry.DataType, data)
+	return symbol.DecodeValue(entry.DataType, data)
 }
 
 // sendRead sends one CmdRead request and validates the

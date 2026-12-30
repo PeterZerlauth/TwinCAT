@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // Symbol is one entry of the server's symbol table.
@@ -22,7 +23,7 @@ type Symbol struct {
 	Handle   uint32
 	// Attributes are the PLC attributes served with the
 	// symbol (SymFlagAttributes section); nil when none.
-	Attributes []ads.DataTypeAttribute
+	Attributes []symbol.DataTypeAttribute
 	// live, when set, backs Value with a Go value:
 	// reads encode from it, writes decode into it.
 	live *liveSym
@@ -34,7 +35,7 @@ func (s *Symbol) clone() *Symbol {
 	c := *s
 	c.Value = append(make([]byte, 0, len(s.Value)), s.Value...)
 	if s.Attributes != nil {
-		c.Attributes = make([]ads.DataTypeAttribute, len(s.Attributes))
+		c.Attributes = make([]symbol.DataTypeAttribute, len(s.Attributes))
 		copy(c.Attributes, s.Attributes)
 	}
 	c.live = nil
@@ -49,12 +50,12 @@ type SymbolTable struct {
 	order   []*Symbol // insertion order; order[h-1].Handle == h
 	// types is the named PLC data type registry served
 	// via 0xF00E/0xF00F; typeOrder keeps wire order.
-	types     map[string]*ads.DataTypeEntry
-	typeOrder []*ads.DataTypeEntry
+	types     map[string]*symbol.DataTypeEntry
+	typeOrder []*symbol.DataTypeEntry
 	// packMode is the struct layout AddStructSymbol
 	// encodes with; guarded by mu, aligned (TC3 default)
 	// unless SetPackMode changes it.
-	packMode ads.StructLayout
+	packMode symbol.StructLayout
 }
 
 // NewSymbolTable returns an empty table.
@@ -92,7 +93,7 @@ func (t *SymbolTable) AddWithTypeName(
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
 			"add symbol "+strconv.Quote(name)+": "+err.Error())
 	}
-	size, ok := ads.ArrayElemSize(dataType)
+	size, ok := symbol.ArrayElemSize(dataType)
 	if !ok {
 		size, ok = variableSize(dataType, len(image))
 	}
@@ -111,7 +112,7 @@ func (t *SymbolTable) AddWithTypeName(
 	}
 	flags := uint32(0)
 	if !writable {
-		flags |= ads.SymFlagReadOnly
+		flags |= symbol.SymFlagReadOnly
 	}
 	s := &Symbol{
 		Name:     name,
@@ -155,7 +156,7 @@ func (t *SymbolTable) Get(name string) (*Symbol, error) {
 // (served in the SymFlagAttributes upload section). An
 // empty slice clears. Name and value are u8-length on the
 // wire, so both must fit 255 bytes; the input is copied.
-func (t *SymbolTable) SetAttributes(name string, attrs []ads.DataTypeAttribute) error {
+func (t *SymbolTable) SetAttributes(name string, attrs []symbol.DataTypeAttribute) error {
 	for _, a := range attrs {
 		if len(a.Name) > 255 || len(a.Value) > 255 {
 			return symError(ads.ErrDeviceInvalidParam.Code,
@@ -172,7 +173,7 @@ func (t *SymbolTable) SetAttributes(name string, attrs []ads.DataTypeAttribute) 
 		s.Attributes = nil
 		return nil
 	}
-	s.Attributes = make([]ads.DataTypeAttribute, len(attrs))
+	s.Attributes = make([]symbol.DataTypeAttribute, len(attrs))
 	copy(s.Attributes, attrs)
 	return nil
 }
@@ -268,7 +269,7 @@ func (t *SymbolTable) InfoByName(name string) ([]byte, error) {
 // Download registers the symbols of a download blob.
 // The wire carries definitions, not values.
 func (t *SymbolTable) Download(blob []byte) error {
-	entries, err := ads.ParseSymbolEntries(blob)
+	entries, err := symbol.ParseSymbolEntries(blob)
 	if err != nil {
 		return symError(ads.ErrDeviceInvalidParam.Code, "download symbol: "+err.Error())
 	}
@@ -285,7 +286,7 @@ func (t *SymbolTable) Download(blob []byte) error {
 		if e.Name == "" {
 			return symError(ads.ErrDeviceInvalidParam.Code, "download symbol: empty name")
 		}
-		size, ok := ads.ArrayElemSize(e.DataType)
+		size, ok := symbol.ArrayElemSize(e.DataType)
 		if !ok {
 			size, ok = variableSize(e.DataType, int(e.Size))
 		}
@@ -300,10 +301,10 @@ func (t *SymbolTable) Download(blob []byte) error {
 		}
 	}
 	for _, e := range entries {
-		writable := e.Flags&ads.SymFlagReadOnly == 0
+		writable := e.Flags&symbol.SymFlagReadOnly == 0
 		flags := uint32(0)
 		if !writable {
-			flags |= ads.SymFlagReadOnly
+			flags |= symbol.SymFlagReadOnly
 		}
 		if s, ok := t.symbols[e.Name]; ok {
 			// Update in place: the handle is stable.
@@ -338,19 +339,19 @@ func (t *SymbolTable) Download(blob []byte) error {
 func (t *SymbolTable) blobLocked() []byte {
 	total := 0
 	for _, s := range t.order {
-		total += ads.SymbolEntrySize(s.entry())
+		total += symbol.SymbolEntrySize(s.entry())
 	}
 	blob := make([]byte, 0, total)
 	for _, s := range t.order {
-		blob = ads.AppendSymbolEntry(blob, s.entry())
+		blob = symbol.AppendSymbolEntry(blob, s.entry())
 	}
 	return blob
 }
 
 // entry returns the wire SymbolEntry for s. The value
 // path is IGrpSymValByHnd + handle.
-func (s *Symbol) entry() ads.SymbolEntry {
-	return ads.SymbolEntry{
+func (s *Symbol) entry() symbol.SymbolEntry {
+	return symbol.SymbolEntry{
 		IGroup:     ads.IGrpSymValByHnd,
 		IOffset:    s.Handle,
 		Size:       uint32(len(s.Value)),
@@ -364,7 +365,7 @@ func (s *Symbol) entry() ads.SymbolEntry {
 
 // encodeSymbolEntry builds one blob symbol entry.
 func encodeSymbolEntry(s *Symbol) []byte {
-	return ads.EncodeSymbolEntry(s.entry())
+	return symbol.EncodeSymbolEntry(s.entry())
 }
 
 // typeName returns the wire type name.
@@ -373,24 +374,24 @@ func (s *Symbol) typeName() string {
 	if s.TypeName != "" {
 		return s.TypeName
 	}
-	return ads.DataTypeName(s.DataType)
+	return symbol.DataTypeName(s.DataType)
 }
 
 // variableSize checks a variable-size type's size.
 // The buffer length IS the symbol's wire size.
 func variableSize(dataType uint32, size int) (int, bool) {
 	switch dataType {
-	case ads.STRING:
+	case symbol.STRING:
 		if size < 1 {
 			return 0, false
 		}
 		return size, true
-	case ads.WSTRING:
+	case symbol.WSTRING:
 		if size < 2 || size%2 != 0 {
 			return 0, false
 		}
 		return size, true
-	case ads.BIGTYPE:
+	case symbol.BIGTYPE:
 		return size, true
 	}
 	return 0, false

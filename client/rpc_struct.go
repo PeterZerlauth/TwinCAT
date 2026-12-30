@@ -6,6 +6,7 @@ import (
 	"reflect"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // Struct-based RPC invocation: struct fields map
@@ -13,17 +14,17 @@ import (
 
 // rpcScalarTypes maps scalar DT codes to base types.
 var rpcScalarTypes = map[uint32]reflect.Type{
-	ads.BOOL:  reflect.TypeOf(false),
-	ads.SINT:  reflect.TypeOf(int8(0)),
-	ads.INT:   reflect.TypeOf(int16(0)),
-	ads.DINT:  reflect.TypeOf(int32(0)),
-	ads.LINT:  reflect.TypeOf(int64(0)),
-	ads.BYTE:  reflect.TypeOf(uint8(0)),
-	ads.WORD:  reflect.TypeOf(uint16(0)),
-	ads.DWORD: reflect.TypeOf(uint32(0)),
-	ads.LWORD: reflect.TypeOf(uint64(0)),
-	ads.REAL:  reflect.TypeOf(float32(0)),
-	ads.LREAL: reflect.TypeOf(float64(0)),
+	symbol.BOOL:  reflect.TypeOf(false),
+	symbol.SINT:  reflect.TypeOf(int8(0)),
+	symbol.INT:   reflect.TypeOf(int16(0)),
+	symbol.DINT:  reflect.TypeOf(int32(0)),
+	symbol.LINT:  reflect.TypeOf(int64(0)),
+	symbol.BYTE:  reflect.TypeOf(uint8(0)),
+	symbol.WORD:  reflect.TypeOf(uint16(0)),
+	symbol.DWORD: reflect.TypeOf(uint32(0)),
+	symbol.LWORD: reflect.TypeOf(uint64(0)),
+	symbol.REAL:  reflect.TypeOf(float32(0)),
+	symbol.LREAL: reflect.TypeOf(float64(0)),
 }
 
 // InvokeRpc calls the named method on the RPC object
@@ -118,7 +119,7 @@ func checkRpcArgs(info *rpcMethodInfo, inFields, outFields []reflect.Value) erro
 			len(info.in), len(inFields))
 	}
 	want := len(info.out)
-	if info.ret.dataType != ads.VOID {
+	if info.ret.dataType != symbol.VOID {
 		want++
 	}
 	if len(outFields) != want {
@@ -132,7 +133,7 @@ func checkRpcArgs(info *rpcMethodInfo, inFields, outFields []reflect.Value) erro
 // before any wire traffic.
 func checkRpcOutFields(info *rpcMethodInfo, fields []reflect.Value) error {
 	i := 0
-	if info.ret.dataType != ads.VOID {
+	if info.ret.dataType != symbol.VOID {
 		if err := rpcOutFieldOK(info.ret, fields[0]); err != nil {
 			return fmt.Errorf("return value: %w", err)
 		}
@@ -150,9 +151,9 @@ func checkRpcOutFields(info *rpcMethodInfo, fields []reflect.Value) error {
 // of the declared parameter type.
 func rpcOutFieldOK(p rpcParamInfo, fv reflect.Value) error {
 	switch p.dataType {
-	case ads.VOID:
+	case symbol.VOID:
 		return errors.New("VOID parameter has no value")
-	case ads.STRING, ads.WSTRING:
+	case symbol.STRING, symbol.WSTRING:
 		if fv.Kind() == reflect.String {
 			return nil
 		}
@@ -161,7 +162,7 @@ func rpcOutFieldOK(p rpcParamInfo, fv reflect.Value) error {
 		}
 		return fmt.Errorf("got %s, want string or %s",
 			fv.Type(), rpcCharArrayTypeName(p.dataType, p.size))
-	case ads.BIGTYPE:
+	case symbol.BIGTYPE:
 		if (fv.Kind() == reflect.Slice || fv.Kind() == reflect.Array) &&
 			fv.Type().Elem().Kind() == reflect.Uint8 {
 			return nil
@@ -194,11 +195,11 @@ func encodeRpcIn(info *rpcMethodInfo, fields []reflect.Value) ([][]byte, error) 
 // type; the field's Go type must match.
 func rpcEncodeField(dt uint32, size int, fv reflect.Value) ([]byte, error) {
 	switch dt {
-	case ads.VOID:
+	case symbol.VOID:
 		return nil, errors.New("VOID parameter cannot be passed")
-	case ads.STRING, ads.WSTRING:
+	case symbol.STRING, symbol.WSTRING:
 		return rpcEncodeStringField(dt, size, fv)
-	case ads.BIGTYPE:
+	case symbol.BIGTYPE:
 		return rpcEncodeBytesField(fv)
 	default:
 		return rpcEncodeScalarField(dt, size, fv)
@@ -210,7 +211,7 @@ func rpcEncodeField(dt uint32, size int, fv reflect.Value) ([]byte, error) {
 func rpcEncodeStringField(dt uint32, size int, fv reflect.Value) ([]byte, error) {
 	switch fv.Kind() {
 	case reflect.String:
-		return ads.RpcEncodeParam(dt, size, fv.String())
+		return symbol.RpcEncodeParam(dt, size, fv.String())
 	case reflect.Array:
 		if rpcCharArrayType(dt, size, fv.Type()) {
 			return arrayBytes(fv), nil
@@ -239,14 +240,14 @@ func rpcEncodeScalarField(dt uint32, size int, fv reflect.Value) ([]byte, error)
 	if !ok || fv.Kind() != bt.Kind() {
 		return nil, fmt.Errorf("got %s, want %s", fv.Type(), rpcTypeName(dt))
 	}
-	return ads.RpcEncodeParam(dt, size, fv.Convert(bt).Interface())
+	return symbol.RpcEncodeParam(dt, size, fv.Convert(bt).Interface())
 }
 
 // fillRpcOut decodes response segments into the OUT
 // struct fields, positionally.
 func fillRpcOut(info *rpcMethodInfo, fields []reflect.Value, ret []byte, outs [][]byte) error {
 	i := 0
-	if info.ret.dataType != ads.VOID {
+	if info.ret.dataType != symbol.VOID {
 		if err := rpcDecodeField(info.ret, ret, fields[0]); err != nil {
 			return fmt.Errorf("return value: %w", err)
 		}
@@ -264,11 +265,11 @@ func fillRpcOut(info *rpcMethodInfo, fields []reflect.Value, ret []byte, outs []
 // its OUT struct field.
 func rpcDecodeField(p rpcParamInfo, b []byte, fv reflect.Value) error {
 	switch p.dataType {
-	case ads.VOID:
+	case symbol.VOID:
 		return errors.New("VOID parameter has no value")
-	case ads.STRING, ads.WSTRING:
+	case symbol.STRING, symbol.WSTRING:
 		return rpcDecodeStringField(p, b, fv)
-	case ads.BIGTYPE:
+	case symbol.BIGTYPE:
 		return rpcDecodeBytesField(b, fv)
 	default:
 		return rpcDecodeScalarField(p, b, fv)
@@ -282,10 +283,10 @@ func rpcDecodeStringField(p rpcParamInfo, b []byte, fv reflect.Value) error {
 	case reflect.String:
 		var s string
 		var err error
-		if p.dataType == ads.STRING {
-			s, err = ads.DecodePlcString(b)
+		if p.dataType == symbol.STRING {
+			s, err = symbol.DecodePlcString(b)
 		} else {
-			s, err = ads.DecodePlcWString(b)
+			s, err = symbol.DecodePlcWString(b)
 		}
 		if err != nil {
 			return err
@@ -330,7 +331,7 @@ func rpcDecodeScalarField(p rpcParamInfo, b []byte, fv reflect.Value) error {
 	if !ok || fv.Kind() != bt.Kind() {
 		return fmt.Errorf("got %s, want %s", fv.Type(), rpcTypeName(p.dataType))
 	}
-	v, err := ads.RpcDecodeParam(p.dataType, b)
+	v, err := symbol.RpcDecodeParam(p.dataType, b)
 	if err != nil {
 		return err
 	}
@@ -344,7 +345,7 @@ func rpcCharArrayType(dt uint32, size int, t reflect.Type) bool {
 	if t.Kind() != reflect.Array {
 		return false
 	}
-	if dt == ads.STRING {
+	if dt == symbol.STRING {
 		return t.Elem().Kind() == reflect.Uint8 && t.Len() == size
 	}
 	return t.Elem().Kind() == reflect.Uint16 && 2*t.Len() == size
@@ -353,7 +354,7 @@ func rpcCharArrayType(dt uint32, size int, t reflect.Type) bool {
 // rpcCharArrayTypeName names the char array type a
 // STRING/WSTRING declaration maps to.
 func rpcCharArrayTypeName(dt uint32, size int) string {
-	if dt == ads.WSTRING {
+	if dt == symbol.WSTRING {
 		return fmt.Sprintf("[%d]uint16", size/2)
 	}
 	return fmt.Sprintf("[%d]byte", size)
@@ -365,13 +366,13 @@ func rpcTypeName(dt uint32) string {
 		return bt.String()
 	}
 	switch dt {
-	case ads.VOID:
+	case symbol.VOID:
 		return "VOID"
-	case ads.STRING:
+	case symbol.STRING:
 		return "STRING"
-	case ads.WSTRING:
+	case symbol.WSTRING:
 		return "WSTRING"
-	case ads.BIGTYPE:
+	case symbol.BIGTYPE:
 		return "BIGTYPE"
 	}
 	return fmt.Sprintf("DT 0x%X", dt)

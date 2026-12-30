@@ -8,13 +8,14 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // --- symbol listing
 
 func TestListSymbolsAPI(t *testing.T) {
-	blob := append(symEntryBlob("MAIN.a", "DINT", 1, 4, ads.DINT),
-		symEntryBlob("MAIN.b", "BOOL", 2, 1, ads.BOOL)...)
+	blob := append(symEntryBlob("MAIN.a", "DINT", 1, 4, symbol.DINT),
+		symEntryBlob("MAIN.b", "BOOL", 2, 1, symbol.BOOL)...)
 
 	var handleHits int32
 	var infoHits int32
@@ -36,7 +37,7 @@ func TestListSymbolsAPI(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(1))}
 		case ads.IGrpSymInfoByNameEx:
 			atomic.AddInt32(&infoHits, 1)
-			return &fakeResp{payload: readDataPayload(symEntryBlob("MAIN.a", "DINT", 1, 4, ads.DINT))}
+			return &fakeResp{payload: readDataPayload(symEntryBlob("MAIN.a", "DINT", 1, 4, symbol.DINT))}
 		}
 		return nil
 	})
@@ -49,7 +50,7 @@ func TestListSymbolsAPI(t *testing.T) {
 		t.Fatalf("ListSymbols = %d entries, want 2", len(entries))
 	}
 	if entries[0].Name != "MAIN.a" || entries[0].Type != "DINT" ||
-		entries[0].IOffset != 1 || entries[0].Size != 4 || entries[0].DataType != ads.DINT {
+		entries[0].IOffset != 1 || entries[0].Size != 4 || entries[0].DataType != symbol.DINT {
 		t.Errorf("entry 0 = %+v", entries[0])
 	}
 	if entries[1].Name != "MAIN.b" || entries[1].IOffset != 2 || entries[1].Size != 1 {
@@ -131,17 +132,17 @@ func TestListSymbolsAPI(t *testing.T) {
 // TestListSymbolsAttributes checks that PLC attributes
 // survive the 0xF00C upload parse and the name cache.
 func TestListSymbolsAttributes(t *testing.T) {
-	attrs := []ads.DataTypeAttribute{{Name: "TcContextName", Value: "PlcTask"}}
-	withAttr := ads.SymbolEntry{
+	attrs := []symbol.DataTypeAttribute{{Name: "TcContextName", Value: "PlcTask"}}
+	withAttr := symbol.SymbolEntry{
 		IGroup: ads.IGrpSymValByHnd, IOffset: 3, Size: 1,
-		DataType: ads.BOOL, Name: "MAIN.flag", Type: "BOOL",
+		DataType: symbol.BOOL, Name: "MAIN.flag", Type: "BOOL",
 		Attributes: attrs,
 	}
-	plain := ads.SymbolEntry{
+	plain := symbol.SymbolEntry{
 		IGroup: ads.IGrpSymValByHnd, IOffset: 4, Size: 4,
-		DataType: ads.DINT, Name: "MAIN.n", Type: "DINT",
+		DataType: symbol.DINT, Name: "MAIN.n", Type: "DINT",
 	}
-	blob := ads.EncodeSymbolEntries([]ads.SymbolEntry{withAttr, plain})
+	blob := symbol.EncodeSymbolEntries([]symbol.SymbolEntry{withAttr, plain})
 
 	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
@@ -157,7 +158,7 @@ func TestListSymbolsAttributes(t *testing.T) {
 		case ads.IGrpSymUpload:
 			return &fakeResp{payload: readDataPayload(blob)}
 		case ads.IGrpSymInfoByNameEx:
-			return &fakeResp{payload: readDataPayload(ads.EncodeSymbolEntry(withAttr))}
+			return &fakeResp{payload: readDataPayload(symbol.EncodeSymbolEntry(withAttr))}
 		}
 		return nil
 	})
@@ -189,7 +190,7 @@ func TestListSymbolsAttributes(t *testing.T) {
 // --- symbol info and typed I/O
 
 func TestReadSymbolAndTypedIO(t *testing.T) {
-	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT)
+	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, symbol.DINT)
 	value := []byte{42, 0, 0, 0}
 
 	var infoHits, writeHits int32
@@ -226,7 +227,7 @@ func TestReadSymbolAndTypedIO(t *testing.T) {
 		t.Fatalf("ReadSymbol: %v", err)
 	}
 	if entry.Name != "MAIN.n" || entry.Type != "DINT" || entry.IOffset != 2 ||
-		entry.Size != 4 || entry.DataType != ads.DINT {
+		entry.Size != 4 || entry.DataType != symbol.DINT {
 		t.Errorf("ReadSymbol = %+v", entry)
 	}
 	if atomic.LoadInt32(&infoHits) != 1 {
@@ -286,9 +287,9 @@ func TestReadSymbolAndTypedIO(t *testing.T) {
 
 func TestDataTypeAPI(t *testing.T) {
 	// DataTypes reports sorted, deduplicated codes.
-	blob := append(symEntryBlob("MAIN.a", "DINT", 1, 4, ads.DINT),
-		append(symEntryBlob("MAIN.b", "STRING", 2, 7, ads.STRING),
-			symEntryBlob("MAIN.c", "DINT", 3, 4, ads.DINT)...)...)
+	blob := append(symEntryBlob("MAIN.a", "DINT", 1, 4, symbol.DINT),
+		append(symEntryBlob("MAIN.b", "STRING", 2, 7, symbol.STRING),
+			symEntryBlob("MAIN.c", "DINT", 3, 4, symbol.DINT)...)...)
 
 	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
@@ -311,7 +312,7 @@ func TestDataTypeAPI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DataTypes: %v", err)
 	}
-	if len(got) != 2 || got[0] != ads.DINT || got[1] != ads.STRING {
+	if len(got) != 2 || got[0] != symbol.DINT || got[1] != symbol.STRING {
 		t.Errorf("DataTypes = %#x, want [DINT STRING]", got)
 	}
 
@@ -352,8 +353,8 @@ func TestDataTypeAPI(t *testing.T) {
 func TestStringTypedIO(t *testing.T) {
 	greeting := []byte("hello\x00\x00") // "hello" + NUL + padding
 	name := []byte{0x68, 0x00, 0x69, 0x00, 0x00, 0x00}
-	greetingEntry := symEntryBlob("MAIN.greeting", "STRING", 1, 7, ads.STRING)
-	nameEntry := symEntryBlob("MAIN.name", "WSTRING", 2, 6, ads.WSTRING)
+	greetingEntry := symEntryBlob("MAIN.greeting", "STRING", 1, 7, symbol.STRING)
+	nameEntry := symEntryBlob("MAIN.name", "WSTRING", 2, 6, symbol.WSTRING)
 
 	var writeHits int32
 	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
@@ -449,7 +450,7 @@ func TestStringTypedIO(t *testing.T) {
 // Reads return raw images; writes pass []byte.
 func TestBigTypeTypedIO(t *testing.T) {
 	value := []byte{0x01, 0x02, 0x03, 0x04}
-	entry := symEntryBlob("MAIN.pt", "BIGTYPE", 1, 4, ads.BIGTYPE)
+	entry := symEntryBlob("MAIN.pt", "BIGTYPE", 1, 4, symbol.BIGTYPE)
 
 	var writeHits int32
 	c := newOpenFakeClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
@@ -518,11 +519,11 @@ func TestBigTypeTypedIO(t *testing.T) {
 // --- symbol download
 
 func TestDownloadSymbolsAPI(t *testing.T) {
-	entries := []ads.SymbolEntry{
-		{IGroup: ads.IGrpSymValByHnd, IOffset: 1, Size: 4, DataType: ads.DINT, Name: "MAIN.a", Type: "DINT"},
-		{IGroup: ads.IGrpSymValByHnd, IOffset: 2, Size: 1, DataType: ads.BOOL, Name: "MAIN.b", Type: "BOOL", Flags: ads.SymFlagReadOnly},
+	entries := []symbol.SymbolEntry{
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 1, Size: 4, DataType: symbol.DINT, Name: "MAIN.a", Type: "DINT"},
+		{IGroup: ads.IGrpSymValByHnd, IOffset: 2, Size: 1, DataType: symbol.BOOL, Name: "MAIN.b", Type: "BOOL", Flags: symbol.SymFlagReadOnly},
 	}
-	blob := ads.EncodeSymbolEntries(entries)
+	blob := symbol.EncodeSymbolEntries(entries)
 
 	// The blob rides to IGrpSymDownload at offset 0.
 	// A success clears the symbol caches.

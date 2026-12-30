@@ -11,6 +11,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/client"
 	"github.com/PeterZerlauth/TwinCAT/router"
 	"github.com/PeterZerlauth/TwinCAT/server"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 const (
@@ -32,7 +33,7 @@ func TestDefaultRouterNewClientConnectRead(t *testing.T) {
 
 	// Server on port 25000, registered up front.
 	s := server.NewServer("TESTSERVER", defaultRouterServerPort)
-	if _, err := s.Table().Add("MAIN.nCounter", ads.DINT, []byte{42, 0, 0, 0}, true); err != nil {
+	if _, err := s.Table().Add("MAIN.nCounter", symbol.DINT, []byte{42, 0, 0, 0}, true); err != nil {
 		t.Fatalf("Add MAIN.nCounter: %v", err)
 	}
 	conn, err := net.Dial("tcp", r.Address())

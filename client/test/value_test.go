@@ -8,10 +8,11 @@ import (
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/client"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 func TestReadValueWriteValue(t *testing.T) {
-	blob := symEntryBlob("MAIN.n", "DINT", 200, 4, ads.DINT)
+	blob := symEntryBlob("MAIN.n", "DINT", 200, 4, symbol.DINT)
 	// IOffset 200 is an address, not the handle (2).
 	value := []byte{42, 0, 0, 0}
 
@@ -62,7 +63,7 @@ func TestReadValueWriteValue(t *testing.T) {
 }
 
 func TestReadValueMismatch(t *testing.T) {
-	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT)
+	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, symbol.DINT)
 	value := []byte{42, 0, 0, 0}
 
 	var valueHits, writeHits int32

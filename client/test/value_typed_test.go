@@ -7,6 +7,7 @@ import (
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/client"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 func TestReadValueString(t *testing.T) {
@@ -17,8 +18,8 @@ func TestReadValueString(t *testing.T) {
 		s        string
 		encode   func(string, int) ([]byte, error)
 	}{
-		{"STRING", ads.STRING, 8, "hello", ads.EncodePlcString},
-		{"WSTRING", ads.WSTRING, 12, "hello", ads.EncodePlcWString},
+		{"STRING", symbol.STRING, 8, "hello", symbol.EncodePlcString},
+		{"WSTRING", symbol.WSTRING, 12, "hello", symbol.EncodePlcWString},
 	}
 	for _, tc := range cases {
 		t.Run(tc.typeName, func(t *testing.T) {

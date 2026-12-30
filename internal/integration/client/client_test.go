@@ -14,6 +14,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/client"
 	"github.com/PeterZerlauth/TwinCAT/router"
 	"github.com/PeterZerlauth/TwinCAT/server"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 const (
@@ -62,11 +63,11 @@ func startGoServer(t *testing.T, r *router.Router) *server.Server {
 			t.Fatalf("Add %s: %v", name, err)
 		}
 	}
-	add("MAIN.nCounter", ads.DINT, []byte{42, 0, 0, 0}, true)
-	add("MAIN.byFlag", ads.BOOL, []byte{1}, true)
-	add("MAIN.roConst", ads.WORD, []byte{0x02, 0x01}, false)
-	add("MAIN.greeting", ads.STRING, []byte("hello\x00\x00"), true)
-	add("MAIN.wname", ads.WSTRING, []byte{0x68, 0x00, 0x69, 0x00, 0x00, 0x00}, true)
+	add("MAIN.nCounter", symbol.DINT, []byte{42, 0, 0, 0}, true)
+	add("MAIN.byFlag", symbol.BOOL, []byte{1}, true)
+	add("MAIN.roConst", symbol.WORD, []byte{0x02, 0x01}, false)
+	add("MAIN.greeting", symbol.STRING, []byte("hello\x00\x00"), true)
+	add("MAIN.wname", symbol.WSTRING, []byte{0x68, 0x00, 0x69, 0x00, 0x00, 0x00}, true)
 
 	conn, err := net.Dial("tcp", r.Address())
 	if err != nil {
@@ -197,7 +198,7 @@ func TestClientRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadSymbol: %v", err)
 	}
-	if entry.DataType != ads.WORD || entry.Size != 2 {
+	if entry.DataType != symbol.WORD || entry.Size != 2 {
 		t.Errorf("roConst info = {type: %#x, size: %d}, want {WORD, 2}", entry.DataType, entry.Size)
 	}
 
@@ -309,7 +310,7 @@ func TestClientHandlerHooks(t *testing.T) {
 	r := startRouter(t, netID)
 
 	s := server.NewServer(serverName, serverPort)
-	if err := s.AddSymbol("MAIN.nCounter", ads.DINT, []byte{42, 0, 0, 0}); err != nil {
+	if err := s.AddSymbol("MAIN.nCounter", symbol.DINT, []byte{42, 0, 0, 0}); err != nil {
 		t.Fatalf("Add nCounter: %v", err)
 	}
 

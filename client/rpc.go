@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // RPC method invocation: declarations are learned
@@ -87,7 +88,7 @@ func (c *Client) invalidateRpcInfo(key rpcKey) {
 // parseRpcMethodInfo parses the 0xF012 declaration
 // via the shared ads codec.
 func parseRpcMethodInfo(b []byte) (*rpcMethodInfo, error) {
-	m, err := ads.ParseRpcMethodInfo(b)
+	m, err := symbol.ParseRpcMethodInfo(b)
 	if err != nil {
 		return nil, err
 	}
@@ -178,9 +179,9 @@ func buildRpcCall(symbolPath, methodName string, args [][]byte) []byte {
 	b = append(b, 0)
 	b = append(b, methodName...)
 	b = append(b, 0)
-	b = ads.AppendU32(b, uint32(len(args)))
+	b = symbol.AppendU32(b, uint32(len(args)))
 	for _, a := range args {
-		b = ads.AppendU32(b, uint32(len(a)))
+		b = symbol.AppendU32(b, uint32(len(a)))
 		b = append(b, a...)
 	}
 	return b

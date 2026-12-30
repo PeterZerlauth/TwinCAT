@@ -11,6 +11,7 @@ import (
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/client"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // env returns the env value or the default.
@@ -50,7 +51,7 @@ func connect(t *testing.T) *client.Client {
 func testSymbol() string { return env("REALTC_SYMBOL", "MAIN.byByte") }
 
 // symInfo fetches the test symbol's info entry.
-func symInfo(t *testing.T, c *client.Client) ads.SymbolEntry {
+func symInfo(t *testing.T, c *client.Client) symbol.SymbolEntry {
 	t.Helper()
 	e, err := c.ReadSymbol(testSymbol())
 	if err != nil {
@@ -73,7 +74,7 @@ func symHandle(t *testing.T, c *client.Client) uint32 {
 }
 
 // readSize picks a safe read size for the symbol.
-func readSize(e ads.SymbolEntry) uint32 {
+func readSize(e symbol.SymbolEntry) uint32 {
 	if e.Size == 0 || e.Size > 64 {
 		return 1
 	}

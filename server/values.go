@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // Value ergonomics: Add accepts any value ([]byte stays
@@ -20,30 +21,30 @@ func wireValue(dataType uint32, value any) ([]byte, error) {
 	case []byte:
 		return v, nil
 	default:
-		return ads.EncodeValue(dataType, v)
+		return symbol.EncodeValue(dataType, v)
 	}
 }
 
 // AddStringSymbol adds a STRING symbol; value is
 // encoded Latin-1 into a size-byte NUL-terminated buffer.
 func (t *SymbolTable) AddStringSymbol(name string, size int, value string, writable bool) (*Symbol, error) {
-	img, err := ads.EncodePlcString(value, size)
+	img, err := symbol.EncodePlcString(value, size)
 	if err != nil {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
 			"add symbol "+strconv.Quote(name)+": "+err.Error())
 	}
-	return t.Add(name, ads.STRING, img, writable)
+	return t.Add(name, symbol.STRING, img, writable)
 }
 
 // AddWStringSymbol adds a WSTRING symbol; value is
 // encoded UTF-16 into a size-byte buffer (size even, ≥ 2).
 func (t *SymbolTable) AddWStringSymbol(name string, size int, value string, writable bool) (*Symbol, error) {
-	img, err := ads.EncodePlcWString(value, size)
+	img, err := symbol.EncodePlcWString(value, size)
 	if err != nil {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
 			"add symbol "+strconv.Quote(name)+": "+err.Error())
 	}
-	return t.Add(name, ads.WSTRING, img, writable)
+	return t.Add(name, symbol.WSTRING, img, writable)
 }
 
 // AddEnumSymbol adds a symbol with an explicit PLC type

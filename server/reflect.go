@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // Reflect-bound symbols derive their wire layout from a
@@ -17,17 +18,17 @@ import (
 type liveSym struct {
 	typ    reflect.Type
 	val    reflect.Value // settable view of the owner's value
-	layout ads.StructLayout
+	layout symbol.StructLayout
 }
 
 // encode packs the live value into its wire image.
 func (l *liveSym) encode() ([]byte, error) {
-	return ads.ReflectEncode(l.layout, l.typ, l.val)
+	return symbol.ReflectEncode(l.layout, l.typ, l.val)
 }
 
 // decode unpacks data into the owner's Go value.
 func (l *liveSym) decode(data []byte) error {
-	return ads.ReflectDecode(l.layout, l.typ, l.val, data)
+	return symbol.ReflectDecode(l.layout, l.typ, l.val, data)
 }
 
 // readValue returns s.Value, re-encoding live symbols so
@@ -53,17 +54,17 @@ func (t *SymbolTable) AddReflectSymbol(name string, value any, writable bool) (*
 	t.mu.Lock()
 	layout := t.packMode
 	t.mu.Unlock()
-	base, src, err := ads.ReflectBase(value)
+	base, src, err := symbol.ReflectBase(value)
 	if err != nil {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
 			"add symbol "+strconv.Quote(name)+": "+err.Error())
 	}
-	dt, _, ok := ads.ReflectType(layout, base)
+	dt, _, ok := symbol.ReflectType(layout, base)
 	if !ok {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
 			fmt.Sprintf("add symbol %s: %s has no fixed wire layout", strconv.Quote(name), base))
 	}
-	image, err := ads.ReflectEncode(layout, base, src)
+	image, err := symbol.ReflectEncode(layout, base, src)
 	if err != nil {
 		return nil, symError(ads.ErrDeviceInvalidParam.Code,
 			"add symbol "+strconv.Quote(name)+": "+err.Error())
@@ -75,7 +76,7 @@ func (t *SymbolTable) AddReflectSymbol(name string, value any, writable bool) (*
 	}
 	flags := uint32(0)
 	if !writable {
-		flags |= ads.SymFlagReadOnly
+		flags |= symbol.SymFlagReadOnly
 	}
 	s := &Symbol{
 		Name:     name,

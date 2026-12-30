@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // Shared scaffolding for the white-box server tests.
@@ -15,19 +16,19 @@ func testServer(t *testing.T) *Server {
 	t.Helper()
 	s := NewServer("TESTSERVER", 851)
 	tbl := s.Table()
-	if _, err := tbl.Add("MAIN.nCounter", ads.DINT, []byte{42, 0, 0, 0}, true); err != nil {
+	if _, err := tbl.Add("MAIN.nCounter", symbol.DINT, []byte{42, 0, 0, 0}, true); err != nil {
 		t.Fatalf("Add nCounter: %v", err)
 	}
-	if _, err := tbl.Add("MAIN.byFlag", ads.BOOL, []byte{1}, true); err != nil {
+	if _, err := tbl.Add("MAIN.byFlag", symbol.BOOL, []byte{1}, true); err != nil {
 		t.Fatalf("Add byFlag: %v", err)
 	}
-	if _, err := tbl.Add("MAIN.roConst", ads.WORD, []byte{0x02, 0x01}, false); err != nil {
+	if _, err := tbl.Add("MAIN.roConst", symbol.WORD, []byte{0x02, 0x01}, false); err != nil {
 		t.Fatalf("Add roConst: %v", err)
 	}
-	if _, err := tbl.Add("MAIN.greeting", ads.STRING, []byte("hello\x00\x00"), true); err != nil {
+	if _, err := tbl.Add("MAIN.greeting", symbol.STRING, []byte("hello\x00\x00"), true); err != nil {
 		t.Fatalf("Add greeting: %v", err)
 	}
-	if _, err := tbl.Add("MAIN.wname", ads.WSTRING, []byte{0x68, 0x00, 0x69, 0x00, 0x00, 0x00}, true); err != nil {
+	if _, err := tbl.Add("MAIN.wname", symbol.WSTRING, []byte{0x68, 0x00, 0x69, 0x00, 0x00, 0x00}, true); err != nil {
 		t.Fatalf("Add wname: %v", err)
 	}
 	return s

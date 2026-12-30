@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // --- error paths
@@ -88,7 +89,7 @@ func TestReadErrorPaths(t *testing.T) {
 		t.Error("ReadByName with a short response should fail")
 	}
 
-	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT)
+	blob := symEntryBlob("MAIN.n", "DINT", 2, 4, symbol.DINT)
 
 	// The info fetch fails.
 	iErr := newOpenFakeClient(t, func(hdr ads.Header, _ []byte) *fakeResp {

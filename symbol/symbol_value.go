@@ -1,4 +1,4 @@
-package ads
+package symbol
 
 import (
 	"encoding/binary"
@@ -168,7 +168,7 @@ func EncodeValue(dataType uint32, v any) ([]byte, error) { //nolint:gocyclo,funl
 		return append(make([]byte, 0, len(b)), b...), nil
 	case STRING, WSTRING:
 		return nil, fmt.Errorf("ads: encode %s: buffer size unknown; "+
-			"use ads.EncodePlcString/EncodePlcWString with the symbol's wire size",
+			"use symbol.EncodePlcString/EncodePlcWString with the symbol's wire size",
 			DataTypeName(dataType))
 	default:
 		return nil, fmt.Errorf("ads: unsupported data type 0x%X", dataType)

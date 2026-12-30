@@ -12,6 +12,7 @@ import (
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/client"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // TestRpcMethod: TC3 method call via InvokeRpcMethod;
@@ -210,36 +211,36 @@ func TestStartProcess(t *testing.T) {
 // zeroValue returns a zero Go value for a data type.
 func zeroValue(dt uint32, size int) any {
 	switch dt {
-	case ads.BOOL:
+	case symbol.BOOL:
 		return false
-	case ads.REAL:
+	case symbol.REAL:
 		return float32(0)
-	case ads.BYTE:
+	case symbol.BYTE:
 		return uint8(0)
-	case ads.WORD:
+	case symbol.WORD:
 		return uint16(0)
-	case ads.DWORD:
+	case symbol.DWORD:
 		return uint32(0)
-	case ads.INT:
+	case symbol.INT:
 		return int16(0)
-	case ads.DINT:
+	case symbol.DINT:
 		return int32(0)
-	case ads.LINT:
+	case symbol.LINT:
 		return int64(0)
-	case ads.STRING:
+	case symbol.STRING:
 		return strings.Repeat("A", size)
-	case ads.WSTRING:
+	case symbol.WSTRING:
 		return strings.Repeat("A", size)
 	}
 	return nil
 }
 
 // parseFields parses "name:dt:size,..." specs.
-func parseFields(spec string) ([]ads.StructField, error) {
+func parseFields(spec string) ([]symbol.StructField, error) {
 	if spec == "" {
 		return nil, fmt.Errorf("empty spec")
 	}
-	var out []ads.StructField
+	var out []symbol.StructField
 	for _, part := range strings.Split(spec, ",") {
 		f := strings.Split(part, ":")
 		if len(f) != 3 {
@@ -254,7 +255,7 @@ func parseFields(spec string) ([]ads.StructField, error) {
 			return nil, err
 		}
 		name := strings.TrimSpace(f[0])
-		out = append(out, ads.Field(name, uint32(dt),
+		out = append(out, symbol.Field(name, uint32(dt),
 			zeroValue(uint32(dt), size)))
 	}
 	return out, nil
@@ -293,10 +294,10 @@ func TestStructIO(t *testing.T) {
 func TestStTestStruct(t *testing.T) {
 	c := connect(t)
 	name := env("REALTC_STTEST", "MAIN.stTest")
-	fields := []ads.StructField{
-		ads.Field("Counter", ads.DINT, int32(7)),
-		ads.Field("Flag", ads.BOOL, true),
-		ads.Field("Scale", ads.REAL, float32(2.5)),
+	fields := []symbol.StructField{
+		symbol.Field("Counter", symbol.DINT, int32(7)),
+		symbol.Field("Flag", symbol.BOOL, true),
+		symbol.Field("Scale", symbol.REAL, float32(2.5)),
 	}
 	vals, err := c.ReadStruct(name, fields...)
 	if err != nil {

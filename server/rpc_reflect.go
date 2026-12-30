@@ -6,6 +6,7 @@ import (
 	"reflect"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // RegisterRpc registers fn as an RPC method on the
@@ -43,7 +44,7 @@ func RegisterRpc(s *Server, symbolPath, methodName string, fn any) error {
 	}
 	switch ft.NumOut() {
 	case 0:
-		m.Ret = rpcParam{DataType: ads.VOID}
+		m.Ret = rpcParam{DataType: symbol.VOID}
 	case 1:
 		p, ok := rpcParamForType(ft.Out(0))
 		if !ok {
@@ -115,27 +116,27 @@ func RegisterRpc(s *Server, symbolPath, methodName string, fn any) error {
 // uses for a data type's values, or nil if none.
 func rpcBaseGoType(dt uint32) reflect.Type {
 	switch dt {
-	case ads.BOOL:
+	case symbol.BOOL:
 		return reflect.TypeOf(false)
-	case ads.SINT:
+	case symbol.SINT:
 		return reflect.TypeOf(int8(0))
-	case ads.INT:
+	case symbol.INT:
 		return reflect.TypeOf(int16(0))
-	case ads.DINT:
+	case symbol.DINT:
 		return reflect.TypeOf(int32(0))
-	case ads.LINT:
+	case symbol.LINT:
 		return reflect.TypeOf(int64(0))
-	case ads.BYTE:
+	case symbol.BYTE:
 		return reflect.TypeOf(uint8(0))
-	case ads.WORD:
+	case symbol.WORD:
 		return reflect.TypeOf(uint16(0))
-	case ads.DWORD:
+	case symbol.DWORD:
 		return reflect.TypeOf(uint32(0))
-	case ads.LWORD:
+	case symbol.LWORD:
 		return reflect.TypeOf(uint64(0))
-	case ads.REAL:
+	case symbol.REAL:
 		return reflect.TypeOf(float32(0))
-	case ads.LREAL:
+	case symbol.LREAL:
 		return reflect.TypeOf(float64(0))
 	}
 	return nil
@@ -151,7 +152,7 @@ func rpcParamForType(t reflect.Type) (rpcParam, bool) {
 		}
 		return rpcParam{DataType: dt, Size: t.Len() * elemBytes}, true
 	}
-	dt, ok := ads.ScalarDT(t)
+	dt, ok := symbol.ScalarDT(t)
 	if !ok {
 		return rpcParam{}, false
 	}
@@ -163,9 +164,9 @@ func rpcParamForType(t reflect.Type) (rpcParam, bool) {
 func charArrayDT(t reflect.Type) (dt uint32, elemBytes int, ok bool) {
 	switch t.Elem().Kind() {
 	case reflect.Uint8:
-		return ads.STRING, 1, true
+		return symbol.STRING, 1, true
 	case reflect.Uint16:
-		return ads.WSTRING, 2, true
+		return symbol.WSTRING, 2, true
 	}
 	return 0, 0, false
 }
@@ -173,7 +174,7 @@ func charArrayDT(t reflect.Type) (dt uint32, elemBytes int, ok bool) {
 // isStringDT reports whether the ADS data type is a PLC
 // string (STRING or WSTRING).
 func isStringDT(dt uint32) bool {
-	return dt == ads.STRING || dt == ads.WSTRING
+	return dt == symbol.STRING || dt == symbol.WSTRING
 }
 
 // stringToCharArray converts a decoded wire Go string
@@ -183,13 +184,13 @@ func stringToCharArray(s string, t reflect.Type) (reflect.Value, error) {
 	n := arr.Len()
 	switch t.Elem().Kind() {
 	case reflect.Uint8:
-		enc, err := ads.EncodePlcString(s, n)
+		enc, err := symbol.EncodePlcString(s, n)
 		if err != nil {
 			return reflect.Value{}, err
 		}
 		reflect.Copy(arr, reflect.ValueOf(enc))
 	case reflect.Uint16:
-		enc, err := ads.EncodePlcWString(s, 2*n)
+		enc, err := symbol.EncodePlcWString(s, 2*n)
 		if err != nil {
 			return reflect.Value{}, err
 		}
@@ -209,14 +210,14 @@ func charArrayToString(v reflect.Value) (string, error) {
 	case reflect.Uint8:
 		b := make([]byte, v.Len())
 		reflect.Copy(reflect.ValueOf(b), v)
-		return ads.DecodePlcString(b)
+		return symbol.DecodePlcString(b)
 	case reflect.Uint16:
 		n := v.Len()
 		b := make([]byte, 2*n)
 		for j := 0; j < n; j++ {
 			binary.LittleEndian.PutUint16(b[2*j:], uint16(v.Index(j).Uint()))
 		}
-		return ads.DecodePlcWString(b)
+		return symbol.DecodePlcWString(b)
 	}
 	return "", fmt.Errorf("%s is not a char array", v.Type())
 }

@@ -34,8 +34,8 @@ Then `import "github.com/PeterZerlauth/TwinCAT/server"`.
 s := server.NewServer("MyServer", 26000) // AMS port to register
 defer s.Stop()
 
-s.AddSymbol("MAIN.byByte", ads.BYTE, []byte{0})
-s.AddSymbol("MAIN.iInt", ads.DINT, []byte{0, 0, 0, 0})
+s.AddSymbol("MAIN.byByte", symbol.BYTE, []byte{0})
+s.AddSymbol("MAIN.iInt", symbol.DINT, []byte{0, 0, 0, 0})
 
 if err := s.Start(); err != nil { // registers on 127.0.0.1:48898
     log.Fatal(err)
@@ -88,11 +88,11 @@ example lives in `cmd/server`.
 | `AddStringSymbol(name string, size int, value string) error` | STRING buffer (+ read-only variant). |
 | `AddWStringSymbol(name string, size int, value string) error` | WSTRING buffer (UTF-16, size even ≥ 2; + read-only variant). |
 | `AddEnumSymbol(name, typeName string, baseDT uint32, value any) error` | Enum-typed symbol with an explicit PLC type name. |
-| `AddDataType(entry ads.DataTypeEntry) error` | Named PLC data type for the upload registry (0xF00E/0xF00F); duplicates rejected. |
-| `AddStructSymbol(name string, fields ...ads.StructField) error` | Struct BIGTYPE, TC3 default member alignment; fields may nest (`ads.NestedStructField`) or carry a raw sub-image (`ads.RawStructField`) (+ read-only variant). |
-| `AddStructSymbolWithTypeName(name, typeName string, fields ...ads.StructField) error` | Struct symbol whose upload carries its PLC type name — the 0xF00E registry key `client.ReadStructAuto` decodes with. |
+| `AddDataType(entry symbol.DataTypeEntry) error` | Named PLC data type for the upload registry (0xF00E/0xF00F); duplicates rejected. |
+| `AddStructSymbol(name string, fields ...symbol.StructField) error` | Struct BIGTYPE, TC3 default member alignment; fields may nest (`symbol.NestedStructField`) or carry a raw sub-image (`symbol.RawStructField`) (+ read-only variant). |
+| `AddStructSymbolWithTypeName(name, typeName string, fields ...symbol.StructField) error` | Struct symbol whose upload carries its PLC type name — the 0xF00E registry key `client.ReadStructAuto` decodes with. |
 | `AddArraySymbol(name string, dataType uint32, values []any) error` | Fixed-size array BIGTYPE (+ read-only variant). |
-| `SetAttributes(name string, attrs []ads.DataTypeAttribute) error` | Set/clear a symbol's PLC attributes (served in the upload blob; name/value ≤ 255 bytes). |
+| `SetAttributes(name string, attrs []symbol.DataTypeAttribute) error` | Set/clear a symbol's PLC attributes (served in the upload blob; name/value ≤ 255 bytes). |
 | `Table() *SymbolTable` | The backing table: `Add`, `Get`, `Set`, `ReadWrite`, `SetAttributes`, `UploadInfo`, `UploadBlob`, `Download`, `InfoByName`. |
 | `Symbols() map[string]Symbol` | Deep-cloned snapshot of the table (name → symbol). |
 

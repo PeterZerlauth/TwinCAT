@@ -6,14 +6,15 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // structFields is the main test case's fields.
-var structFields = []ads.StructField{
-	ads.Field("id", ads.DINT, int32(7)),
-	ads.Field("flag", ads.BOOL, true),
-	ads.StringField("name", 6, "hi"),
-	ads.Field("value", ads.REAL, float32(1.5)),
+var structFields = []symbol.StructField{
+	symbol.Field("id", symbol.DINT, int32(7)),
+	symbol.Field("flag", symbol.BOOL, true),
+	symbol.StringField("name", 6, "hi"),
+	symbol.Field("value", symbol.REAL, float32(1.5)),
 }
 
 // structImage is the TC3-aligned wire image of the fields:
@@ -36,7 +37,7 @@ func TestAddStructSymbol(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if sym.DataType != ads.BIGTYPE {
+	if sym.DataType != symbol.BIGTYPE {
 		t.Errorf("DataType = 0x%X, want BIGTYPE (structs are BIGTYPE symbols on the wire)", sym.DataType)
 	}
 	if sym.Handle != 6 {
@@ -86,10 +87,10 @@ func TestAddStructSymbol(t *testing.T) {
 func TestAddReadOnlyStructSymbol(t *testing.T) {
 	s := testServer(t)
 	if err := s.AddReadOnlyStructSymbol("MAIN.roSt",
-		ads.Field("id", ads.DINT, int32(1)),
-		ads.Field("flag", ads.BOOL, false),
-		ads.StringField("name", 6, ""),
-		ads.Field("value", ads.REAL, float32(0))); err != nil {
+		symbol.Field("id", symbol.DINT, int32(1)),
+		symbol.Field("flag", symbol.BOOL, false),
+		symbol.StringField("name", 6, ""),
+		symbol.Field("value", symbol.REAL, float32(0))); err != nil {
 		t.Fatalf("AddReadOnlyStructSymbol: %v", err)
 	}
 	sym, err := s.Table().Get("MAIN.roSt")
@@ -99,7 +100,7 @@ func TestAddReadOnlyStructSymbol(t *testing.T) {
 	if sym.Writable {
 		t.Errorf("Writable = true, want false")
 	}
-	if sym.Flags&ads.SymFlagReadOnly == 0 {
+	if sym.Flags&symbol.SymFlagReadOnly == 0 {
 		t.Errorf("Flags = 0x%X, want the read-only flag", sym.Flags)
 	}
 	// Writes are rejected with ACCESS_DENIED.
@@ -111,16 +112,16 @@ func TestAddReadOnlyStructSymbol(t *testing.T) {
 
 func TestAddStructSymbolTableAPI(t *testing.T) {
 	s := testServer(t)
-	sym, err := s.Table().AddStructSymbol("MAIN.st2", []ads.StructField{
-		ads.Field("id", ads.DINT, int32(1)),
-		ads.Field("flag", ads.BOOL, true),
-		ads.StringField("name", 6, "ab"),
-		ads.Field("value", ads.REAL, float32(2)),
+	sym, err := s.Table().AddStructSymbol("MAIN.st2", []symbol.StructField{
+		symbol.Field("id", symbol.DINT, int32(1)),
+		symbol.Field("flag", symbol.BOOL, true),
+		symbol.StringField("name", 6, "ab"),
+		symbol.Field("value", symbol.REAL, float32(2)),
 	}, false)
 	if err != nil {
 		t.Fatalf("AddStructSymbol: %v", err)
 	}
-	if sym.DataType != ads.BIGTYPE || sym.Writable {
+	if sym.DataType != symbol.BIGTYPE || sym.Writable {
 		t.Errorf("symbol = %+v, want BIGTYPE, read-only", sym)
 	}
 	if len(sym.Value) != len(structImage) {
@@ -131,12 +132,12 @@ func TestAddStructSymbolTableAPI(t *testing.T) {
 // nestedStructFields: {SINT, {DINT,DINT,DINT}} — the
 // nested struct aligns to 4, so the aligned image is
 // 16 bytes: s@0, a@4, b@8, c@12.
-var nestedStructFields = []ads.StructField{
-	ads.Field("s", ads.SINT, int8(3)),
-	ads.NestedStructField("n", []ads.StructField{
-		ads.Field("a", ads.DINT, int32(1)),
-		ads.Field("b", ads.DINT, int32(2)),
-		ads.Field("c", ads.DINT, int32(3)),
+var nestedStructFields = []symbol.StructField{
+	symbol.Field("s", symbol.SINT, int8(3)),
+	symbol.NestedStructField("n", []symbol.StructField{
+		symbol.Field("a", symbol.DINT, int32(1)),
+		symbol.Field("b", symbol.DINT, int32(2)),
+		symbol.Field("c", symbol.DINT, int32(3)),
 	}),
 }
 
@@ -174,7 +175,7 @@ func TestAddStructSymbolErrors(t *testing.T) {
 			"bigtype non-image value",
 			func() error {
 				_, err := s.Table().AddStructSymbol("MAIN.a",
-					[]ads.StructField{ads.Field("x", ads.BIGTYPE, 42)}, true)
+					[]symbol.StructField{symbol.Field("x", symbol.BIGTYPE, 42)}, true)
 				return err
 			},
 			ads.ErrDeviceInvalidParam.Code,
@@ -183,21 +184,21 @@ func TestAddStructSymbolErrors(t *testing.T) {
 			"empty name",
 			func() error {
 				return s.AddStructSymbol("",
-					ads.Field("id", ads.DINT, int32(1)),
-					ads.Field("flag", ads.BOOL, true),
-					ads.StringField("name", 6, ""),
-					ads.Field("value", ads.REAL, float32(0)))
+					symbol.Field("id", symbol.DINT, int32(1)),
+					symbol.Field("flag", symbol.BOOL, true),
+					symbol.StringField("name", 6, ""),
+					symbol.Field("value", symbol.REAL, float32(0)))
 			},
 			ads.ErrDeviceInvalidParam.Code,
 		},
 		{
 			"duplicate name",
 			func() error {
-				fields := []ads.StructField{
-					ads.Field("id", ads.DINT, int32(1)),
-					ads.Field("flag", ads.BOOL, true),
-					ads.StringField("name", 6, ""),
-					ads.Field("value", ads.REAL, float32(0)),
+				fields := []symbol.StructField{
+					symbol.Field("id", symbol.DINT, int32(1)),
+					symbol.Field("flag", symbol.BOOL, true),
+					symbol.StringField("name", 6, ""),
+					symbol.Field("value", symbol.REAL, float32(0)),
 				}
 				if err := s.AddStructSymbol("MAIN.dup", fields...); err != nil {
 					t.Fatalf("first add: %v", err)
@@ -238,7 +239,7 @@ func TestSetPackMode(t *testing.T) {
 	}
 
 	// Packed: the same fields encode back-to-back (15 bytes).
-	s.SetPackMode(ads.LayoutPacked)
+	s.SetPackMode(symbol.LayoutPacked)
 	if err := s.AddStructSymbol("MAIN.stPacked", structFields...); err != nil {
 		t.Fatalf("AddStructSymbol packed: %v", err)
 	}
@@ -266,12 +267,12 @@ func TestSetPackMode(t *testing.T) {
 	}
 
 	// The table setter switches back to aligned.
-	s.Table().SetPackMode(ads.LayoutAligned)
-	if _, err := s.Table().AddStructSymbol("MAIN.stAligned", []ads.StructField{
-		ads.Field("id", ads.DINT, int32(7)),
-		ads.Field("flag", ads.BOOL, true),
-		ads.StringField("name", 6, "hi"),
-		ads.Field("value", ads.REAL, float32(1.5)),
+	s.Table().SetPackMode(symbol.LayoutAligned)
+	if _, err := s.Table().AddStructSymbol("MAIN.stAligned", []symbol.StructField{
+		symbol.Field("id", symbol.DINT, int32(7)),
+		symbol.Field("flag", symbol.BOOL, true),
+		symbol.StringField("name", 6, "hi"),
+		symbol.Field("value", symbol.REAL, float32(1.5)),
 	}, true); err != nil {
 		t.Fatalf("AddStructSymbol aligned: %v", err)
 	}

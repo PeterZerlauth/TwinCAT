@@ -19,6 +19,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/router"
 	"github.com/PeterZerlauth/TwinCAT/server"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 const (
@@ -109,7 +110,7 @@ func startAdstoolStack(t *testing.T) (gateway, target string) {
 		t.Fatalf("register server: %v", err)
 	}
 	go func() { _ = s.Serve(conn) }()
-	if err := s.AddSymbol("MAIN.byByte", ads.BYTE, []byte{42}); err != nil {
+	if err := s.AddSymbol("MAIN.byByte", symbol.BYTE, []byte{42}); err != nil {
 		t.Fatalf("add symbol: %v", err)
 	}
 	return r.Address(), fmt.Sprintf("%s:%d", adstoolNetID, adstoolPort)

@@ -3,7 +3,7 @@ package client
 import (
 	"fmt"
 
-	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // Typed array support: a PLC array is one BIGTYPE
@@ -18,9 +18,9 @@ func (c *Client) ReadArray(name string, elemDT uint32) ([]any, error) {
 	}
 	// PLCs report arrays with element type (e.g., DINT) not BIGTYPE.
 	// Check Type string for "ARRAY" to confirm it's an array.
-	if entry.DataType != ads.BIGTYPE && !isArrayType(entry.Type) {
+	if entry.DataType != symbol.BIGTYPE && !isArrayType(entry.Type) {
 		return nil, fmt.Errorf("client.ReadArray: %s is %s (0x%X), not an array",
-			name, ads.DataTypeName(entry.DataType), entry.DataType)
+			name, symbol.DataTypeName(entry.DataType), entry.DataType)
 	}
 	// The upload's IOffset is not always a handle (TC3
 	// reports addresses); resolve the real one via 0xF003.
@@ -32,7 +32,7 @@ func (c *Client) ReadArray(name string, elemDT uint32) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ads.DecodeArrayValue(elemDT, data)
+	return symbol.DecodeArrayValue(elemDT, data)
 }
 
 // isArrayType checks if a Type string indicates an array.
@@ -49,11 +49,11 @@ func (c *Client) WriteArray(name string, elemDT uint32, values []any) error {
 	}
 	// PLCs report arrays with element type (e.g., DINT) not BIGTYPE.
 	// Check Type string for "ARRAY" to confirm it's an array.
-	if entry.DataType != ads.BIGTYPE && !isArrayType(entry.Type) {
+	if entry.DataType != symbol.BIGTYPE && !isArrayType(entry.Type) {
 		return fmt.Errorf("client.WriteArray: %s is %s (0x%X), not an array",
-			name, ads.DataTypeName(entry.DataType), entry.DataType)
+			name, symbol.DataTypeName(entry.DataType), entry.DataType)
 	}
-	data, err := ads.EncodeArrayValue(elemDT, values)
+	data, err := symbol.EncodeArrayValue(elemDT, values)
 	if err != nil {
 		return err
 	}

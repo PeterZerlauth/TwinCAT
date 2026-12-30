@@ -7,16 +7,17 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // ReadStruct/WriteStruct tests via the fake router.
 
 // structFields declares the test struct fields.
-var structFields = []ads.StructField{
-	ads.Field("id", ads.DINT, int32(7)),
-	ads.Field("flag", ads.BOOL, true),
-	ads.StringField("name", 6, "hi"),
-	ads.Field("value", ads.REAL, float32(1.5)),
+var structFields = []symbol.StructField{
+	symbol.Field("id", symbol.DINT, int32(7)),
+	symbol.Field("flag", symbol.BOOL, true),
+	symbol.StringField("name", 6, "hi"),
+	symbol.Field("value", symbol.REAL, float32(1.5)),
 }
 
 // structImage is the fields' 16-byte TC3-aligned image:
@@ -32,7 +33,7 @@ var structImage = []byte{
 // structInfoBlob is the struct's symbol-info blob.
 func structInfoBlob() []byte {
 	// IOffset 200 is an address, not the handle.
-	return symEntryBlob("MAIN.st", "BIGTYPE", 200, uint32(len(structImage)), ads.BIGTYPE)
+	return symEntryBlob("MAIN.st", "BIGTYPE", 200, uint32(len(structImage)), symbol.BIGTYPE)
 }
 
 func TestReadStruct(t *testing.T) {
@@ -88,7 +89,7 @@ func TestReadStructErrors(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
+				symEntryBlob("MAIN.n", "DINT", 2, 4, symbol.DINT))}
 		case ads.IGrpSymValByHnd:
 			atomic.AddInt32(&valueHits, 1)
 			return &fakeResp{payload: readDataPayload([]byte{1, 0, 0, 0})}
@@ -113,7 +114,7 @@ func TestReadStructErrors(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.st", "BIGTYPE", 2, 8, ads.BIGTYPE))}
+				symEntryBlob("MAIN.st", "BIGTYPE", 2, 8, symbol.BIGTYPE))}
 		case ads.IGrpSymValByHnd:
 			return &fakeResp{payload: readDataPayload(make([]byte, 8))}
 		}
@@ -171,8 +172,8 @@ func TestWriteStruct(t *testing.T) {
 
 	// A wrong field count fails before the wire.
 	if err := c.WriteStruct("MAIN.st",
-		ads.Field("id", ads.DINT, int32(7)),
-		ads.Field("flag", ads.BOOL, true)); err == nil {
+		symbol.Field("id", symbol.DINT, int32(7)),
+		symbol.Field("flag", symbol.BOOL, true)); err == nil {
 		t.Error("WriteStruct with the wrong field count should fail")
 	}
 	if atomic.LoadInt32(&writeHits) != 1 {
@@ -190,7 +191,7 @@ func TestWriteStruct(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
+				symEntryBlob("MAIN.n", "DINT", 2, 4, symbol.DINT))}
 		}
 		return nil
 	})
@@ -201,10 +202,10 @@ func TestWriteStruct(t *testing.T) {
 
 // layoutFields is the {DINT, BOOL, REAL} spec of the PLC's
 // MAIN.stTest: 9 bytes packed, 12 aligned.
-var layoutFields = []ads.StructField{
-	ads.Field("counter", ads.DINT, int32(7)),
-	ads.Field("flag", ads.BOOL, true),
-	ads.Field("scale", ads.REAL, float32(2.5)),
+var layoutFields = []symbol.StructField{
+	symbol.Field("counter", symbol.DINT, int32(7)),
+	symbol.Field("flag", symbol.BOOL, true),
+	symbol.Field("scale", symbol.REAL, float32(2.5)),
 }
 
 var (
@@ -221,17 +222,17 @@ var (
 func TestStructPackMode(t *testing.T) {
 	cases := []struct {
 		name   string
-		layout ads.StructLayout
+		layout symbol.StructLayout
 		size   uint32
 		image  []byte
 		ok     bool
 	}{
-		{"aligned setter", ads.LayoutAligned, 12, layoutAlignedImage, true},
-		{"aligned rejects packed size", ads.LayoutAligned, 9, layoutPackedImage, false},
-		{"aligned rejects unknown size", ads.LayoutAligned, 10, nil, false},
-		{"packed setter", ads.LayoutPacked, 9, layoutPackedImage, true},
-		{"packed rejects aligned size", ads.LayoutPacked, 12, layoutAlignedImage, false},
-		{"packed rejects unknown size", ads.LayoutPacked, 10, nil, false},
+		{"aligned setter", symbol.LayoutAligned, 12, layoutAlignedImage, true},
+		{"aligned rejects packed size", symbol.LayoutAligned, 9, layoutPackedImage, false},
+		{"aligned rejects unknown size", symbol.LayoutAligned, 10, nil, false},
+		{"packed setter", symbol.LayoutPacked, 9, layoutPackedImage, true},
+		{"packed rejects aligned size", symbol.LayoutPacked, 12, layoutAlignedImage, false},
+		{"packed rejects unknown size", symbol.LayoutPacked, 10, nil, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -245,7 +246,7 @@ func TestStructPackMode(t *testing.T) {
 						return &fakeResp{payload: readDataPayload(u32LE(2))}
 					case ads.IGrpSymInfoByNameEx:
 						return &fakeResp{payload: readDataPayload(
-							symEntryBlob("MAIN.st", "BIGTYPE", 200, tc.size, ads.BIGTYPE))}
+							symEntryBlob("MAIN.st", "BIGTYPE", 200, tc.size, symbol.BIGTYPE))}
 					case ads.IGrpSymValByHnd:
 						if size != tc.size {
 							t.Errorf("value read size = %d, want %d", size, tc.size)
@@ -298,12 +299,12 @@ func TestStructPackMode(t *testing.T) {
 // nestedStructFields: {SINT, {DINT,DINT,DINT}} — the
 // nested struct aligns to 4, so the aligned image is
 // 16 bytes: s@0, a@4, b@8, c@12.
-var nestedStructFields = []ads.StructField{
-	ads.Field("s", ads.SINT, int8(3)),
-	ads.NestedStructField("n", []ads.StructField{
-		ads.Field("a", ads.DINT, int32(1)),
-		ads.Field("b", ads.DINT, int32(2)),
-		ads.Field("c", ads.DINT, int32(3)),
+var nestedStructFields = []symbol.StructField{
+	symbol.Field("s", symbol.SINT, int8(3)),
+	symbol.NestedStructField("n", []symbol.StructField{
+		symbol.Field("a", symbol.DINT, int32(1)),
+		symbol.Field("b", symbol.DINT, int32(2)),
+		symbol.Field("c", symbol.DINT, int32(3)),
 	}),
 }
 
@@ -315,7 +316,7 @@ var nestedStructImage = []byte{
 }
 
 func nestedInfoBlob(size uint32) []byte {
-	return symEntryBlob("MAIN.nst", "BIGTYPE", 200, size, ads.BIGTYPE)
+	return symEntryBlob("MAIN.nst", "BIGTYPE", 200, size, symbol.BIGTYPE)
 }
 
 func TestReadNestedStruct(t *testing.T) {
@@ -345,7 +346,7 @@ func TestReadNestedStruct(t *testing.T) {
 	if len(got) != 2 || got[0] != int8(3) {
 		t.Fatalf("ReadStruct = %v, want [3 nested]", got)
 	}
-	nested, ok := got[1].([]ads.StructField)
+	nested, ok := got[1].([]symbol.StructField)
 	if !ok || len(nested) != 3 {
 		t.Fatalf("nested = %v (%T), want 3 fields", got[1], got[1])
 	}
@@ -412,7 +413,7 @@ func TestWriteNestedStructPacked(t *testing.T) {
 		}
 		return nil
 	})
-	c.SetPackMode(ads.LayoutPacked)
+	c.SetPackMode(symbol.LayoutPacked)
 	if err := c.WriteStruct("MAIN.nst", nestedStructFields...); err != nil {
 		t.Fatalf("WriteStruct packed: %v", err)
 	}

@@ -4,12 +4,13 @@ import (
 	"strconv"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // AddDataType registers a named PLC data type for the
 // 0xF00E data type upload. The entry is deep-copied; Name
 // must be set and unique.
-func (t *SymbolTable) AddDataType(entry ads.DataTypeEntry) error {
+func (t *SymbolTable) AddDataType(entry symbol.DataTypeEntry) error {
 	if entry.Name == "" {
 		return symError(ads.ErrDeviceInvalidParam.Code, "add data type: empty name")
 	}
@@ -22,7 +23,7 @@ func (t *SymbolTable) AddDataType(entry ads.DataTypeEntry) error {
 		return symError(ads.ErrDeviceExists.Code, "add data type "+strconv.Quote(entry.Name))
 	}
 	if t.types == nil {
-		t.types = make(map[string]*ads.DataTypeEntry)
+		t.types = make(map[string]*symbol.DataTypeEntry)
 	}
 	stored := cloneDataTypeEntry(entry)
 	t.types[entry.Name] = &stored
@@ -31,24 +32,24 @@ func (t *SymbolTable) AddDataType(entry ads.DataTypeEntry) error {
 }
 
 // cloneDataTypeEntry deep-copies a type entry.
-func cloneDataTypeEntry(e ads.DataTypeEntry) ads.DataTypeEntry {
+func cloneDataTypeEntry(e symbol.DataTypeEntry) symbol.DataTypeEntry {
 	c := e
 	if e.ArrayDim != nil {
-		c.ArrayDim = append([]ads.DataTypeArrayDim(nil), e.ArrayDim...)
+		c.ArrayDim = append([]symbol.DataTypeArrayDim(nil), e.ArrayDim...)
 	}
 	if e.SubEntries != nil {
-		c.SubEntries = make([]ads.DataTypeEntry, len(e.SubEntries))
+		c.SubEntries = make([]symbol.DataTypeEntry, len(e.SubEntries))
 		for i, s := range e.SubEntries {
 			c.SubEntries[i] = cloneDataTypeEntry(s)
 		}
 	}
 	if e.Attributes != nil {
-		c.Attributes = append([]ads.DataTypeAttribute(nil), e.Attributes...)
+		c.Attributes = append([]symbol.DataTypeAttribute(nil), e.Attributes...)
 	}
 	if e.EnumValues != nil {
-		c.EnumValues = make([]ads.DataTypeEnumValue, len(e.EnumValues))
+		c.EnumValues = make([]symbol.DataTypeEnumValue, len(e.EnumValues))
 		for i, v := range e.EnumValues {
-			c.EnumValues[i] = ads.DataTypeEnumValue{
+			c.EnumValues[i] = symbol.DataTypeEnumValue{
 				Name:  v.Name,
 				Value: append([]byte(nil), v.Value...),
 			}
@@ -63,7 +64,7 @@ func (t *SymbolTable) TypesInfo() (count, size uint32) {
 	defer t.mu.Unlock()
 	total := 0
 	for _, e := range t.typeOrder {
-		total += ads.DataTypeEntrySize(*e)
+		total += symbol.DataTypeEntrySize(*e)
 	}
 	return uint32(len(t.typeOrder)), uint32(total)
 }
@@ -96,21 +97,21 @@ func (t *SymbolTable) typesBlobLocked(iOffset, size uint32) []byte {
 	// Exact size up front: no append growth.
 	total := 0
 	for i := start; i < len(t.typeOrder); i++ {
-		n := ads.DataTypeEntrySize(*t.typeOrder[i])
+		n := symbol.DataTypeEntrySize(*t.typeOrder[i])
 		if total+n > int(size) {
 			break
 		}
 		total += n
 		// Mirror the C# lookahead: stop once the room
 		// left cannot hold a minimal entry anyway.
-		if int(size)-total < ads.DTMinMarshalSize {
+		if int(size)-total < symbol.DTMinMarshalSize {
 			break
 		}
 	}
 	blob := make([]byte, 0, total)
 	off := 0
 	for i := start; i < len(t.typeOrder) && off < total; i++ {
-		next := ads.AppendDataTypeEntry(nil, *t.typeOrder[i])
+		next := symbol.AppendDataTypeEntry(nil, *t.typeOrder[i])
 		blob = append(blob, next...)
 		off += len(next)
 	}
@@ -118,6 +119,6 @@ func (t *SymbolTable) typesBlobLocked(iOffset, size uint32) []byte {
 }
 
 // AddDataType registers a named PLC data type on the server.
-func (s *Server) AddDataType(entry ads.DataTypeEntry) error {
+func (s *Server) AddDataType(entry symbol.DataTypeEntry) error {
 	return s.table.AddDataType(entry)
 }

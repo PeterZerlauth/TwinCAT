@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // WriteAny encodes v with the symbol's data type and
@@ -16,19 +17,19 @@ func (c *Client) WriteAny(name string, v any) error {
 	}
 	var data []byte
 	switch entry.DataType {
-	case ads.STRING:
+	case symbol.STRING:
 		s, ok := v.(string)
 		if !ok {
 			return fmt.Errorf("client.WriteAny: %s is a STRING, got %T", name, v)
 		}
-		data, err = ads.EncodePlcString(s, int(entry.Size))
-	case ads.WSTRING:
+		data, err = symbol.EncodePlcString(s, int(entry.Size))
+	case symbol.WSTRING:
 		s, ok := v.(string)
 		if !ok {
 			return fmt.Errorf("client.WriteAny: %s is a WSTRING, got %T", name, v)
 		}
-		data, err = ads.EncodePlcWString(s, int(entry.Size))
-	case ads.BIGTYPE:
+		data, err = symbol.EncodePlcWString(s, int(entry.Size))
+	case symbol.BIGTYPE:
 		// Raw memory image; the exact-size check runs
 		// client-side (the server rejects mismatches).
 		b, ok := v.([]byte)
@@ -39,9 +40,9 @@ func (c *Client) WriteAny(name string, v any) error {
 			return fmt.Errorf("client.WriteAny: %s is a BIGTYPE of %d bytes, got %d",
 				name, entry.Size, len(b))
 		}
-		data, err = ads.EncodeValue(entry.DataType, v)
+		data, err = symbol.EncodeValue(entry.DataType, v)
 	default:
-		data, err = ads.EncodeValue(entry.DataType, v)
+		data, err = symbol.EncodeValue(entry.DataType, v)
 	}
 	if err != nil {
 		return err

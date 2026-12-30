@@ -10,9 +10,11 @@ import (
 	"sync"
 	"time"
 
+	"log/slog"
+
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/logging"
-	"log/slog"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // respPrefixMax is the largest response prefix the
@@ -65,8 +67,8 @@ type Client struct {
 	// port closes (handles are port-scoped).
 	handles       map[string]uint32
 	handleName    map[uint32]string
-	symInfo       map[uint32]*ads.SymbolEntry
-	symInfoByName map[string]*ads.SymbolEntry
+	symInfo       map[uint32]*symbol.SymbolEntry
+	symInfoByName map[string]*symbol.SymbolEntry
 	rpcInfo       map[rpcKey]*rpcMethodInfo
 
 	// Notification registry under stateMu.
@@ -77,7 +79,7 @@ type Client struct {
 
 	// packMode: struct layout for ReadStruct/WriteStruct,
 	// guarded by stateMu; aligned (TC3 default) unless set.
-	packMode ads.StructLayout
+	packMode symbol.StructLayout
 
 	// resp carries response frames from the readLoop;
 	// buffered so frames racing timeouts never block.
@@ -105,8 +107,8 @@ func NewClient() *Client {
 		closedCh:      make(chan struct{}),
 		handles:       make(map[string]uint32),
 		handleName:    make(map[uint32]string),
-		symInfo:       make(map[uint32]*ads.SymbolEntry),
-		symInfoByName: make(map[string]*ads.SymbolEntry),
+		symInfo:       make(map[uint32]*symbol.SymbolEntry),
+		symInfoByName: make(map[string]*symbol.SymbolEntry),
 		rpcInfo:       make(map[rpcKey]*rpcMethodInfo),
 		notifies:      make(map[uint32]chan ads.Sample),
 	}

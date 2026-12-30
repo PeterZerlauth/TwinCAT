@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 func TestHandleFrameRead(t *testing.T) {
@@ -65,20 +66,20 @@ func TestHandleFrameRead(t *testing.T) {
 			name:       "symbol info by name",
 			payload:    readPayload(ads.IGrpSymInfoByName, 0, 8, name...),
 			wantResult: 0,
-			wantData:   append(u32Bytes(ads.DINT), u32Bytes(4)...), // {DataType, Size}
+			wantData:   append(u32Bytes(symbol.DINT), u32Bytes(4)...), // {DataType, Size}
 		},
 		{
 			name:       "symbol info clamped to requested size",
 			payload:    readPayload(ads.IGrpSymInfoByName, 0, 4, name...),
 			wantResult: 0,
-			wantData:   u32Bytes(ads.DINT), // DataType only
+			wantData:   u32Bytes(symbol.DINT), // DataType only
 		},
 		{
 			// Variable-size symbols report buffer length.
 			name:       "symbol info, variable-size STRING reports buffer size",
 			payload:    readPayload(ads.IGrpSymInfoByName, 0, 8, []byte("MAIN.greeting")...),
 			wantResult: 0,
-			wantData:   append(u32Bytes(ads.STRING), u32Bytes(7)...),
+			wantData:   append(u32Bytes(symbol.STRING), u32Bytes(7)...),
 		},
 		{
 			name:       "symbol info, unknown symbol",
@@ -179,12 +180,12 @@ func TestHandleFrameRead(t *testing.T) {
 			// Cross-checks for the blob-shaped groups.
 			switch u32At(tt.payload, 0) {
 			case ads.IGrpSymInfoByNameEx:
-				entries, err := ads.ParseSymbolEntries(data)
+				entries, err := symbol.ParseSymbolEntries(data)
 				if err != nil {
 					t.Fatalf("ParseSymbolEntries: %v", err)
 				}
 				if len(entries) != 1 || entries[0].Name != "MAIN.nCounter" ||
-					entries[0].DataType != ads.DINT || entries[0].Size != 4 {
+					entries[0].DataType != symbol.DINT || entries[0].Size != 4 {
 					t.Errorf("entries = %+v", entries)
 				}
 			case ads.IGrpSymUploadInfo:
@@ -194,7 +195,7 @@ func TestHandleFrameRead(t *testing.T) {
 				}
 				// The advertised blob size must match the upload read.
 				_, up := call(t, s, ads.CmdRead, readPayload(ads.IGrpSymUpload, 0, size))
-				entries, err := ads.ParseSymbolEntries(up[8:])
+				entries, err := symbol.ParseSymbolEntries(up[8:])
 				if err != nil {
 					t.Fatalf("upload blob: %v", err)
 				}
@@ -455,12 +456,12 @@ func TestHandleFrameReadWrite(t *testing.T) {
 			}
 			// Cross-check for the blob-shaped groups.
 			if u32At(tt.payload, 0) == ads.IGrpSymInfoByNameEx {
-				entries, err := ads.ParseSymbolEntries(payload[8:])
+				entries, err := symbol.ParseSymbolEntries(payload[8:])
 				if err != nil {
 					t.Fatalf("ParseSymbolEntries: %v", err)
 				}
 				if len(entries) != 1 || entries[0].Name != "MAIN.nCounter" ||
-					entries[0].DataType != ads.DINT || entries[0].Size != 4 {
+					entries[0].DataType != symbol.DINT || entries[0].Size != 4 {
 					t.Errorf("entries = %+v", entries)
 				}
 			}
@@ -480,7 +481,7 @@ func TestHandleFrameReadWrite(t *testing.T) {
 // TestHandleFrameReadWriteAtomicity: no torn writes.
 func TestHandleFrameReadWriteAtomicity(t *testing.T) {
 	s := testServer(t)
-	if _, err := s.Table().Add("MAIN.atomic", ads.DINT, make([]byte, 4), true); err != nil {
+	if _, err := s.Table().Add("MAIN.atomic", symbol.DINT, make([]byte, 4), true); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	const writers, iterations = 4, 500

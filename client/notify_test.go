@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // Device-notification tests on the fake router.
@@ -182,7 +183,7 @@ func notifyHandler(t *testing.T, name string, want ads.AddDevNoteRequest, addRes
 				if string(tail) != name+"\x00" {
 					t.Errorf("ReadSymbol name = %q, want %q", tail, name+"\x00")
 				}
-				return &fakeResp{payload: readDataPayload(symInfoBlob(name, 1, 4, ads.DINT))}
+				return &fakeResp{payload: readDataPayload(symInfoBlob(name, 1, 4, symbol.DINT))}
 			}
 		case ads.CmdAddDevNote:
 			if len(payload) != 40 {
@@ -336,7 +337,7 @@ func TestNotificationsErrors(t *testing.T) {
 				case ads.IGrpSymHndByName:
 					return &fakeResp{payload: readDataPayload([]byte{1, 0, 0, 0})}
 				case ads.IGrpSymInfoByNameEx:
-					return &fakeResp{payload: readDataPayload(symInfoBlob("MAIN.nCounter", 1, 4, ads.DINT))}
+					return &fakeResp{payload: readDataPayload(symInfoBlob("MAIN.nCounter", 1, 4, symbol.DINT))}
 				}
 			case ads.CmdAddDevNote:
 				return &fakeResp{payload: addDevNoteResp(ads.ErrInvalidWatchSize.Code, 0)}
@@ -362,7 +363,7 @@ func TestNotificationsErrors(t *testing.T) {
 				case ads.IGrpSymHndByName:
 					return &fakeResp{payload: readDataPayload([]byte{1, 0, 0, 0})}
 				case ads.IGrpSymInfoByNameEx:
-					return &fakeResp{payload: readDataPayload(symInfoBlob("MAIN.nCounter", 1, 4, ads.DINT))}
+					return &fakeResp{payload: readDataPayload(symInfoBlob("MAIN.nCounter", 1, 4, symbol.DINT))}
 				}
 			case ads.CmdAddDevNote:
 				return &fakeResp{code: ads.ErrPortNotRegistered.Code, payload: addDevNoteResp(0, 77)}
@@ -387,7 +388,7 @@ func TestNotificationsErrors(t *testing.T) {
 				case ads.IGrpSymHndByName:
 					return &fakeResp{payload: readDataPayload([]byte{1, 0, 0, 0})}
 				case ads.IGrpSymInfoByNameEx:
-					return &fakeResp{payload: readDataPayload(symInfoBlob("MAIN.nCounter", 1, 4, ads.DINT))}
+					return &fakeResp{payload: readDataPayload(symInfoBlob("MAIN.nCounter", 1, 4, symbol.DINT))}
 				}
 			case ads.CmdAddDevNote:
 				return &fakeResp{payload: resultPayload(0)} // success shape without hNotify

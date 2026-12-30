@@ -3,7 +3,7 @@ package client
 import (
 	"fmt"
 
-	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // PLC-driven struct decoding: the symbol's PLC type name
@@ -31,9 +31,9 @@ func (c *Client) ReadStructAuto(name string) ([]StructMember, error) {
 	if err != nil {
 		return nil, err
 	}
-	if entry.DataType != ads.BIGTYPE {
+	if entry.DataType != symbol.BIGTYPE {
 		return nil, fmt.Errorf("client.ReadStructAuto: %s is %s (0x%X), not a BIGTYPE struct",
-			name, ads.DataTypeName(entry.DataType), entry.DataType)
+			name, symbol.DataTypeName(entry.DataType), entry.DataType)
 	}
 	handle, err := c.CreateHandle(name)
 	if err != nil {
@@ -68,9 +68,9 @@ func (c *Client) WriteStructAuto(name string, members []StructMember) error {
 	if err != nil {
 		return err
 	}
-	if entry.DataType != ads.BIGTYPE {
+	if entry.DataType != symbol.BIGTYPE {
 		return fmt.Errorf("client.WriteStructAuto: %s is %s (0x%X), not a BIGTYPE struct",
-			name, ads.DataTypeName(entry.DataType), entry.DataType)
+			name, symbol.DataTypeName(entry.DataType), entry.DataType)
 	}
 	handle, err := c.CreateHandle(name)
 	if err != nil {
@@ -94,7 +94,7 @@ func (c *Client) WriteStructAuto(name string, members []StructMember) error {
 
 // findDataType looks a type up in the registry by name or
 // type name; nil when absent.
-func findDataType(types []ads.DataTypeEntry, name string) *ads.DataTypeEntry {
+func findDataType(types []symbol.DataTypeEntry, name string) *symbol.DataTypeEntry {
 	for i := range types {
 		if types[i].Name == name || types[i].TypeName == name {
 			return &types[i]
@@ -105,8 +105,8 @@ func findDataType(types []ads.DataTypeEntry, name string) *ads.DataTypeEntry {
 
 // decodeStructMembers decodes a struct's members from
 // image at base, trusting each member's wire offset.
-func decodeStructMembers(root *ads.DataTypeEntry, image []byte, base uint32,
-	types []ads.DataTypeEntry, depth int,
+func decodeStructMembers(root *symbol.DataTypeEntry, image []byte, base uint32,
+	types []symbol.DataTypeEntry, depth int,
 ) ([]StructMember, error) {
 	if depth > autoStructMaxDepth {
 		return nil, fmt.Errorf("client: struct nesting deeper than %d levels", autoStructMaxDepth)
@@ -130,28 +130,28 @@ func decodeStructMembers(root *ads.DataTypeEntry, image []byte, base uint32,
 
 // decodeAutoMember decodes one member's image slice:
 // array, nested struct or primitive per the type entry.
-func decodeAutoMember(sub ads.DataTypeEntry, data []byte, types []ads.DataTypeEntry, depth int) (any, error) {
+func decodeAutoMember(sub symbol.DataTypeEntry, data []byte, types []symbol.DataTypeEntry, depth int) (any, error) {
 	if len(sub.ArrayDim) > 0 {
 		return decodeAutoArray(sub, data, types, depth)
 	}
-	if sub.BaseTypeId == ads.BIGTYPE {
+	if sub.BaseTypeId == symbol.BIGTYPE {
 		nested := findDataType(types, sub.TypeName)
 		if nested == nil {
 			return nil, fmt.Errorf("type %q is not in the server's data type registry", sub.TypeName)
 		}
 		return decodeStructMembers(nested, data, 0, types, depth+1)
 	}
-	return ads.DecodeValue(sub.BaseTypeId, data)
+	return symbol.DecodeValue(sub.BaseTypeId, data)
 }
 
 // decodeAutoArray decodes an array member: primitive or
 // string elements at their stride, struct elements recurse.
-func decodeAutoArray(sub ads.DataTypeEntry, data []byte, types []ads.DataTypeEntry, depth int) (any, error) {
+func decodeAutoArray(sub symbol.DataTypeEntry, data []byte, types []symbol.DataTypeEntry, depth int) (any, error) {
 	total, stride, err := autoArrayShape(sub)
 	if err != nil {
 		return nil, err
 	}
-	if sub.BaseTypeId == ads.BIGTYPE {
+	if sub.BaseTypeId == symbol.BIGTYPE {
 		nested := findDataType(types, sub.TypeName)
 		if nested == nil {
 			return nil, fmt.Errorf("type %q is not in the server's data type registry", sub.TypeName)
@@ -167,10 +167,10 @@ func decodeAutoArray(sub ads.DataTypeEntry, data []byte, types []ads.DataTypeEnt
 		return out, nil
 	}
 	switch sub.BaseTypeId {
-	case ads.STRING, ads.WSTRING:
+	case symbol.STRING, symbol.WSTRING:
 		out := make([]any, 0, total)
 		for i := 0; i < total; i++ {
-			s, err := ads.DecodeValue(sub.BaseTypeId, data[i*stride:(i+1)*stride])
+			s, err := symbol.DecodeValue(sub.BaseTypeId, data[i*stride:(i+1)*stride])
 			if err != nil {
 				return nil, fmt.Errorf("element %d: %w", i, err)
 			}
@@ -178,15 +178,15 @@ func decodeAutoArray(sub ads.DataTypeEntry, data []byte, types []ads.DataTypeEnt
 		}
 		return out, nil
 	}
-	if _, ok := ads.ArrayElemSize(sub.BaseTypeId); !ok {
+	if _, ok := symbol.ArrayElemSize(sub.BaseTypeId); !ok {
 		return nil, fmt.Errorf("array element type 0x%X has no fixed size", sub.BaseTypeId)
 	}
-	return ads.DecodeArrayValue(sub.BaseTypeId, data)
+	return symbol.DecodeArrayValue(sub.BaseTypeId, data)
 }
 
 // autoArrayShape returns an array's element count and
 // stride from its dimensions and total size.
-func autoArrayShape(sub ads.DataTypeEntry) (total, stride int, err error) {
+func autoArrayShape(sub symbol.DataTypeEntry) (total, stride int, err error) {
 	n := int64(1)
 	for _, d := range sub.ArrayDim {
 		if d.Elements <= 0 {
@@ -207,8 +207,8 @@ func autoArrayShape(sub ads.DataTypeEntry) (total, stride int, err error) {
 // encodeStructMembers encodes members into image at base,
 // matching registry entries by name; entries without a
 // member keep their zero image.
-func encodeStructMembers(root *ads.DataTypeEntry, image []byte, base uint32, members []StructMember,
-	types []ads.DataTypeEntry, depth int,
+func encodeStructMembers(root *symbol.DataTypeEntry, image []byte, base uint32, members []StructMember,
+	types []symbol.DataTypeEntry, depth int,
 ) error {
 	if depth > autoStructMaxDepth {
 		return fmt.Errorf("client: struct nesting deeper than %d levels", autoStructMaxDepth)
@@ -232,7 +232,7 @@ func encodeStructMembers(root *ads.DataTypeEntry, image []byte, base uint32, mem
 }
 
 // findSubEntry returns the struct's member entry by name.
-func findSubEntry(root *ads.DataTypeEntry, name string) *ads.DataTypeEntry {
+func findSubEntry(root *symbol.DataTypeEntry, name string) *symbol.DataTypeEntry {
 	for i := range root.SubEntries {
 		if root.SubEntries[i].Name == name {
 			return &root.SubEntries[i]
@@ -243,11 +243,11 @@ func findSubEntry(root *ads.DataTypeEntry, name string) *ads.DataTypeEntry {
 
 // encodeAutoMember encodes one member value into its
 // image slice at offset 0.
-func encodeAutoMember(sub ads.DataTypeEntry, data []byte, v any, types []ads.DataTypeEntry, depth int) error {
+func encodeAutoMember(sub symbol.DataTypeEntry, data []byte, v any, types []symbol.DataTypeEntry, depth int) error {
 	if len(sub.ArrayDim) > 0 {
 		return encodeAutoArray(sub, data, v, types, depth)
 	}
-	if sub.BaseTypeId == ads.BIGTYPE {
+	if sub.BaseTypeId == symbol.BIGTYPE {
 		nested := findDataType(types, sub.TypeName)
 		if nested == nil {
 			return fmt.Errorf("type %q is not in the server's data type registry", sub.TypeName)
@@ -263,7 +263,7 @@ func encodeAutoMember(sub ads.DataTypeEntry, data []byte, v any, types []ads.Dat
 
 // encodeAutoArray encodes []any elements into the array
 // image at their stride; fixed element counts only.
-func encodeAutoArray(sub ads.DataTypeEntry, data []byte, v any, types []ads.DataTypeEntry, depth int) error {
+func encodeAutoArray(sub symbol.DataTypeEntry, data []byte, v any, types []symbol.DataTypeEntry, depth int) error {
 	values, ok := v.([]any)
 	if !ok {
 		return fmt.Errorf("array member needs []any, got %T", v)
@@ -275,7 +275,7 @@ func encodeAutoArray(sub ads.DataTypeEntry, data []byte, v any, types []ads.Data
 	if len(values) != total {
 		return fmt.Errorf("array needs %d elements, got %d", total, len(values))
 	}
-	if sub.BaseTypeId == ads.BIGTYPE {
+	if sub.BaseTypeId == symbol.BIGTYPE {
 		nested := findDataType(types, sub.TypeName)
 		if nested == nil {
 			return fmt.Errorf("type %q is not in the server's data type registry", sub.TypeName)
@@ -301,24 +301,24 @@ func encodeAutoArray(sub ads.DataTypeEntry, data []byte, v any, types []ads.Data
 
 // encodeAutoScalar encodes a primitive member value;
 // STRING/WSTRING take their buffer size from the entry.
-func encodeAutoScalar(sub ads.DataTypeEntry, data []byte, v any) error {
+func encodeAutoScalar(sub symbol.DataTypeEntry, data []byte, v any) error {
 	var b []byte
 	var err error
 	switch sub.BaseTypeId {
-	case ads.STRING:
+	case symbol.STRING:
 		s, ok := v.(string)
 		if !ok {
 			return fmt.Errorf("STRING member needs a string, got %T", v)
 		}
-		b, err = ads.EncodePlcString(s, int(sub.Size))
-	case ads.WSTRING:
+		b, err = symbol.EncodePlcString(s, int(sub.Size))
+	case symbol.WSTRING:
 		s, ok := v.(string)
 		if !ok {
 			return fmt.Errorf("WSTRING member needs a string, got %T", v)
 		}
-		b, err = ads.EncodePlcWString(s, int(sub.Size))
+		b, err = symbol.EncodePlcWString(s, int(sub.Size))
 	default:
-		b, err = ads.EncodeValue(sub.BaseTypeId, v)
+		b, err = symbol.EncodeValue(sub.BaseTypeId, v)
 	}
 	if err != nil {
 		return err

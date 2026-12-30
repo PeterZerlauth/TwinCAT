@@ -6,16 +6,16 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // stFields declares the test struct's four fields.
 // DINT id, BOOL flag, STRING name, REAL value.
-var stFields = []ads.StructField{
-	ads.Field("id", ads.DINT, int32(7)),
-	ads.Field("flag", ads.BOOL, true),
-	ads.StringField("name", 6, "hi"),
-	ads.Field("value", ads.REAL, float32(1.5)),
+var stFields = []symbol.StructField{
+	symbol.Field("id", symbol.DINT, int32(7)),
+	symbol.Field("flag", symbol.BOOL, true),
+	symbol.StringField("name", 6, "hi"),
+	symbol.Field("value", symbol.REAL, float32(1.5)),
 }
 
 // stImage is the 16-byte TC3-aligned image of stFields:
@@ -58,10 +58,10 @@ func TestClientStructRoundTrip(t *testing.T) {
 
 	// Typed whole-struct write, then read it back.
 	if err := c.WriteStruct("MAIN.st",
-		ads.Field("id", ads.DINT, int32(9)),
-		ads.Field("flag", ads.BOOL, false),
-		ads.StringField("name", 6, "yo"),
-		ads.Field("value", ads.REAL, float32(-2.5))); err != nil {
+		symbol.Field("id", symbol.DINT, int32(9)),
+		symbol.Field("flag", symbol.BOOL, false),
+		symbol.StringField("name", 6, "yo"),
+		symbol.Field("value", symbol.REAL, float32(-2.5))); err != nil {
 		t.Fatalf("WriteStruct: %v", err)
 	}
 	got, err = c.ReadStruct("MAIN.st", stFields...)
@@ -73,9 +73,9 @@ func TestClientStructRoundTrip(t *testing.T) {
 	}
 
 	// A WSTRING field round-trips the same path.
-	wFields := []ads.StructField{
-		ads.WStringField("tag", 8, "ok"),
-		ads.Field("n", ads.WORD, uint16(7)),
+	wFields := []symbol.StructField{
+		symbol.WStringField("tag", 8, "ok"),
+		symbol.Field("n", symbol.WORD, uint16(7)),
 	}
 	if err := s.AddStructSymbol("MAIN.wst", wFields...); err != nil {
 		t.Fatalf("AddStructSymbol wstring: %v", err)
@@ -94,10 +94,10 @@ func TestClientStructFieldAccess(t *testing.T) {
 	netID := parseNetID(t, routerNetIDStr)
 	r := startRouter(t, netID)
 	s := startGoServer(t, r)
-	if _, err := s.Table().Add("MAIN.st.id", ads.DINT, []byte{7, 0, 0, 0}, true); err != nil {
+	if _, err := s.Table().Add("MAIN.st.id", symbol.DINT, []byte{7, 0, 0, 0}, true); err != nil {
 		t.Fatalf("Add id: %v", err)
 	}
-	if _, err := s.Table().Add("MAIN.st.name", ads.STRING, []byte("hi\x00\x00\x00\x00"), true); err != nil {
+	if _, err := s.Table().Add("MAIN.st.name", symbol.STRING, []byte("hi\x00\x00\x00\x00"), true); err != nil {
 		t.Fatalf("Add name: %v", err)
 	}
 	c := newTestClient(t, r)
@@ -139,8 +139,8 @@ func TestClientStructErrors(t *testing.T) {
 
 	// A wrong field count fails client-side.
 	if err := c.WriteStruct("MAIN.st",
-		ads.Field("id", ads.DINT, int32(7)),
-		ads.Field("flag", ads.BOOL, true)); err == nil {
+		symbol.Field("id", symbol.DINT, int32(7)),
+		symbol.Field("flag", symbol.BOOL, true)); err == nil {
 		t.Error("WriteStruct with the wrong field count should fail")
 	}
 	// A non-struct symbol is rejected by the typed API.
@@ -155,7 +155,7 @@ func TestClientStructErrors(t *testing.T) {
 	// []StructField or []byte value is a valid nested/raw
 	// struct (covered by TestClientNestedStruct).
 	if err := s.AddStructSymbol("MAIN.nested",
-		ads.Field("inner", ads.BIGTYPE, 42)); err == nil {
+		symbol.Field("inner", symbol.BIGTYPE, 42)); err == nil {
 		t.Error("AddStructSymbol with a non-image BIGTYPE value should fail")
 	}
 }

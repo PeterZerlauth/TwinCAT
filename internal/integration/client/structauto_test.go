@@ -8,31 +8,31 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/client"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // autoEntries builds the registry the auto tests serve.
 // Offsets follow the TC3 aligned layout: DINT@0, BOOL@4,
 // STRING(6)@5, REAL@12, total 16 bytes.
-func autoEntries() []ads.DataTypeEntry {
-	return []ads.DataTypeEntry{
+func autoEntries() []symbol.DataTypeEntry {
+	return []symbol.DataTypeEntry{
 		{
 			Version: 1, Name: "ST_Auto", TypeName: "ST_Auto",
-			Size: 16, BaseTypeId: ads.BIGTYPE,
-			SubEntries: []ads.DataTypeEntry{
-				{Name: "Counter", TypeName: "DINT", Size: 4, BaseTypeId: ads.DINT, Offset: 0},
-				{Name: "Flag", TypeName: "BOOL", Size: 1, BaseTypeId: ads.BOOL, Offset: 4},
-				{Name: "Name", TypeName: "STRING(6)", Size: 6, BaseTypeId: ads.STRING, Offset: 5},
-				{Name: "Scale", TypeName: "REAL", Size: 4, BaseTypeId: ads.REAL, Offset: 12},
+			Size: 16, BaseTypeId: symbol.BIGTYPE,
+			SubEntries: []symbol.DataTypeEntry{
+				{Name: "Counter", TypeName: "DINT", Size: 4, BaseTypeId: symbol.DINT, Offset: 0},
+				{Name: "Flag", TypeName: "BOOL", Size: 1, BaseTypeId: symbol.BOOL, Offset: 4},
+				{Name: "Name", TypeName: "STRING(6)", Size: 6, BaseTypeId: symbol.STRING, Offset: 5},
+				{Name: "Scale", TypeName: "REAL", Size: 4, BaseTypeId: symbol.REAL, Offset: 12},
 			},
 		},
 		{
 			Version: 1, Name: "ST_Pair", TypeName: "ST_Pair",
-			Size: 32, BaseTypeId: ads.BIGTYPE,
-			SubEntries: []ads.DataTypeEntry{
-				{Name: "A", TypeName: "ST_Auto", Size: 16, BaseTypeId: ads.BIGTYPE, Offset: 0},
-				{Name: "B", TypeName: "ST_Auto", Size: 16, BaseTypeId: ads.BIGTYPE, Offset: 16},
+			Size: 32, BaseTypeId: symbol.BIGTYPE,
+			SubEntries: []symbol.DataTypeEntry{
+				{Name: "A", TypeName: "ST_Auto", Size: 16, BaseTypeId: symbol.BIGTYPE, Offset: 0},
+				{Name: "B", TypeName: "ST_Auto", Size: 16, BaseTypeId: symbol.BIGTYPE, Offset: 16},
 			},
 		},
 	}
@@ -40,11 +40,11 @@ func autoEntries() []ads.DataTypeEntry {
 
 // autoFields declares MAIN.st's fields; the names must
 // match the ST_Auto registry entries.
-var autoFields = []ads.StructField{
-	ads.Field("Counter", ads.DINT, int32(7)),
-	ads.Field("Flag", ads.BOOL, true),
-	ads.StringField("Name", 6, "hi"),
-	ads.Field("Scale", ads.REAL, float32(2.5)),
+var autoFields = []symbol.StructField{
+	symbol.Field("Counter", symbol.DINT, int32(7)),
+	symbol.Field("Flag", symbol.BOOL, true),
+	symbol.StringField("Name", 6, "hi"),
+	symbol.Field("Scale", symbol.REAL, float32(2.5)),
 }
 
 // autoMember returns a decoded member's value by name.
@@ -133,7 +133,7 @@ func TestClientStructAutoNested(t *testing.T) {
 	binary.LittleEndian.PutUint32(pair[0:4], 1)   // A.Counter
 	binary.LittleEndian.PutUint32(pair[16:20], 2) // B.Counter
 	if _, err := s.Table().AddWithTypeName(
-		"MAIN.pair", ads.BIGTYPE, "ST_Pair", pair, true); err != nil {
+		"MAIN.pair", symbol.BIGTYPE, "ST_Pair", pair, true); err != nil {
 		t.Fatalf("AddWithTypeName pair: %v", err)
 	}
 	c := newTestClient(t, r)
@@ -210,12 +210,12 @@ func TestClientStructAutoErrors(t *testing.T) {
 // nestedPosFields: {SINT, {DINT,DINT,DINT}} — the nested
 // struct aligns to 4, so the aligned image is 16 bytes:
 // s@0, a@4, b@8, c@12.
-var nestedPosFields = []ads.StructField{
-	ads.Field("s", ads.SINT, int8(3)),
-	ads.NestedStructField("n", []ads.StructField{
-		ads.Field("a", ads.DINT, int32(1)),
-		ads.Field("b", ads.DINT, int32(2)),
-		ads.Field("c", ads.DINT, int32(3)),
+var nestedPosFields = []symbol.StructField{
+	symbol.Field("s", symbol.SINT, int8(3)),
+	symbol.NestedStructField("n", []symbol.StructField{
+		symbol.Field("a", symbol.DINT, int32(1)),
+		symbol.Field("b", symbol.DINT, int32(2)),
+		symbol.Field("c", symbol.DINT, int32(3)),
 	}),
 }
 
@@ -238,7 +238,7 @@ func TestClientNestedStruct(t *testing.T) {
 	if len(got) != 2 || got[0] != int8(3) {
 		t.Fatalf("ReadStruct = %v, want [3 nested]", got)
 	}
-	nested, ok := got[1].([]ads.StructField)
+	nested, ok := got[1].([]symbol.StructField)
 	if !ok || len(nested) != 3 {
 		t.Fatalf("nested = %v (%T), want 3 fields", got[1], got[1])
 	}

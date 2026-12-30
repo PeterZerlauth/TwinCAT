@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // symbolInfoReadSize is the read size requested for
@@ -81,7 +82,7 @@ func (c *Client) DeleteHandle(handle uint32) error {
 
 // ListSymbols returns the whole symbol table
 // (0xF00C then 0xF00B) and caches every entry.
-func (c *Client) ListSymbols() ([]ads.SymbolEntry, error) {
+func (c *Client) ListSymbols() ([]symbol.SymbolEntry, error) {
 	// How big is the blob?
 	infoReq := ads.ReadRequest{IGroup: ads.IGrpSymUploadInfo, Size: 8}
 	_, infoPayload, err := c.request(ads.CmdRead, infoReq.Encode())
@@ -116,7 +117,7 @@ func (c *Client) ListSymbols() ([]ads.SymbolEntry, error) {
 	if rr.Result != 0 {
 		return nil, ads.Check(rr.Result, "client.ListSymbols")
 	}
-	entries, err := ads.ParseSymbolEntries(rr.Data)
+	entries, err := symbol.ParseSymbolEntries(rr.Data)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +156,7 @@ func (c *Client) DataTypes() ([]uint32, error) {
 // ReadSymbol returns the info entry for one symbol.
 // Checks cache first (populated by ListSymbols), then
 // falls back to 0xF009 if not cached.
-func (c *Client) ReadSymbol(name string) (ads.SymbolEntry, error) {
+func (c *Client) ReadSymbol(name string) (symbol.SymbolEntry, error) {
 	// Check cache by name first (populated by ListSymbols).
 	c.stateMu.Lock()
 	if entry, ok := c.symInfoByName[name]; ok {
@@ -166,7 +167,7 @@ func (c *Client) ReadSymbol(name string) (ads.SymbolEntry, error) {
 
 	handle, err := c.CreateHandle(name)
 	if err != nil {
-		return ads.SymbolEntry{}, err
+		return symbol.SymbolEntry{}, err
 	}
 
 	// Check cache by handle.
@@ -188,22 +189,22 @@ func (c *Client) ReadSymbol(name string) (ads.SymbolEntry, error) {
 	_, respPayload, err := c.requestSplit(ads.CmdReadWrite, rwReq.EncodeHeader(), writeData)
 	if err != nil {
 		c.invalidateName(name)
-		return ads.SymbolEntry{}, err
+		return symbol.SymbolEntry{}, err
 	}
 	rwr, err := ads.ParseReadWriteResponse(respPayload)
 	if err != nil {
-		return ads.SymbolEntry{}, err
+		return symbol.SymbolEntry{}, err
 	}
 	if rwr.Result != 0 {
 		c.invalidateName(name)
-		return ads.SymbolEntry{}, ads.Check(rwr.Result, "client.ReadSymbol")
+		return symbol.SymbolEntry{}, ads.Check(rwr.Result, "client.ReadSymbol")
 	}
-	entries, err := ads.ParseSymbolEntries(rwr.Data)
+	entries, err := symbol.ParseSymbolEntries(rwr.Data)
 	if err != nil {
-		return ads.SymbolEntry{}, err
+		return symbol.SymbolEntry{}, err
 	}
 	if len(entries) == 0 {
-		return ads.SymbolEntry{}, fmt.Errorf("client: no symbol info for %q", name)
+		return symbol.SymbolEntry{}, fmt.Errorf("client: no symbol info for %q", name)
 	}
 
 	entry := entries[0]
@@ -217,8 +218,8 @@ func (c *Client) ReadSymbol(name string) (ads.SymbolEntry, error) {
 
 // DownloadSymbols registers symbol definitions on the
 // target (0xF00A), then clears the symbol caches.
-func (c *Client) DownloadSymbols(entries []ads.SymbolEntry) error {
-	blob := ads.EncodeSymbolEntries(entries)
+func (c *Client) DownloadSymbols(entries []symbol.SymbolEntry) error {
+	blob := symbol.EncodeSymbolEntries(entries)
 	req := ads.WriteRequest{IGroup: ads.IGrpSymDownload, Size: uint32(len(blob)), Data: blob}
 	_, respPayload, err := c.request(ads.CmdWrite, req.Encode())
 	if err != nil {
@@ -237,7 +238,7 @@ func (c *Client) DownloadSymbols(entries []ads.SymbolEntry) error {
 
 // symInfoFor returns the symbol info for name,
 // fetching it via ReadSymbol when not cached.
-func (c *Client) symInfoFor(name string) (ads.SymbolEntry, error) {
+func (c *Client) symInfoFor(name string) (symbol.SymbolEntry, error) {
 	// Name cache first: avoids a CreateHandle round-trip
 	// when ListSymbols already uploaded this symbol.
 	c.stateMu.Lock()
@@ -249,7 +250,7 @@ func (c *Client) symInfoFor(name string) (ads.SymbolEntry, error) {
 
 	handle, err := c.CreateHandle(name)
 	if err != nil {
-		return ads.SymbolEntry{}, err
+		return symbol.SymbolEntry{}, err
 	}
 	c.stateMu.Lock()
 	e, ok := c.symInfo[handle]

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // TestConstantsMatchCHeader pins ports and commands.
@@ -55,21 +56,21 @@ func TestDataTypesMatchADSDATATYPEID(t *testing.T) {
 		got  uint32
 		want uint32
 	}{
-		{"ads.VOID", ads.VOID, 0x00},
-		{"ads.INT", ads.INT, 0x02},
-		{"ads.DINT", ads.DINT, 0x03},
-		{"ads.REAL", ads.REAL, 0x04},
-		{"ads.LREAL", ads.LREAL, 0x05},
-		{"ads.SINT", ads.SINT, 0x10},
-		{"ads.BYTE", ads.BYTE, 0x11},
-		{"ads.WORD", ads.WORD, 0x12},
-		{"ads.DWORD", ads.DWORD, 0x13},
-		{"ads.LINT", ads.LINT, 0x14},
-		{"ads.LWORD", ads.LWORD, 0x15},
-		{"ads.STRING", ads.STRING, 0x1E},
-		{"ads.WSTRING", ads.WSTRING, 0x1F},
-		{"ads.BOOL", ads.BOOL, 0x21},
-		{"ads.BIGTYPE", ads.BIGTYPE, 0x41},
+		{"symbol.VOID", symbol.VOID, 0x00},
+		{"symbol.INT", symbol.INT, 0x02},
+		{"symbol.DINT", symbol.DINT, 0x03},
+		{"symbol.REAL", symbol.REAL, 0x04},
+		{"symbol.LREAL", symbol.LREAL, 0x05},
+		{"symbol.SINT", symbol.SINT, 0x10},
+		{"symbol.BYTE", symbol.BYTE, 0x11},
+		{"symbol.WORD", symbol.WORD, 0x12},
+		{"symbol.DWORD", symbol.DWORD, 0x13},
+		{"symbol.LINT", symbol.LINT, 0x14},
+		{"symbol.LWORD", symbol.LWORD, 0x15},
+		{"symbol.STRING", symbol.STRING, 0x1E},
+		{"symbol.WSTRING", symbol.WSTRING, 0x1F},
+		{"symbol.BOOL", symbol.BOOL, 0x21},
+		{"symbol.BIGTYPE", symbol.BIGTYPE, 0x41},
 	}
 	for _, c := range consts {
 		if c.got != c.want {

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 func TestNewServerInitialState(t *testing.T) {
@@ -80,21 +81,21 @@ func TestServerStateIsCopy(t *testing.T) {
 
 func TestServerAddSymbolAndSymbols(t *testing.T) {
 	s := NewServer("TESTSERVER", 851)
-	if err := s.AddSymbol("MAIN.byByte", ads.BYTE, []byte{42}); err != nil {
+	if err := s.AddSymbol("MAIN.byByte", symbol.BYTE, []byte{42}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddSymbol("MAIN.byWord", ads.WORD, []byte{0x02, 0x01}); err != nil {
+	if err := s.AddSymbol("MAIN.byWord", symbol.WORD, []byte{0x02, 0x01}); err != nil {
 		t.Fatal(err)
 	}
 	// AddSymbol's errors pass through unchanged.
-	if err := s.AddSymbol("MAIN.byByte", ads.BYTE, []byte{1}); err == nil {
+	if err := s.AddSymbol("MAIN.byByte", symbol.BYTE, []byte{1}); err == nil {
 		t.Fatal("duplicate AddSymbol should fail")
 	}
-	if err := s.AddReadOnlySymbol("MAIN.roWord", ads.WORD, []byte{0x02, 0x01}); err != nil {
+	if err := s.AddReadOnlySymbol("MAIN.roWord", symbol.WORD, []byte{0x02, 0x01}); err != nil {
 		t.Fatal(err)
 	}
 	// AddReadOnlySymbol's errors pass through too.
-	if err := s.AddReadOnlySymbol("MAIN.roWord", ads.WORD, []byte{0}); err == nil {
+	if err := s.AddReadOnlySymbol("MAIN.roWord", symbol.WORD, []byte{0}); err == nil {
 		t.Fatal("duplicate AddReadOnlySymbol should fail")
 	}
 
@@ -106,14 +107,14 @@ func TestServerAddSymbolAndSymbols(t *testing.T) {
 	if !ok {
 		t.Fatal("MAIN.byByte missing from Symbols()")
 	}
-	if got.DataType != ads.BYTE || !got.Writable || len(got.Value) != 1 || got.Value[0] != 42 {
+	if got.DataType != symbol.BYTE || !got.Writable || len(got.Value) != 1 || got.Value[0] != 42 {
 		t.Fatalf("MAIN.byByte = %+v", got)
 	}
 	ro, ok := syms["MAIN.roWord"]
 	if !ok {
 		t.Fatal("MAIN.roWord missing from Symbols()")
 	}
-	if ro.Writable || ro.Flags&ads.SymFlagReadOnly == 0 || ro.DataType != ads.WORD {
+	if ro.Writable || ro.Flags&symbol.SymFlagReadOnly == 0 || ro.DataType != symbol.WORD {
 		t.Fatalf("MAIN.roWord = %+v, want read-only WORD", ro)
 	}
 

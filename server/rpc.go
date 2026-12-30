@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // RPC invocation is a server-defined wire convention.
@@ -96,19 +97,19 @@ func cloneRpcParams(in []rpcParam) []rpcParam {
 // validateRpcParam checks one declared parameter.
 // allowVoid permits VOID as a return type only.
 func validateRpcParam(what string, p rpcParam, allowVoid bool) error {
-	if allowVoid && p.DataType == ads.VOID {
+	if allowVoid && p.DataType == symbol.VOID {
 		return nil
 	}
-	if p.DataType == ads.VOID {
+	if p.DataType == symbol.VOID {
 		return symError(ads.ErrDeviceInvalidParam.Code,
 			fmt.Sprintf("register rpc %s: VOID is only valid as the return type", what))
 	}
-	size, ok := ads.ArrayElemSize(p.DataType)
+	size, ok := symbol.ArrayElemSize(p.DataType)
 	if ok {
 		if p.Size != 0 && p.Size != size {
 			return symError(ads.ErrDeviceInvalidParam.Code,
 				fmt.Sprintf("register rpc %s: %s is fixed at %d bytes, size %d declared",
-					what, ads.DataTypeName(p.DataType), size, p.Size))
+					what, symbol.DataTypeName(p.DataType), size, p.Size))
 		}
 		return nil
 	}
@@ -154,23 +155,23 @@ func (s *Server) rpcMethodInfo(tail []byte, size uint32) ([]byte, error) {
 	if _, err := s.table.Get(path); err != nil {
 		return nil, err
 	}
-	decl := ads.RpcMethodInfo{
-		Ret: ads.RpcParamInfo{DataType: m.Ret.DataType, Size: rpcParamWireSize(m.Ret)},
-		In:  make([]ads.RpcParamInfo, 0, len(m.In)),
-		Out: make([]ads.RpcParamInfo, 0, len(m.Out)),
+	decl := symbol.RpcMethodInfo{
+		Ret: symbol.RpcParamInfo{DataType: m.Ret.DataType, Size: rpcParamWireSize(m.Ret)},
+		In:  make([]symbol.RpcParamInfo, 0, len(m.In)),
+		Out: make([]symbol.RpcParamInfo, 0, len(m.Out)),
 	}
 	for _, p := range m.In {
-		decl.In = append(decl.In, ads.RpcParamInfo{DataType: p.DataType, Size: rpcParamWireSize(p)})
+		decl.In = append(decl.In, symbol.RpcParamInfo{DataType: p.DataType, Size: rpcParamWireSize(p)})
 	}
 	for _, p := range m.Out {
-		decl.Out = append(decl.Out, ads.RpcParamInfo{DataType: p.DataType, Size: rpcParamWireSize(p)})
+		decl.Out = append(decl.Out, symbol.RpcParamInfo{DataType: p.DataType, Size: rpcParamWireSize(p)})
 	}
-	return clampRead(ads.EncodeRpcMethodInfo(decl), size), nil
+	return clampRead(symbol.EncodeRpcMethodInfo(decl), size), nil
 }
 
 // rpcParamWireSize reports a parameter's wire size.
 func rpcParamWireSize(p rpcParam) int {
-	if n, ok := ads.ArrayElemSize(p.DataType); ok {
+	if n, ok := symbol.ArrayElemSize(p.DataType); ok {
 		return n
 	}
 	return p.Size
@@ -207,7 +208,7 @@ func (s *Server) rpcCall(req ads.ReadWriteRequest) ([]byte, error) {
 	}
 	in := make([]any, len(args))
 	for i, a := range args {
-		v, err := ads.RpcDecodeParam(m.In[i].DataType, a)
+		v, err := symbol.RpcDecodeParam(m.In[i].DataType, a)
 		if err != nil {
 			return nil, symError(ads.ErrInvalidData.Code,
 				fmt.Sprintf("rpc call %s.%s: argument %d: %s", path, method, i, err))
@@ -232,23 +233,23 @@ func (s *Server) rpcCall(req ads.ReadWriteRequest) ([]byte, error) {
 	}
 	var b []byte
 	var retBytes []byte
-	if m.Ret.DataType != ads.VOID {
-		retBytes, err = ads.RpcEncodeParam(m.Ret.DataType, m.Ret.Size, ret)
+	if m.Ret.DataType != symbol.VOID {
+		retBytes, err = symbol.RpcEncodeParam(m.Ret.DataType, m.Ret.Size, ret)
 		if err != nil {
 			return nil, symError(ads.ErrInvalidData.Code,
 				fmt.Sprintf("rpc call %s.%s: return value: %s", path, method, err))
 		}
 	}
-	b = ads.AppendU32(b, uint32(len(retBytes)))
+	b = symbol.AppendU32(b, uint32(len(retBytes)))
 	b = append(b, retBytes...)
-	b = ads.AppendU32(b, uint32(len(m.Out)))
+	b = symbol.AppendU32(b, uint32(len(m.Out)))
 	for i, p := range m.Out {
-		ob, err := ads.RpcEncodeParam(p.DataType, p.Size, out[i])
+		ob, err := symbol.RpcEncodeParam(p.DataType, p.Size, out[i])
 		if err != nil {
 			return nil, symError(ads.ErrInvalidData.Code,
 				fmt.Sprintf("rpc call %s.%s: output %d: %s", path, method, i, err))
 		}
-		b = ads.AppendU32(b, uint32(len(ob)))
+		b = symbol.AppendU32(b, uint32(len(ob)))
 		b = append(b, ob...)
 	}
 	// A structured response must fit the read

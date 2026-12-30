@@ -4,30 +4,31 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // dataTypeTestServer adds a struct and an enum type.
 func dataTypeTestServer(t *testing.T) *Server {
 	t.Helper()
 	s := testServer(t)
-	st := ads.DataTypeEntry{
+	st := symbol.DataTypeEntry{
 		Name:       "ST_Person",
 		TypeName:   "ST_Person",
 		Size:       12,
 		BaseTypeId: 65, // ANY: struct base
-		SubEntries: []ads.DataTypeEntry{
-			{Name: "age", TypeName: "DINT", Size: 4, BaseTypeId: ads.DINT},
-			{Name: "id", TypeName: "DWORD", Size: 4, BaseTypeId: ads.DWORD},
-			{Name: "name", TypeName: "STRING", Size: 4, BaseTypeId: ads.STRING},
+		SubEntries: []symbol.DataTypeEntry{
+			{Name: "age", TypeName: "DINT", Size: 4, BaseTypeId: symbol.DINT},
+			{Name: "id", TypeName: "DWORD", Size: 4, BaseTypeId: symbol.DWORD},
+			{Name: "name", TypeName: "STRING", Size: 4, BaseTypeId: symbol.STRING},
 		},
 	}
-	en := ads.DataTypeEntry{
+	en := symbol.DataTypeEntry{
 		Name:       "E_Range",
 		TypeName:   "E_Range",
 		Size:       1,
-		BaseTypeId: ads.BYTE,
-		Flags:      ads.DTFlagEnum,
-		EnumValues: []ads.DataTypeEnumValue{
+		BaseTypeId: symbol.BYTE,
+		Flags:      symbol.DTFlagEnum,
+		EnumValues: []symbol.DataTypeEnumValue{
 			{Name: "low", Value: []byte{0}},
 			{Name: "high", Value: []byte{1}},
 		},
@@ -96,7 +97,7 @@ func TestDataTypeUploadBlob(t *testing.T) {
 	if uint32(len(data)) != dtSize {
 		t.Fatalf("blob length = %d, want %d", len(data), dtSize)
 	}
-	entries, err := ads.ParseDataTypeEntries(data)
+	entries, err := symbol.ParseDataTypeEntries(data)
 	if err != nil {
 		t.Fatalf("ParseDataTypeEntries: %v", err)
 	}
@@ -129,17 +130,17 @@ func TestDataTypeUploadChunked(t *testing.T) {
 	// One type only: a full-size first read must stop
 	// after it, and a resume must come back empty.
 	s := testServer(t)
-	st := ads.DataTypeEntry{
+	st := symbol.DataTypeEntry{
 		Name: "ST_Only", TypeName: "ST_Only", Size: 12,
 		BaseTypeId: 65,
-		SubEntries: []ads.DataTypeEntry{
-			{Name: "age", TypeName: "DINT", Size: 4, BaseTypeId: ads.DINT},
+		SubEntries: []symbol.DataTypeEntry{
+			{Name: "age", TypeName: "DINT", Size: 4, BaseTypeId: symbol.DINT},
 		},
 	}
 	if err := s.AddDataType(st); err != nil {
 		t.Fatalf("AddDataType: %v", err)
 	}
-	first := ads.DataTypeEntrySize(st)
+	first := symbol.DataTypeEntrySize(st)
 	_, resp := call(t, s, ads.CmdRead,
 		readPayload(ads.IGrpSymDTUpload, 0, uint32(first)))
 	data := rpcRespData(t, resp)
@@ -157,7 +158,7 @@ func TestDataTypeUploadChunked(t *testing.T) {
 
 func TestAddDataTypeValidation(t *testing.T) {
 	s := testServer(t)
-	ok := ads.DataTypeEntry{Name: "T", Size: 1}
+	ok := symbol.DataTypeEntry{Name: "T", Size: 1}
 	if err := s.AddDataType(ok); err != nil {
 		t.Fatalf("AddDataType: %v", err)
 	}
@@ -169,7 +170,7 @@ func TestAddDataTypeValidation(t *testing.T) {
 		t.Errorf("duplicate code = 0x%X, want 0x%X",
 			code, ads.ErrDeviceExists.Code)
 	}
-	err = s.AddDataType(ads.DataTypeEntry{})
+	err = s.AddDataType(symbol.DataTypeEntry{})
 	if err == nil {
 		t.Fatal("empty name accepted")
 	}

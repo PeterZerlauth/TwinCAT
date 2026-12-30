@@ -8,6 +8,7 @@ import (
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/client"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // ReadStructAuto/WriteStructAuto tests: the registry's
@@ -16,39 +17,39 @@ import (
 // autoTestEntries builds the test registry: ST_Auto (flat
 // struct), ST_Oouter (nested struct, array, enum member),
 // the array type and the enum type.
-func autoTestEntries() []ads.DataTypeEntry {
-	return []ads.DataTypeEntry{
+func autoTestEntries() []symbol.DataTypeEntry {
+	return []symbol.DataTypeEntry{
 		{
 			Version: 1, Name: "ST_Auto", TypeName: "ST_Auto",
-			Size: 20, BaseTypeId: ads.BIGTYPE,
-			SubEntries: []ads.DataTypeEntry{
-				{Name: "Counter", TypeName: "DINT", Size: 4, BaseTypeId: ads.DINT, Offset: 0},
-				{Name: "Flag", TypeName: "BOOL", Size: 1, BaseTypeId: ads.BOOL, Offset: 4},
-				{Name: "Scale", TypeName: "REAL", Size: 4, BaseTypeId: ads.REAL, Offset: 8},
-				{Name: "Name", TypeName: "STRING", Size: 6, BaseTypeId: ads.STRING, Offset: 12},
+			Size: 20, BaseTypeId: symbol.BIGTYPE,
+			SubEntries: []symbol.DataTypeEntry{
+				{Name: "Counter", TypeName: "DINT", Size: 4, BaseTypeId: symbol.DINT, Offset: 0},
+				{Name: "Flag", TypeName: "BOOL", Size: 1, BaseTypeId: symbol.BOOL, Offset: 4},
+				{Name: "Scale", TypeName: "REAL", Size: 4, BaseTypeId: symbol.REAL, Offset: 8},
+				{Name: "Name", TypeName: "STRING", Size: 6, BaseTypeId: symbol.STRING, Offset: 12},
 			},
 		},
 		{
 			Version: 1, Name: "ST_Oouter", TypeName: "ST_Oouter",
-			Size: 40, BaseTypeId: ads.BIGTYPE,
-			SubEntries: []ads.DataTypeEntry{
-				{Name: "Inner", TypeName: "ST_Auto", Size: 20, BaseTypeId: ads.BIGTYPE, Offset: 0},
-				{Name: "Code", TypeName: "DINT", Size: 4, BaseTypeId: ads.DINT, Offset: 20},
-				{Name: "Vals", TypeName: "ARRAY [0..2] OF DINT", Size: 12, BaseTypeId: ads.DINT, Offset: 24,
-					ArrayDim: []ads.DataTypeArrayDim{{LowerBound: 0, Elements: 3}}},
-				{Name: "Level", TypeName: "E_Level", Size: 1, BaseTypeId: ads.BYTE, Offset: 36,
-					Flags: ads.DTFlagEnum},
+			Size: 40, BaseTypeId: symbol.BIGTYPE,
+			SubEntries: []symbol.DataTypeEntry{
+				{Name: "Inner", TypeName: "ST_Auto", Size: 20, BaseTypeId: symbol.BIGTYPE, Offset: 0},
+				{Name: "Code", TypeName: "DINT", Size: 4, BaseTypeId: symbol.DINT, Offset: 20},
+				{Name: "Vals", TypeName: "ARRAY [0..2] OF DINT", Size: 12, BaseTypeId: symbol.DINT, Offset: 24,
+					ArrayDim: []symbol.DataTypeArrayDim{{LowerBound: 0, Elements: 3}}},
+				{Name: "Level", TypeName: "E_Level", Size: 1, BaseTypeId: symbol.BYTE, Offset: 36,
+					Flags: symbol.DTFlagEnum},
 			},
 		},
 		{
 			Version: 1, Name: "ARRAY [0..2] OF DINT", TypeName: "ARRAY [0..2] OF DINT",
-			Size: 12, BaseTypeId: ads.DINT,
-			ArrayDim: []ads.DataTypeArrayDim{{LowerBound: 0, Elements: 3}},
+			Size: 12, BaseTypeId: symbol.DINT,
+			ArrayDim: []symbol.DataTypeArrayDim{{LowerBound: 0, Elements: 3}},
 		},
 		{
 			Version: 1, Name: "E_Level", TypeName: "E_Level",
-			Size: 1, BaseTypeId: ads.BYTE, Flags: ads.DTFlagEnum,
-			EnumValues: []ads.DataTypeEnumValue{
+			Size: 1, BaseTypeId: symbol.BYTE, Flags: symbol.DTFlagEnum,
+			EnumValues: []symbol.DataTypeEnumValue{
 				{Name: "low", Value: []byte{0}},
 				{Name: "run", Value: []byte{1}},
 			},
@@ -73,7 +74,7 @@ var autoTestImage = []byte{
 
 // autoSymBlob is MAIN.auto's symbol info: type ST_Oouter.
 func autoSymBlob() []byte {
-	return symEntryBlob("MAIN.auto", "ST_Oouter", 2, 40, ads.BIGTYPE)
+	return symEntryBlob("MAIN.auto", "ST_Oouter", 2, 40, symbol.BIGTYPE)
 }
 
 // autoMember returns a decoded member's value by name.
@@ -90,7 +91,7 @@ func autoMember(t *testing.T, members []client.StructMember, name string) any {
 
 func TestReadStructAuto(t *testing.T) {
 	entries := autoTestEntries()
-	blob := ads.EncodeDataTypeEntries(entries)
+	blob := symbol.EncodeDataTypeEntries(entries)
 	c := dtTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
 			return nil
@@ -146,7 +147,7 @@ func TestReadStructAuto(t *testing.T) {
 
 func TestWriteStructAuto(t *testing.T) {
 	entries := autoTestEntries()
-	blob := ads.EncodeDataTypeEntries(entries)
+	blob := symbol.EncodeDataTypeEntries(entries)
 	var written []byte
 	var writeHits int32
 	c := dtTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
@@ -210,7 +211,7 @@ func TestWriteStructAuto(t *testing.T) {
 func TestWriteStructAutoPartial(t *testing.T) {
 	// Members left out keep their zero image.
 	entries := autoTestEntries()
-	blob := ads.EncodeDataTypeEntries(entries)
+	blob := symbol.EncodeDataTypeEntries(entries)
 	var written []byte
 	c := dtTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		switch hdr.CmdId {
@@ -248,7 +249,7 @@ func TestWriteStructAutoPartial(t *testing.T) {
 
 func TestReadStructAutoErrors(t *testing.T) {
 	entries := autoTestEntries()
-	blob := ads.EncodeDataTypeEntries(entries)
+	blob := symbol.EncodeDataTypeEntries(entries)
 
 	// A symbol whose type is not in the registry fails.
 	missing := dtTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
@@ -261,7 +262,7 @@ func TestReadStructAutoErrors(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.auto", "ST_Missing", 2, 40, ads.BIGTYPE))}
+				symEntryBlob("MAIN.auto", "ST_Missing", 2, 40, symbol.BIGTYPE))}
 		case ads.IGrpSymUploadInfo2:
 			return &fakeResp{payload: readDataPayload(dtInfoPayload(uint32(len(entries)), blob))}
 		case ads.IGrpSymDTUpload:
@@ -287,7 +288,7 @@ func TestReadStructAutoErrors(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.n", "DINT", 2, 4, ads.DINT))}
+				symEntryBlob("MAIN.n", "DINT", 2, 4, symbol.DINT))}
 		}
 		return nil
 	})
@@ -306,26 +307,26 @@ func TestReadStructAutoErrors(t *testing.T) {
 			return &fakeResp{payload: readDataPayload(u32LE(2))}
 		case ads.IGrpSymInfoByNameEx:
 			return &fakeResp{payload: readDataPayload(
-				symEntryBlob("MAIN.auto", "ST_Auto", 2, 20, ads.BIGTYPE))}
+				symEntryBlob("MAIN.auto", "ST_Auto", 2, 20, symbol.BIGTYPE))}
 		case ads.IGrpSymUploadInfo2:
 			return &fakeResp{payload: readDataPayload(
-				dtInfoPayload(1, ads.EncodeDataTypeEntries([]ads.DataTypeEntry{
+				dtInfoPayload(1, symbol.EncodeDataTypeEntries([]symbol.DataTypeEntry{
 					{
 						Version: 1, Name: "ST_Auto", TypeName: "ST_Auto",
-						Size: 20, BaseTypeId: ads.BIGTYPE,
-						SubEntries: []ads.DataTypeEntry{
-							{Name: "Counter", TypeName: "DINT", Size: 4, BaseTypeId: ads.DINT, Offset: 100},
+						Size: 20, BaseTypeId: symbol.BIGTYPE,
+						SubEntries: []symbol.DataTypeEntry{
+							{Name: "Counter", TypeName: "DINT", Size: 4, BaseTypeId: symbol.DINT, Offset: 100},
 						},
 					},
 				})))}
 		case ads.IGrpSymDTUpload:
 			return &fakeResp{payload: readDataPayload(
-				ads.EncodeDataTypeEntries([]ads.DataTypeEntry{
+				symbol.EncodeDataTypeEntries([]symbol.DataTypeEntry{
 					{
 						Version: 1, Name: "ST_Auto", TypeName: "ST_Auto",
-						Size: 20, BaseTypeId: ads.BIGTYPE,
-						SubEntries: []ads.DataTypeEntry{
-							{Name: "Counter", TypeName: "DINT", Size: 4, BaseTypeId: ads.DINT, Offset: 100},
+						Size: 20, BaseTypeId: symbol.BIGTYPE,
+						SubEntries: []symbol.DataTypeEntry{
+							{Name: "Counter", TypeName: "DINT", Size: 4, BaseTypeId: symbol.DINT, Offset: 100},
 						},
 					},
 				}))}
@@ -342,7 +343,7 @@ func TestReadStructAutoErrors(t *testing.T) {
 
 func TestWriteStructAutoErrors(t *testing.T) {
 	entries := autoTestEntries()
-	blob := ads.EncodeDataTypeEntries(entries)
+	blob := symbol.EncodeDataTypeEntries(entries)
 	c := dtTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		if hdr.CmdId != ads.CmdRead {
 			return nil

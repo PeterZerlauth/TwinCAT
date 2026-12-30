@@ -21,6 +21,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/router"
 	"github.com/PeterZerlauth/TwinCAT/server"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 const (
@@ -83,25 +84,25 @@ func startGoServer(t *testing.T, r *router.Router, fileDir string, procs bool) *
 	if procs {
 		s.SetProcessSpawning(true)
 	}
-	if err := s.AddSymbol("MAIN.nCounter", ads.DINT, []byte{42, 0, 0, 0}); err != nil {
+	if err := s.AddSymbol("MAIN.nCounter", symbol.DINT, []byte{42, 0, 0, 0}); err != nil {
 		t.Fatalf("AddSymbol MAIN.nCounter: %v", err)
 	}
-	if err := s.AddSymbol("MAIN.byFlag", ads.BOOL, []byte{1}); err != nil {
+	if err := s.AddSymbol("MAIN.byFlag", symbol.BOOL, []byte{1}); err != nil {
 		t.Fatalf("AddSymbol MAIN.byFlag: %v", err)
 	}
-	if err := s.AddReadOnlySymbol("MAIN.roConst", ads.WORD, []byte{0x02, 0x01}); err != nil {
+	if err := s.AddReadOnlySymbol("MAIN.roConst", symbol.WORD, []byte{0x02, 0x01}); err != nil {
 		t.Fatalf("AddReadOnlySymbol MAIN.roConst: %v", err)
 	}
 	// BIGTYPE: a raw little-endian memory image.
-	if err := s.AddSymbol("MAIN.pt", ads.BIGTYPE, []byte{1, 2, 3, 4}); err != nil {
+	if err := s.AddSymbol("MAIN.pt", symbol.BIGTYPE, []byte{1, 2, 3, 4}); err != nil {
 		t.Fatalf("AddSymbol MAIN.pt: %v", err)
 	}
 	// STRING/WSTRING: fixed NUL-terminated buffers; the
 	// buffer length IS the wire size (mirrors server tests).
-	if err := s.AddSymbol("MAIN.greeting", ads.STRING, []byte("hello\x00\x00")); err != nil {
+	if err := s.AddSymbol("MAIN.greeting", symbol.STRING, []byte("hello\x00\x00")); err != nil {
 		t.Fatalf("AddSymbol MAIN.greeting: %v", err)
 	}
-	if err := s.AddSymbol("MAIN.wname", ads.WSTRING, []byte{0x68, 0x00, 0x69, 0x00, 0x00, 0x00}); err != nil {
+	if err := s.AddSymbol("MAIN.wname", symbol.WSTRING, []byte{0x68, 0x00, 0x69, 0x00, 0x00, 0x00}); err != nil {
 		t.Fatalf("AddSymbol MAIN.wname: %v", err)
 	}
 

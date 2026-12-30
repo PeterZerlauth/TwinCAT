@@ -5,7 +5,7 @@ package realtc
 import (
 	"testing"
 
-	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // TestCreateHandleRelease: 0xF003 resolve + 0xF006 release.
@@ -25,7 +25,7 @@ func TestReadSymbol(t *testing.T) {
 		t.Fatal("empty symbol name")
 	}
 	t.Logf("%s: type=%s size=%d dt=%s", e.Name, e.Type, e.Size,
-		ads.DataTypeName(e.DataType))
+		symbol.DataTypeName(e.DataType))
 }
 
 // TestListSymbols: symbol table upload (0xF00B/0xF00C).

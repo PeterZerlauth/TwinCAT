@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // valueTypeFor maps the 11 scalar Go types to
@@ -13,27 +13,27 @@ func valueTypeFor[T any]() (uint32, uint32, bool) {
 	var t T
 	switch any(t).(type) {
 	case bool:
-		return ads.BOOL, 1, true
+		return symbol.BOOL, 1, true
 	case int8:
-		return ads.SINT, 1, true
+		return symbol.SINT, 1, true
 	case int16:
-		return ads.INT, 2, true
+		return symbol.INT, 2, true
 	case int32:
-		return ads.DINT, 4, true
+		return symbol.DINT, 4, true
 	case int64:
-		return ads.LINT, 8, true
+		return symbol.LINT, 8, true
 	case uint8:
-		return ads.BYTE, 1, true
+		return symbol.BYTE, 1, true
 	case uint16:
-		return ads.WORD, 2, true
+		return symbol.WORD, 2, true
 	case uint32:
-		return ads.DWORD, 4, true
+		return symbol.DWORD, 4, true
 	case uint64:
-		return ads.LWORD, 8, true
+		return symbol.LWORD, 8, true
 	case float32:
-		return ads.REAL, 4, true
+		return symbol.REAL, 4, true
 	case float64:
-		return ads.LREAL, 8, true
+		return symbol.LREAL, 8, true
 	default:
 		return 0, 0, false
 	}
@@ -41,21 +41,21 @@ func valueTypeFor[T any]() (uint32, uint32, bool) {
 
 // valueEntry resolves name and verifies the
 // symbol's type and size match T exactly.
-func valueEntry[T any](c *Client, name string) (ads.SymbolEntry, uint32, error) {
+func valueEntry[T any](c *Client, name string) (symbol.SymbolEntry, uint32, error) {
 	dt, size, ok := valueTypeFor[T]()
 	if !ok {
 		var zero T
-		return ads.SymbolEntry{}, 0, fmt.Errorf("client: unsupported value type %T", zero)
+		return symbol.SymbolEntry{}, 0, fmt.Errorf("client: unsupported value type %T", zero)
 	}
 	entry, err := c.symInfoFor(name)
 	if err != nil {
-		return ads.SymbolEntry{}, 0, err
+		return symbol.SymbolEntry{}, 0, err
 	}
 	if entry.DataType != dt || entry.Size != size {
-		return ads.SymbolEntry{}, 0, fmt.Errorf(
+		return symbol.SymbolEntry{}, 0, fmt.Errorf(
 			"client: %s is %s (%d bytes), want %s (%d bytes)",
-			name, ads.DataTypeName(entry.DataType), entry.Size,
-			ads.DataTypeName(dt), size)
+			name, symbol.DataTypeName(entry.DataType), entry.Size,
+			symbol.DataTypeName(dt), size)
 	}
 	return entry, dt, nil
 }
@@ -92,7 +92,7 @@ func readScalarValue[T any](c *Client, name string) (T, error) {
 	if err != nil {
 		return zero, err
 	}
-	decoded, err := ads.DecodeValue(dt, data)
+	decoded, err := symbol.DecodeValue(dt, data)
 	if err != nil {
 		return zero, err
 	}
@@ -110,9 +110,9 @@ func readPlcStringValue[T any](c *Client, name string, rv reflect.Value) (T, err
 	if err != nil {
 		return zero, err
 	}
-	if entry.DataType != ads.STRING && entry.DataType != ads.WSTRING {
+	if entry.DataType != symbol.STRING && entry.DataType != symbol.WSTRING {
 		return zero, fmt.Errorf("client: %s is %s, want STRING or WSTRING",
-			name, ads.DataTypeName(entry.DataType))
+			name, symbol.DataTypeName(entry.DataType))
 	}
 	// The upload's IOffset is not always a handle (TC3
 	// reports addresses); resolve the real one via 0xF003.
@@ -124,7 +124,7 @@ func readPlcStringValue[T any](c *Client, name string, rv reflect.Value) (T, err
 	if err != nil {
 		return zero, err
 	}
-	decoded, err := ads.DecodeValue(entry.DataType, data)
+	decoded, err := symbol.DecodeValue(entry.DataType, data)
 	if err != nil {
 		return zero, err
 	}
@@ -159,7 +159,7 @@ func writeScalarValue[T any](c *Client, name string, v T) error {
 	if err != nil {
 		return err
 	}
-	data, err := ads.EncodeValue(dt, v)
+	data, err := symbol.EncodeValue(dt, v)
 	if err != nil {
 		return err
 	}
@@ -178,13 +178,13 @@ func writePlcString(c *Client, name string, s string) error {
 	}
 	var data []byte
 	switch entry.DataType {
-	case ads.STRING:
-		data, err = ads.EncodePlcString(s, int(entry.Size))
-	case ads.WSTRING:
-		data, err = ads.EncodePlcWString(s, int(entry.Size))
+	case symbol.STRING:
+		data, err = symbol.EncodePlcString(s, int(entry.Size))
+	case symbol.WSTRING:
+		data, err = symbol.EncodePlcWString(s, int(entry.Size))
 	default:
 		return fmt.Errorf("client: %s is %s, want STRING or WSTRING",
-			name, ads.DataTypeName(entry.DataType))
+			name, symbol.DataTypeName(entry.DataType))
 	}
 	if err != nil {
 		return err

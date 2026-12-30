@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // dtChunkSize is the chunk size for chunked data type
@@ -44,7 +45,7 @@ func (c *Client) readUploadInfo() (ads.UploadInfo, error) {
 // 0xF00E type blob. Servers without a type registry yield
 // no entries. Large blobs are read in chunks, resuming by
 // entry index.
-func (c *Client) ListDataTypes() ([]ads.DataTypeEntry, error) {
+func (c *Client) ListDataTypes() ([]symbol.DataTypeEntry, error) {
 	info, err := c.readUploadInfo()
 	if err != nil {
 		return nil, err
@@ -63,7 +64,7 @@ func (c *Client) ListDataTypes() ([]ads.DataTypeEntry, error) {
 		if err != nil {
 			return nil, err
 		}
-		entries, err := ads.ParseDataTypeEntries(data)
+		entries, err := symbol.ParseDataTypeEntries(data)
 		if err != nil {
 			return nil, err
 		}
@@ -77,7 +78,7 @@ func (c *Client) ListDataTypes() ([]ads.DataTypeEntry, error) {
 
 	// Chunked: the offset's high bit marks a resume; the
 	// low 31 bits carry the first entry index.
-	var entries []ads.DataTypeEntry
+	var entries []symbol.DataTypeEntry
 	parsed := uint32(0)
 	for parsed < info.DataTypeCount {
 		req := ads.ReadRequest{
@@ -91,7 +92,7 @@ func (c *Client) ListDataTypes() ([]ads.DataTypeEntry, error) {
 		if err != nil {
 			return nil, err
 		}
-		chunk, err := ads.ParseDataTypeEntries(data)
+		chunk, err := symbol.ParseDataTypeEntries(data)
 		if err != nil {
 			return nil, err
 		}

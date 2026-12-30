@@ -18,6 +18,7 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/router"
 	"github.com/PeterZerlauth/TwinCAT/server"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // startCmdStack runs an in-process router + server pair.
@@ -98,7 +99,7 @@ func TestAdstoolVar(t *testing.T) {
 	bin := adstoolBin(t)
 	gw, target, _ := startCmdStack(t, func(s *server.Server) {
 		// DWORD 42 as a little-endian wire image.
-		err := s.AddSymbol("MAIN.dword", ads.DWORD, []byte{42, 0, 0, 0})
+		err := s.AddSymbol("MAIN.dword", symbol.DWORD, []byte{42, 0, 0, 0})
 		if err != nil {
 			t.Fatalf("add symbol: %v", err)
 		}

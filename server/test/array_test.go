@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // arrayImage is the wire image of three DINTs.
@@ -18,14 +19,14 @@ var arrayImage = []byte{
 func TestAddArraySymbol(t *testing.T) {
 	s := testServer(t)
 	// The array lands on handle 6.
-	if err := s.AddArraySymbol("MAIN.arrDInt", ads.DINT, []any{int32(7), int32(8), int32(9)}); err != nil {
+	if err := s.AddArraySymbol("MAIN.arrDInt", symbol.DINT, []any{int32(7), int32(8), int32(9)}); err != nil {
 		t.Fatalf("AddArraySymbol: %v", err)
 	}
 	sym, err := s.Table().Get("MAIN.arrDInt")
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if sym.DataType != ads.BIGTYPE {
+	if sym.DataType != symbol.BIGTYPE {
 		t.Errorf("DataType = 0x%X, want BIGTYPE (arrays are BIGTYPE symbols on the wire)", sym.DataType)
 	}
 	if sym.Handle != 6 {
@@ -69,7 +70,7 @@ func TestAddArraySymbol(t *testing.T) {
 
 func TestAddReadOnlyArraySymbol(t *testing.T) {
 	s := testServer(t)
-	if err := s.AddReadOnlyArraySymbol("MAIN.roArr", ads.WORD, []any{uint16(1), uint16(2)}); err != nil {
+	if err := s.AddReadOnlyArraySymbol("MAIN.roArr", symbol.WORD, []any{uint16(1), uint16(2)}); err != nil {
 		t.Fatalf("AddReadOnlyArraySymbol: %v", err)
 	}
 	sym, err := s.Table().Get("MAIN.roArr")
@@ -79,7 +80,7 @@ func TestAddReadOnlyArraySymbol(t *testing.T) {
 	if sym.Writable {
 		t.Errorf("Writable = true, want false")
 	}
-	if sym.Flags&ads.SymFlagReadOnly == 0 {
+	if sym.Flags&symbol.SymFlagReadOnly == 0 {
 		t.Errorf("Flags = 0x%X, want the read-only flag", sym.Flags)
 	}
 	// Writes are rejected with ACCESS_DENIED.
@@ -91,11 +92,11 @@ func TestAddReadOnlyArraySymbol(t *testing.T) {
 
 func TestAddArraySymbolTableAPI(t *testing.T) {
 	s := testServer(t)
-	sym, err := s.Table().AddArraySymbol("MAIN.arrBool", ads.BOOL, []any{true, false, true}, false)
+	sym, err := s.Table().AddArraySymbol("MAIN.arrBool", symbol.BOOL, []any{true, false, true}, false)
 	if err != nil {
 		t.Fatalf("AddArraySymbol: %v", err)
 	}
-	if sym.DataType != ads.BIGTYPE || sym.Writable {
+	if sym.DataType != symbol.BIGTYPE || sym.Writable {
 		t.Errorf("symbol = %+v, want BIGTYPE, read-only", sym)
 	}
 	if !bytes.Equal(sym.Value, []byte{1, 0, 1}) {
@@ -113,7 +114,7 @@ func TestAddArraySymbolErrors(t *testing.T) {
 		{
 			"string element type",
 			func() error {
-				_, err := s.Table().AddArraySymbol("MAIN.a", ads.STRING, []any{"hi"}, true)
+				_, err := s.Table().AddArraySymbol("MAIN.a", symbol.STRING, []any{"hi"}, true)
 				return err
 			},
 			ads.ErrDeviceInvalidParam.Code,
@@ -129,17 +130,17 @@ func TestAddArraySymbolErrors(t *testing.T) {
 		{
 			"empty name",
 			func() error {
-				return s.AddArraySymbol("", ads.DINT, []any{int32(1)})
+				return s.AddArraySymbol("", symbol.DINT, []any{int32(1)})
 			},
 			ads.ErrDeviceInvalidParam.Code,
 		},
 		{
 			"duplicate name",
 			func() error {
-				if err := s.AddArraySymbol("MAIN.dup", ads.DINT, []any{int32(1)}); err != nil {
+				if err := s.AddArraySymbol("MAIN.dup", symbol.DINT, []any{int32(1)}); err != nil {
 					t.Fatalf("first add: %v", err)
 				}
-				return s.AddArraySymbol("MAIN.dup", ads.DINT, []any{int32(2)})
+				return s.AddArraySymbol("MAIN.dup", symbol.DINT, []any{int32(2)})
 			},
 			ads.ErrDeviceExists.Code,
 		},

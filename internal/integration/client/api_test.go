@@ -11,6 +11,7 @@ import (
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/client"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 func TestClientFullAPIMatrix(t *testing.T) {
@@ -138,9 +139,9 @@ func TestClientFullAPIMatrix(t *testing.T) {
 		size   uint32
 		dtype  uint32
 	}{
-		"MAIN.nCounter": {1, 4, ads.DINT},
-		"MAIN.byFlag":   {2, 1, ads.BOOL},
-		"MAIN.roConst":  {3, 2, ads.WORD},
+		"MAIN.nCounter": {1, 4, symbol.DINT},
+		"MAIN.byFlag":   {2, 1, symbol.BOOL},
+		"MAIN.roConst":  {3, 2, symbol.WORD},
 	} {
 		e, err := c.ReadSymbol(name)
 		if err != nil {

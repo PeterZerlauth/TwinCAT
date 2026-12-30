@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // RegisterRpc tests.
@@ -22,8 +23,8 @@ func TestRegisterRpcSum(t *testing.T) {
 		func(a, b int32) int32 { return a + b }); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	a, _ := ads.RpcEncodeParam(ads.DINT, 0, int32(3))
-	b, _ := ads.RpcEncodeParam(ads.DINT, 0, int32(4))
+	a, _ := symbol.RpcEncodeParam(symbol.DINT, 0, int32(3))
+	b, _ := symbol.RpcEncodeParam(symbol.DINT, 0, int32(4))
 	data := rpcReflectCall(t, s, "MAIN.calc", "Sum", a, b)
 	// {retLen=4, int32 7, outCount=0}
 	if u32At(data, 0) != 4 {
@@ -55,7 +56,7 @@ func TestRegisterRpcVoid(t *testing.T) {
 		func(a int32) {}); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	a, _ := ads.RpcEncodeParam(ads.DINT, 0, int32(1))
+	a, _ := symbol.RpcEncodeParam(symbol.DINT, 0, int32(1))
 	data := rpcReflectCall(t, s, "MAIN.calc", "Touch", a)
 	// {retLen=0, outCount=0}
 	if len(data) != 8 || u32At(data, 0) != 0 || u32At(data, 4) != 0 {
@@ -79,9 +80,9 @@ func TestRegisterRpcTypeMapping(t *testing.T) {
 		t.Fatal("method not registered")
 	}
 	want := []uint32{
-		ads.BOOL, ads.SINT, ads.INT, ads.DINT, ads.LINT,
-		ads.BYTE, ads.WORD, ads.DWORD, ads.LWORD,
-		ads.REAL, ads.LREAL,
+		symbol.BOOL, symbol.SINT, symbol.INT, symbol.DINT, symbol.LINT,
+		symbol.BYTE, symbol.WORD, symbol.DWORD, symbol.LWORD,
+		symbol.REAL, symbol.LREAL,
 	}
 	if len(m.In) != len(want) {
 		t.Fatalf("declared %d inputs, want %d", len(m.In), len(want))
@@ -91,12 +92,12 @@ func TestRegisterRpcTypeMapping(t *testing.T) {
 			t.Errorf("input %d: DataType = 0x%X, want 0x%X", i, m.In[i].DataType, dt)
 		}
 	}
-	if m.Ret.DataType != ads.LREAL {
-		t.Errorf("Ret.DataType = 0x%X, want 0x%X (LREAL)", m.Ret.DataType, ads.LREAL)
+	if m.Ret.DataType != symbol.LREAL {
+		t.Errorf("Ret.DataType = 0x%X, want 0x%X (LREAL)", m.Ret.DataType, symbol.LREAL)
 	}
 	// Full round trip with every argument type.
 	enc := func(dt uint32, v any) []byte {
-		b, err := ads.RpcEncodeParam(dt, 0, v)
+		b, err := symbol.RpcEncodeParam(dt, 0, v)
 		if err != nil {
 			t.Fatalf("encode 0x%X: %v", dt, err)
 		}
@@ -131,10 +132,10 @@ func TestRegisterRpcNamedTypes(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 	m := s.lookupRpcMethod("MAIN.calc", "Double")
-	if m == nil || m.In[0].DataType != ads.DINT || m.Ret.DataType != ads.DINT {
+	if m == nil || m.In[0].DataType != symbol.DINT || m.Ret.DataType != symbol.DINT {
 		t.Fatalf("named type not mapped to DINT: %+v", m)
 	}
-	a, _ := ads.RpcEncodeParam(ads.DINT, 0, int32(21))
+	a, _ := symbol.RpcEncodeParam(symbol.DINT, 0, int32(21))
 	data := rpcReflectCall(t, s, "MAIN.calc", "Double", a)
 	if u32At(data, 0) != 4 || u32At(data, 4) != 42 {
 		t.Errorf("data = %v, want {4, 42}", data[:8])
@@ -192,11 +193,11 @@ func TestRegisterRpcStringArray(t *testing.T) {
 	type Name80 [81]byte // STRING(80): 81 bytes = 80 chars + NUL
 	greet := func(in Name80) Name80 {
 		var out Name80
-		name, err := ads.DecodePlcString(in[:])
+		name, err := symbol.DecodePlcString(in[:])
 		if err != nil {
 			return out
 		}
-		enc, err := ads.EncodePlcString("hi "+name, len(out)) // "hi Alice" fits easily in 80 chars
+		enc, err := symbol.EncodePlcString("hi "+name, len(out)) // "hi Alice" fits easily in 80 chars
 		if err != nil {
 			return out
 		}
@@ -211,14 +212,14 @@ func TestRegisterRpcStringArray(t *testing.T) {
 	if m == nil {
 		t.Fatal("method not registered")
 	}
-	if m.In[0].DataType != ads.STRING || m.In[0].Size != 81 {
+	if m.In[0].DataType != symbol.STRING || m.In[0].Size != 81 {
 		t.Errorf("input decl = (DT 0x%X, size %d), want (STRING, 81)", m.In[0].DataType, m.In[0].Size)
 	}
-	if m.Ret.DataType != ads.STRING || m.Ret.Size != 81 {
+	if m.Ret.DataType != symbol.STRING || m.Ret.Size != 81 {
 		t.Errorf("return decl = (DT 0x%X, size %d), want (STRING, 81)", m.Ret.DataType, m.Ret.Size)
 	}
 
-	arg, err := ads.RpcEncodeParam(ads.STRING, 81, "Alice")
+	arg, err := symbol.RpcEncodeParam(symbol.STRING, 81, "Alice")
 	if err != nil {
 		t.Fatalf("encode arg: %v", err)
 	}
@@ -226,7 +227,7 @@ func TestRegisterRpcStringArray(t *testing.T) {
 	if got := u32At(data, 0); got != 81 {
 		t.Fatalf("retLen = %d, want 81", got)
 	}
-	if got, err := ads.DecodePlcString(data[4:85]); err != nil || got != "hi Alice" {
+	if got, err := symbol.DecodePlcString(data[4:85]); err != nil || got != "hi Alice" {
 		t.Errorf("return = %q, %v; want %q", got, err, "hi Alice")
 	}
 }
@@ -245,14 +246,14 @@ func TestRegisterRpcWStringArray(t *testing.T) {
 	if m == nil {
 		t.Fatal("method not registered")
 	}
-	if m.In[0].DataType != ads.WSTRING || m.In[0].Size != 82 {
+	if m.In[0].DataType != symbol.WSTRING || m.In[0].Size != 82 {
 		t.Errorf("input decl = (DT 0x%X, size %d), want (WSTRING, 82)", m.In[0].DataType, m.In[0].Size)
 	}
-	if m.Ret.DataType != ads.WSTRING || m.Ret.Size != 82 {
+	if m.Ret.DataType != symbol.WSTRING || m.Ret.Size != 82 {
 		t.Errorf("return decl = (DT 0x%X, size %d), want (WSTRING, 82)", m.Ret.DataType, m.Ret.Size)
 	}
 
-	arg, err := ads.RpcEncodeParam(ads.WSTRING, 82, "héllo")
+	arg, err := symbol.RpcEncodeParam(symbol.WSTRING, 82, "héllo")
 	if err != nil {
 		t.Fatalf("encode arg: %v", err)
 	}
@@ -260,7 +261,7 @@ func TestRegisterRpcWStringArray(t *testing.T) {
 	if got := u32At(data, 0); got != 82 {
 		t.Fatalf("retLen = %d, want 82", got)
 	}
-	if got, err := ads.DecodePlcWString(data[4:86]); err != nil || got != "héllo" {
+	if got, err := symbol.DecodePlcWString(data[4:86]); err != nil || got != "héllo" {
 		t.Errorf("return = %q, %v; want %q", got, err, "héllo")
 	}
 }

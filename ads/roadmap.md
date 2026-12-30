@@ -3,6 +3,12 @@
 The single source of truth for AMS/ADS framing, constants and codec.
 **Stdlib only.** Imported by `client/`, `router/`, `server/`.
 
+> **Split (2026-12-30):** the symbol/value/data-type domain (`symbol.go`,
+> `symbol_value.go`, `datatype.go`, `struct.go`, `reflect.go`, `arr.go`,
+> `plcstring.go`, `rpc.go`, `rpcinfo.go`, the type codes, `SymFlag*`) moved to
+> a new top-level `symbol/` package; `ads/` keeps the pure wire protocol.
+> Sections below describing those files now refer to `symbol/`.
+
 Design rules (from the project ground rules):
 - Flat: one type / one concern per file, no deep nesting, no closures.
 - Pure functions where possible (encode/decode, parse/format) → trivially unit-testable.

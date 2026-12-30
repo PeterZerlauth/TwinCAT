@@ -70,11 +70,11 @@ timeout `ads.DefaultTimeout` (5 s).
 | `WriteValue[T any](c *Client, name string, v T) error` | Generic typed write. |
 | `ReadArray(name string, elemDT uint32) ([]any, error)` | Read a fixed-size array element-wise. |
 | `WriteArray(name string, elemDT uint32, values []any) error` | Write a fixed-size array. |
-| `ReadStruct(name string, fields ...ads.StructField) ([]any, error)` | Read a BIGTYPE struct as positional members under the client's pack mode; fields may nest (`ads.NestedStructField`) or carry a raw sub-image. |
-| `WriteStruct(name string, fields ...ads.StructField) error` | Write a BIGTYPE struct (same layout and nesting). |
+| `ReadStruct(name string, fields ...symbol.StructField) ([]any, error)` | Read a BIGTYPE struct as positional members under the client's pack mode; fields may nest (`symbol.NestedStructField`) or carry a raw sub-image. |
+| `WriteStruct(name string, fields ...symbol.StructField) error` | Write a BIGTYPE struct (same layout and nesting). |
 | `ReadStructAuto(name string) ([]StructMember, error)` | Decode a struct from the server's 0xF00E data type registry — no positional field spec; nested members are `[]StructMember`. |
 | `WriteStructAuto(name string, members []StructMember) error` | Encode members onto the registry layout by name and write the whole image; every other byte — unmentioned members, padding, a function block's implicit prologue — is written as zero. |
-| `SetPackMode(layout ads.StructLayout)` | Set the layout `ReadStruct`/`WriteStruct` use; default `LayoutAligned` (TC3), `LayoutPacked` for pack_mode '0'/'1' DUTs. |
+| `SetPackMode(layout symbol.StructLayout)` | Set the layout `ReadStruct`/`WriteStruct` use; default `LayoutAligned` (TC3), `LayoutPacked` for pack_mode '0'/'1' DUTs. |
 | `ReadReflect(name string, ptr any) error` | Read into a Go value (non-nil pointer) under the client's pack mode; the symbol's type and size must match the target's layout. |
 | `WriteReflect(name string, value any) error` | Write a Go value (pointer or plain); encoded by its type's layout under the client's pack mode. |
 
@@ -86,7 +86,7 @@ or `ReadReflect`/`WriteReflect` to move whole Go types across the wire.
 They are package-level functions rather than methods because Go does not
 allow type parameters on methods (same shape as `binary.Read`).
 Structs default to the TC3-aligned layout; a `pack_mode` '0'/'1' DUT needs
-`SetPackMode(ads.LayoutPacked)`. `ReadStructAuto`/`WriteStructAuto` follow
+`SetPackMode(symbol.LayoutPacked)`. `ReadStructAuto`/`WriteStructAuto` follow
 the server's 0xF00E data type registry instead, so alignment and padding
 come from the PLC's own layout rather than being recomputed. Note that
 `WriteStructAuto` zero-fills every byte it does not name — on a real PLC
@@ -122,11 +122,11 @@ pair, `n` counts the read-back bytes).
 |---|---|
 | `CreateHandle(name string) (uint32, error)` | Resolve a symbol name to a handle. |
 | `DeleteHandle(handle uint32) error` | Release a handle. |
-| `ListSymbols() ([]ads.SymbolEntry, error)` | Upload the server's full symbol table. |
-| `ReadSymbol(name string) (ads.SymbolEntry, error)` | One symbol's type/size/flags/attributes. |
-| `DownloadSymbols(entries []ads.SymbolEntry) error` | Client-side symbol download (0xF00A); clears the caches on success. |
+| `ListSymbols() ([]symbol.SymbolEntry, error)` | Upload the server's full symbol table. |
+| `ReadSymbol(name string) (symbol.SymbolEntry, error)` | One symbol's type/size/flags/attributes. |
+| `DownloadSymbols(entries []symbol.SymbolEntry) error` | Client-side symbol download (0xF00A); clears the caches on success. |
 | `DataTypes() ([]uint32, error)` | Data types the server supports. |
-| `ListDataTypes() ([]ads.DataTypeEntry, error)` | The server's named PLC data types (0xF00E blob; upload info via 0xF00F with 0xF00C fallback). |
+| `ListDataTypes() ([]symbol.DataTypeEntry, error)` | The server's named PLC data types (0xF00E blob; upload info via 0xF00F with 0xF00C fallback). |
 
 Handles are cached per connection (mirroring `AdsVariable<T>`) and dropped on
 `Connect`, `DownloadSymbols`, and `Close`.

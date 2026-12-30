@@ -6,24 +6,25 @@ import (
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/client"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 // ListDataTypes tests on the scripted fake router.
 
 // dtTestEntries builds a struct and an enum type entry.
-func dtTestEntries() []ads.DataTypeEntry {
-	return []ads.DataTypeEntry{
+func dtTestEntries() []symbol.DataTypeEntry {
+	return []symbol.DataTypeEntry{
 		{
 			Version: 1, Name: "ST_Person", TypeName: "ST_Person",
 			Size: 8, BaseTypeId: 65,
-			SubEntries: []ads.DataTypeEntry{
-				{Name: "age", TypeName: "DINT", Size: 4, BaseTypeId: ads.DINT},
+			SubEntries: []symbol.DataTypeEntry{
+				{Name: "age", TypeName: "DINT", Size: 4, BaseTypeId: symbol.DINT},
 			},
 		},
 		{
 			Version: 1, Name: "E_Range", TypeName: "E_Range",
-			Size: 1, BaseTypeId: ads.BYTE, Flags: ads.DTFlagEnum,
-			EnumValues: []ads.DataTypeEnumValue{
+			Size: 1, BaseTypeId: symbol.BYTE, Flags: symbol.DTFlagEnum,
+			EnumValues: []symbol.DataTypeEnumValue{
 				{Name: "low", Value: []byte{0}},
 				{Name: "high", Value: []byte{1}},
 			},
@@ -38,7 +39,7 @@ func dtInfoPayload(dtCount uint32, blob []byte) []byte {
 
 func TestListDataTypesSingleRead(t *testing.T) {
 	entries := dtTestEntries()
-	blob := ads.EncodeDataTypeEntries(entries)
+	blob := symbol.EncodeDataTypeEntries(entries)
 	c := dtTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		group, _, size, _ := parseReadReq(t, payload)
 		switch group {
@@ -95,7 +96,7 @@ func TestListDataTypesLegacyFallback(t *testing.T) {
 
 func TestListDataTypesCountMismatch(t *testing.T) {
 	entries := dtTestEntries()
-	blob := ads.EncodeDataTypeEntries(entries)
+	blob := symbol.EncodeDataTypeEntries(entries)
 	c := dtTestClient(t, func(hdr ads.Header, payload []byte) *fakeResp {
 		group, _, _, _ := parseReadReq(t, payload)
 		if group == ads.IGrpSymUploadInfo2 {

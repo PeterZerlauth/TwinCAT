@@ -6,12 +6,13 @@ import (
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/server"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 func TestHandleFrameDownload(t *testing.T) {
 	// Two new symbols land on handles 6 and 7.
-	dlBlob := append(dlEntry("MAIN.dlInt", "DINT", ads.DINT, 4, 0, 0),
-		dlEntry("MAIN.dlRO", "WORD", ads.WORD, 2, ads.SymFlagReadOnly, 0)...)
+	dlBlob := append(dlEntry("MAIN.dlInt", "DINT", symbol.DINT, 4, 0, 0),
+		dlEntry("MAIN.dlRO", "WORD", symbol.WORD, 2, symbol.SymFlagReadOnly, 0)...)
 
 	// download issues one CMD_WRITE with the blob.
 	download := func(t *testing.T, s *server.Server, blob []byte) uint32 {
@@ -33,7 +34,7 @@ func TestHandleFrameDownload(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Get dlInt: %v", err)
 		}
-		if sym.Handle != 6 || sym.DataType != ads.DINT || !sym.Writable ||
+		if sym.Handle != 6 || sym.DataType != symbol.DINT || !sym.Writable ||
 			sym.Flags != 0 || !bytes.Equal(sym.Value, make([]byte, 4)) {
 			t.Errorf("dlInt = %+v, want handle 6, DINT, writable, zeroed 4 bytes", sym)
 		}
@@ -41,8 +42,8 @@ func TestHandleFrameDownload(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Get dlRO: %v", err)
 		}
-		if sym.Handle != 7 || sym.DataType != ads.WORD || sym.Writable ||
-			sym.Flags&ads.SymFlagReadOnly == 0 || !bytes.Equal(sym.Value, make([]byte, 2)) {
+		if sym.Handle != 7 || sym.DataType != symbol.WORD || sym.Writable ||
+			sym.Flags&symbol.SymFlagReadOnly == 0 || !bytes.Equal(sym.Value, make([]byte, 2)) {
 			t.Errorf("dlRO = %+v, want handle 7, WORD, read-only, zeroed 2 bytes", sym)
 		}
 
@@ -91,11 +92,11 @@ func TestHandleFrameDownload(t *testing.T) {
 
 	t.Run("update in place flips writability", func(t *testing.T) {
 		s := testServer(t)
-		ro := dlEntry("MAIN.dlRO", "WORD", ads.WORD, 2, ads.SymFlagReadOnly, 0)
+		ro := dlEntry("MAIN.dlRO", "WORD", symbol.WORD, 2, symbol.SymFlagReadOnly, 0)
 		if got := download(t, s, ro); got != 0 {
 			t.Fatalf("result = 0x%X, want 0", got)
 		}
-		rw := dlEntry("MAIN.dlRO", "WORD", ads.WORD, 2, 0, 0)
+		rw := dlEntry("MAIN.dlRO", "WORD", symbol.WORD, 2, 0, 0)
 		if got := download(t, s, rw); got != 0 {
 			t.Fatalf("re-download: result = 0x%X", got)
 		}
@@ -115,7 +116,7 @@ func TestHandleFrameDownload(t *testing.T) {
 
 	t.Run("size change re-zeroes the value", func(t *testing.T) {
 		s := testServer(t)
-		if got := download(t, s, dlEntry("MAIN.dlInt", "DINT", ads.DINT, 4, 0, 0)); got != 0 {
+		if got := download(t, s, dlEntry("MAIN.dlInt", "DINT", symbol.DINT, 4, 0, 0)); got != 0 {
 			t.Fatalf("result = 0x%X, want 0", got)
 		}
 		_, p := call(t, s, ads.CmdWrite, readPayload(ads.IGrpSymValByHnd, 6, 4, 7, 0, 0, 0))
@@ -123,27 +124,27 @@ func TestHandleFrameDownload(t *testing.T) {
 			t.Fatalf("value write: result = 0x%X", got)
 		}
 		// Same name, narrower type: value re-zeroed.
-		if got := download(t, s, dlEntry("MAIN.dlInt", "INT", ads.INT, 2, 0, 0)); got != 0 {
+		if got := download(t, s, dlEntry("MAIN.dlInt", "INT", symbol.INT, 2, 0, 0)); got != 0 {
 			t.Fatalf("re-download: result = 0x%X", got)
 		}
 		sym, err := s.Table().Get("MAIN.dlInt")
 		if err != nil {
 			t.Fatalf("Get: %v", err)
 		}
-		if sym.Handle != 6 || sym.DataType != ads.INT ||
+		if sym.Handle != 6 || sym.DataType != symbol.INT ||
 			!bytes.Equal(sym.Value, make([]byte, 2)) {
 			t.Errorf("dlInt = %+v, want handle 6, INT, re-zeroed 2 bytes", sym)
 		}
 	})
 
 	t.Run("invalid blob registers nothing", func(t *testing.T) {
-		good := dlEntry("MAIN.ok", "DINT", ads.DINT, 4, 0, 0)
+		good := dlEntry("MAIN.ok", "DINT", symbol.DINT, 4, 0, 0)
 		for _, tc := range []struct {
 			name string
 			bad  []byte
 		}{
-			{"unsupported type", dlEntry("MAIN.bad", "VOID", ads.VOID, 1, 0, 0)},
-			{"size mismatch", dlEntry("MAIN.bad", "DINT", ads.DINT, 8, 0, 0)},
+			{"unsupported type", dlEntry("MAIN.bad", "VOID", symbol.VOID, 1, 0, 0)},
+			{"size mismatch", dlEntry("MAIN.bad", "DINT", symbol.DINT, 8, 0, 0)},
 			{"empty name", dlEntry("", "", 0, 0, 0, 0)},
 			{"malformed", []byte{1, 2}},
 		} {
@@ -179,10 +180,10 @@ func TestHandleFrameDownload(t *testing.T) {
 func TestHandleFrameBigType(t *testing.T) {
 	s := server.NewServer("TESTSERVER", 851)
 	tbl := s.Table()
-	if _, err := tbl.Add("MAIN.pt", ads.BIGTYPE, []byte{1, 2, 3, 4}, true); err != nil {
+	if _, err := tbl.Add("MAIN.pt", symbol.BIGTYPE, []byte{1, 2, 3, 4}, true); err != nil {
 		t.Fatalf("Add pt: %v", err)
 	}
-	if _, err := tbl.Add("MAIN.roPt", ads.BIGTYPE, []byte{0xAA, 0xBB}, false); err != nil {
+	if _, err := tbl.Add("MAIN.roPt", symbol.BIGTYPE, []byte{0xAA, 0xBB}, false); err != nil {
 		t.Fatalf("Add roPt: %v", err)
 	}
 	ptName := []byte("MAIN.pt")
@@ -248,7 +249,7 @@ func TestHandleFrameBigType(t *testing.T) {
 		if got := u32At(p, 0); got != 0 {
 			t.Fatalf("info result = 0x%X, want 0", got)
 		}
-		if got := u32At(p, 8); got != ads.BIGTYPE {
+		if got := u32At(p, 8); got != symbol.BIGTYPE {
 			t.Errorf("info DataType = 0x%X, want 0x41", got)
 		}
 		if got := u32At(p, 12); got != 4 {
@@ -262,18 +263,18 @@ func TestHandleFrameBigType(t *testing.T) {
 			t.Fatalf("upload info = {%d, %d}, want {2, >0}", count, size)
 		}
 		_, up := call(t, s, ads.CmdRead, readPayload(ads.IGrpSymUpload, 0, size))
-		entries, err := ads.ParseSymbolEntries(up[8:])
+		entries, err := symbol.ParseSymbolEntries(up[8:])
 		if err != nil {
 			t.Fatalf("upload blob: %v", err)
 		}
-		if len(entries) != 2 || entries[0].DataType != ads.BIGTYPE ||
+		if len(entries) != 2 || entries[0].DataType != symbol.BIGTYPE ||
 			entries[0].Type != "BIGTYPE" || entries[0].Size != 4 || entries[1].Size != 2 {
 			t.Errorf("upload entries = %+v, want BIGTYPE 4/2", entries)
 		}
 	})
 
 	t.Run("download defines a BIGTYPE symbol", func(t *testing.T) {
-		blob := dlEntry("MAIN.dlPt", "BIGTYPE", ads.BIGTYPE, 6, 0, 0)
+		blob := dlEntry("MAIN.dlPt", "BIGTYPE", symbol.BIGTYPE, 6, 0, 0)
 		_, p := call(t, s, ads.CmdWrite,
 			readPayload(ads.IGrpSymDownload, 0, uint32(len(blob)), blob...))
 		if got := u32At(p, 0); got != 0 {
@@ -283,7 +284,7 @@ func TestHandleFrameBigType(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Get dlPt: %v", err)
 		}
-		if sym.Handle != 3 || sym.DataType != ads.BIGTYPE || !sym.Writable ||
+		if sym.Handle != 3 || sym.DataType != symbol.BIGTYPE || !sym.Writable ||
 			!bytes.Equal(sym.Value, make([]byte, 6)) {
 			t.Errorf("dlPt = %+v, want handle 3, BIGTYPE, writable, zeroed 6 bytes", sym)
 		}

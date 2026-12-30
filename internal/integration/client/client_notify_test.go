@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/symbol"
 )
 
 func TestClientNotificationsOnCha(t *testing.T) {
@@ -111,7 +112,7 @@ func TestClientStringNotifications(t *testing.T) {
 		if len(s.Value) != 7 {
 			t.Fatalf("sample value = % X, want the whole 7-byte STRING buffer", s.Value)
 		}
-		v, derr := ads.DecodeValue(ads.STRING, s.Value)
+		v, derr := symbol.DecodeValue(symbol.STRING, s.Value)
 		if derr != nil {
 			t.Fatalf("decode STRING sample: %v", derr)
 		}
@@ -153,7 +154,7 @@ func TestClientStringNotifications(t *testing.T) {
 		if len(s.Value) != 6 {
 			t.Fatalf("sample value = % X, want the whole 6-byte WSTRING buffer", s.Value)
 		}
-		v, derr := ads.DecodeValue(ads.WSTRING, s.Value)
+		v, derr := symbol.DecodeValue(symbol.WSTRING, s.Value)
 		if derr != nil {
 			t.Fatalf("decode WSTRING sample: %v", derr)
 		}
