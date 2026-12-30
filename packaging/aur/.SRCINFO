@@ -1,0 +1,15 @@
+pkgbase = ads-router
+	pkgdesc = AMS router for the TwinCAT ADS protocol, in pure Go
+	pkgver = 0.5.0pre20261223
+	pkgrel = 1
+	url = https://github.com/PeterZerlauth/TwinCAT
+	arch = x86_64
+	arch = aarch64
+	license = GPL-3.0-only
+	makedepends = git
+	makedepends = go
+	source = git+https://github.com/PeterZerlauth/TwinCAT.git#branch=main
+	sha256sums = SKIP
+	b2sums = SKIP
+
+pkgname = ads-router

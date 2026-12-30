@@ -1,0 +1,22 @@
+; ads-router — AMS router for the TwinCAT ADS protocol.
+;
+; User unit (systemctl --user): every port the router
+; binds (TCP 48898, UDP 48899, TLS 8016) is unprivileged,
+; so no root and no system unit are needed.
+;
+; Install: the AUR package places this file in
+; /usr/lib/systemd/user/; enable with
+;   systemctl --user enable --now ads-router
+
+[Unit]
+Description=AMS router for the TwinCAT ADS protocol
+Documentation=https://github.com/PeterZerlauth/TwinCAT/tree/main/router
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ads-router -config /etc/ads-router/config.json
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

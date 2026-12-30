@@ -1,0 +1,49 @@
+# Maintainer: Peter Zerlauth
+# AUR package for the AMS router (cmd/router) of the
+# TwinCAT ADS Go implementation. Build and install:
+#   makepkg -si        (or: paru -S ads-router)
+#
+# The package installs the router binary, a zero-config
+# default JSON, and the systemd *user* unit from
+# packaging/ in the source tree. Enable the service:
+#   systemctl --user enable --now ads-router
+
+pkgname=ads-router
+pkgver=0.5.0pre20261223
+pkgrel=1
+pkgdesc='AMS router for the TwinCAT ADS protocol, in pure Go'
+arch=('x86_64' 'aarch64')
+url='https://github.com/PeterZerlauth/TwinCAT'
+license=('GPL-3.0-only')
+makedepends=('git' 'go')
+# VCS package: tracks the main branch; pkgver() refreshes
+# the version from the repo's VERSION file at build time.
+# Switch to '#tag=<tag>' once release tags are cut.
+source=("git+$url.git#branch=main")
+sha256sums=('SKIP')
+b2sums=('SKIP')
+
+pkgver() {
+	cd TwinCAT
+	# VERSION holds e.g. 0.5.0-pre-20261223; pkgver may
+	# not contain dashes, so they are stripped.
+	tr -d '-' < VERSION
+}
+
+build() {
+	cd TwinCAT/cmd/router
+	CGO_ENABLED=0 go build -trimpath -o router .
+}
+
+package() {
+	cd TwinCAT
+	# Binary: /usr/bin/ads-router (the unit's ExecStart
+	# target); built as "router", renamed at install time.
+	install -Dm755 cmd/router/router "$pkgdir/usr/bin/ads-router"
+	# Default config: every field optional, empty = zero-config.
+	install -Dm644 packaging/config.json "$pkgdir/etc/ads-router/config.json"
+	# systemd user unit (all router ports are unprivileged).
+	install -Dm644 packaging/systemd/ads-router.service \
+		"$pkgdir/usr/lib/systemd/user/ads-router.service"
+	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

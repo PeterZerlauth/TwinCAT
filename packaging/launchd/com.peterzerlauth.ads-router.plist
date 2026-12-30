@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ads-router launchd user agent (macOS; the "optional
+  launchd unit" of the service task). launchd has no
+  package hook: copy this file to ~/Library/LaunchAgents/
+  and load it:
+
+    mkdir -p ~/Library/LaunchAgents
+    cp com.peterzerlauth.ads-router.plist ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/com.peterzerlauth.ads-router.plist
+
+  Assumes the binary at /usr/local/bin/ads-router and the config
+  at /usr/local/etc/ads-router/config.json (adjust below).
+  KeepAlive restarts the router on crash; a clean exit
+  (Ctrl+C / launchctl unload) is not restarted.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.peterzerlauth.ads-router</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/bin/ads-router</string>
+		<string>-config</string>
+		<string>/usr/local/etc/ads-router/config.json</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+</dict>
+</plist>
