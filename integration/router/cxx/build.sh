@@ -6,6 +6,7 @@
 #   1. AdsLib            (static, from the vendored third_party/ADS/ clone, via cmake)
 #   2. mock_server       (standalone AMS responder; no AdsLib dependency)
 #   3. client            (drives the original C++ AdsLib through the router)
+#   4. tls_client        (Secure ADS client; only when AdsLib has TLS support)
 #
 # Outputs land in integration/router/build/. The Go test harness
 # (cpp_client_test.go) skips itself when these binaries are absent, so
@@ -34,7 +35,7 @@ if [ ! -f "$ADS_LIB" ]; then
 	cmake -S "$ADS_REPO" -B "$BUILD" \
 		-DCMAKE_BUILD_TYPE=Release \
 		-DSTANDALONE_ONLY=ON \
-		-DWITH_TLS=OFF \
+		-DWITH_TLS=AUTO \
 		-DWITH_TESTS=OFF \
 		-DWITH_EXAMPLES=OFF >/dev/null
 	# nproc is Linux-only; fall back to sysctl (macOS) then a safe default.
@@ -49,6 +50,14 @@ if [ ! -f "$ADS_LIB" ]; then
 	exit 1
 fi
 
+# A TLS-enabled archive drags TlsSocket.cpp into every binary that links
+# AdsLib (AmsConnection references it), so all of them need OpenSSL. The
+# static lib links OpenSSL privately; consumers add the flags themselves.
+TLS_LIBS=""
+if ar t "$ADS_LIB" 2>/dev/null | grep -qi tlssocket; then
+	TLS_LIBS="-lssl -lcrypto"
+fi
+
 # --- 2. mock_server (standalone AMS responder) ---------------------------
 echo "== building mock_server =="
 $CXX $CXXFLAGS -o "$BUILD/mock_server" "$HERE/mock_server.cpp" -pthread
@@ -56,10 +65,22 @@ $CXX $CXXFLAGS -o "$BUILD/mock_server" "$HERE/mock_server.cpp" -pthread
 # --- 3. client (original C++ AdsLib) -------------------------------------
 echo "== building client =="
 $CXX $CXXFLAGS -I "$ADS_SRC" -o "$BUILD/client" "$HERE/client.cpp" \
-	"$ADS_LIB" -pthread
+	"$ADS_LIB" -pthread $TLS_LIBS
+
+# --- 4. tls_client (Secure ADS client) ------------------------------------
+# Only meaningful when the AdsLib archive carries TlsSocket.cpp (WITH_TLS
+# found OpenSSL at configure time).
+if [ -n "$TLS_LIBS" ]; then
+	echo "== building tls_client =="
+	$CXX $CXXFLAGS -I "$ADS_SRC" -o "$BUILD/tls_client" "$HERE/tls_client.cpp" \
+		"$ADS_LIB" -pthread $TLS_LIBS
+else
+	echo "== AdsLib built without Secure ADS: skipping tls_client =="
+fi
 
 echo
 echo "built:"
 echo "  $BUILD/mock_server"
 echo "  $BUILD/client"
+[ -x "$BUILD/tls_client" ] && echo "  $BUILD/tls_client"
 echo "run the Go harness with:  go test ./integration/router/ -v"
