@@ -21,13 +21,17 @@ Add work as unchecked checkboxes under **Open**. The watcher picks the topmost o
 
 ### Open
 
-- [ ] **Run the router as a system service** (user, 2026-12-29)
+- [x] **Run the router as a system service** (user, 2026-12-29)
   - Windows: install and run `cmd/router` as a Windows Service (start on
     boot, restart on crash); Linux/macOS: optional systemd/launchd unit.
   - Context: `go run` does not reliably deliver Ctrl+C to the router on
     every setup; `make start`/`make stop` (internal/Makefile) is the interim fix.
-  - Partial (2026-12-30): Linux/macOS units delivered under `packaging/`
-    (systemd user unit + launchd agent); Windows service implementation next.
+  - Done (2026-12-30): Windows service via kardianos/service in
+    cmd/ads-router: -install/-uninstall/-start/-stop/-status flags;
+    automatic start on boot, restart on crash, Event Log output; a
+    missing config is auto-created next to the executable on first
+    start. Linux/macOS use the packaged systemd user unit / launchd
+    agent (packaging/). SCM runtime check pending on a Windows machine.
 
 - [x] **Publish the router as an Arch Linux package (AUR)** (user, 2026-12-29)
   - PKGBUILD building `cmd/router` with Go; installs the binary, a default
