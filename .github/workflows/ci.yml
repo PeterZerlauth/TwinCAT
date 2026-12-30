@@ -200,3 +200,49 @@ jobs:
           path: cxx-gotest.json
           reporter: golang-json
           use-actions-summary: false
+
+  windows-installer:
+    # Compile-checks the Inno Setup installer
+    # (packaging/windows/ads-router.iss) and smoke-runs the router binary
+    # on a Windows runner, so packaging regressions fail CI instead of the
+    # first release build. Runs in parallel with test/cxx (no needs:).
+    name: Windows installer build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build router binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -o packaging/windows/ads-router.exe ./cmd/ads-router
+
+      # -h is matched before flag parsing and exits 0 on every platform,
+      # so this proves the binary is a working PE without starting the
+      # router or touching the service manager.
+      - name: Smoke-run router binary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & packaging\windows\ads-router.exe -h
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Compile Inno Setup installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "packaging\windows\ads-router.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "packaging\windows\Output\ads-router-setup.exe")) {
+            Write-Error "Inno Setup produced no installer"
+            exit 1
+          }

@@ -19,6 +19,9 @@ internal/build/
 /cmd/client/client
 /cmd/ads-router/ads-router
 /cmd/server/server
+/cmd/client/client.exe
+/cmd/ads-router/ads-router.exe
+/cmd/server/server.exe
 
 # Inno Setup installer build artifacts (packaging/windows).
 /packaging/windows/Output/
