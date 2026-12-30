@@ -7,8 +7,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/PeterZerlauth/TwinCAT/ads"
-	"github.com/PeterZerlauth/TwinCAT/server"
+	"github.com/PeterZerlauth/TwinCAT/internal/ads"
+	"github.com/PeterZerlauth/TwinCAT/internal/server"
 )
 
 // demoPose is the live-bound reflect symbol's Go type.

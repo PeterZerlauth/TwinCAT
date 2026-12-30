@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 
-	"github.com/PeterZerlauth/TwinCAT/client"
+	"github.com/PeterZerlauth/TwinCAT/internal/client"
 )
 
 func main() {

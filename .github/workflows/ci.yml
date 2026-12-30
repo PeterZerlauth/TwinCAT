@@ -138,24 +138,25 @@ jobs:
       - name: ADS submodule commit
         id: ads
         shell: bash
-        run: echo "sha=$(git -C third_party/ADS rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git -C internal/third_party/ADS rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@v6
         with:
           path: |
-            integration/router/build
-            integration/server/build
-          key: cxx-build-${{ runner.os }}-${{ steps.ads.outputs.sha }}-${{ hashFiles('integration/router/cxx/build.sh', 'integration/server/cxx/build.sh') }}
+            internal/integration/router/build
+            internal/integration/server/build
+          key: cxx-build-${{ runner.os }}-${{ steps.ads.outputs.sha }}-${{ hashFiles('internal/integration/router/cxx/build.sh', 'internal/integration/server/cxx/build.sh') }}
 
       # Builds the vendored AdsLib (cmake), the shared mock_server and the
       # AdsLib clients used by the router/server harnesses, plus the client
       # harness's build of the same shared mock_server (plain g++, no
-      # AdsLib) so the C++ mock tests in integration/client actually run.
+      # AdsLib) so the C++ mock tests in internal/integration/client
+      # actually run.
       - name: Build C++ harnesses
         run: |
-          ./integration/router/cxx/build.sh
-          ./integration/server/cxx/build.sh
-          ./integration/client/cxx/build.sh
+          ./internal/integration/router/cxx/build.sh
+          ./internal/integration/server/cxx/build.sh
+          ./internal/integration/client/cxx/build.sh
 
       # Everything else already ran in the test job; here the C++-driven
       # integration tests run under the cxx build tag (the default pass
@@ -165,7 +166,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          go test -json -race -count=1 -tags cxx ./integration/... | tee cxx-gotest.json
+          go test -json -race -count=1 -tags cxx ./internal/integration/... | tee cxx-gotest.json
 
       # A skip here means a harness went missing despite the build step
       # above — silent C++ coverage that would otherwise pass green. Fail

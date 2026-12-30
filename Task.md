@@ -25,7 +25,7 @@ Add work as unchecked checkboxes under **Open**. The watcher picks the topmost o
   - Windows: install and run `cmd/router` as a Windows Service (start on
     boot, restart on crash); Linux/macOS: optional systemd/launchd unit.
   - Context: `go run` does not reliably deliver Ctrl+C to the router on
-    every setup; `make start`/`make stop` (root Makefile) is the interim fix.
+    every setup; `make start`/`make stop` (internal/Makefile) is the interim fix.
 
 - [ ] **Publish the router as an Arch Linux package (AUR)** (user, 2026-12-29)
   - PKGBUILD building `cmd/router` with Go; installs the binary, a default

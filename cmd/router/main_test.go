@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterZerlauth/TwinCAT/ads"
-	"github.com/PeterZerlauth/TwinCAT/router"
+	"github.com/PeterZerlauth/TwinCAT/internal/ads"
+	"github.com/PeterZerlauth/TwinCAT/internal/router"
 )
 
 // TestWantHelp: every help spelling matches, in any

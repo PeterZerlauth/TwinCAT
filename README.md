@@ -37,15 +37,15 @@ end-to-end by Beckhoff's own C++ AdsLib and AdsTool CLI.
 **The stack** — one router per PC, clients and servers opening AMS ports on
 it, exactly like a real TwinCAT installation:
 
-- **[Router](router/README.md)** (`router/`) — AMS port namespace, frame
+- **[Router](internal/router/README.md)** (`internal/router/`) — AMS port namespace, frame
   routing, remote routes, router↔router TLS (Secure ADS S1–S4), JSON config.
-- **[Server](server/README.md)** (`server/`) — an in-memory symbol table:
+- **[Server](internal/server/README.md)** (`internal/server/`) — an in-memory symbol table:
   add symbols in Go, and any ADS client can read and write them. Device
   notifications, RPC, jailed file service, handler hooks.
-- **[Client](client/README.md)** (`client/`) — a synchronous API mirroring
+- **[Client](internal/client/README.md)** (`internal/client/`) — a synchronous API mirroring
   AdsLib's `AdsSyncApi`: one outstanding request per port, typed
   reads/writes, notifications.
-- **[Protocol](ads/)** (`ads/`) — the wire format itself: AMS NetIds,
+- **[Protocol](internal/ads/)** (`internal/ads/`) — the wire format itself: AMS NetIds,
   headers, frames, symbol entries, data types, RPC codecs.
 
 **Coverage** — full ADS command set (READ / WRITE / READ_WRITE / READ_STATE /
@@ -115,19 +115,19 @@ Each tool under `cmd/` is its own Go module as well — `cd cmd/router`
 and `go run .` behaves the same way; the `go.work` at the repo root
 ties the tools to the library module.
 
-For day-to-day router work the root `Makefile` has lifecycle tasks
-(`make` alone lists them):
+For day-to-day router work the `internal/Makefile` has lifecycle tasks
+(`make -C internal` alone lists them):
 
 ```bash
-make run      # foreground; Ctrl+C stops it
-make start    # background; the terminal stays free
-make stop     # clean SIGTERM shutdown — no Ctrl+C needed
-make status   # is it running?
-make logs     # follow /tmp/ads-router.log
+make -C internal run      # foreground; Ctrl+C stops it
+make -C internal start    # background; the terminal stays free
+make -C internal stop     # clean SIGTERM shutdown — no Ctrl+C needed
+make -C internal status   # is it running?
+make -C internal logs     # follow /tmp/ads-router.log
 ```
 
 Background mode keeps its pid in `/tmp/ads-router.pid` and its log in
-`/tmp/ads-router.log`, so `make stop` works even where the terminal
+`/tmp/ads-router.log`, so `make -C internal stop` works even where the terminal
 does not deliver Ctrl+C — notably `go run`, which does not reliably
 relay signals to the child process it spawns.
 
@@ -238,7 +238,7 @@ types, err := c.ListDataTypes()
 
 Server-side, the table is built with `s.AddSymbol(...)` /
 `s.AddReflectSymbol(...)` (register straight from a Go type) and named
-types with `s.AddDataType(...)` — see [server/README.md](server/README.md).
+types with `s.AddDataType(...)` — see [internal/server/README.md](internal/server/README.md).
 
 ### router (AMS router CLI)
 
@@ -255,13 +255,13 @@ Without `-config`, a missing `./config.json` runs zero-config
 (plain AMS on port 48898, broadcast search on UDP 48899, no routes);
 an explicitly named file must exist or the router prints the error plus
 help and exits. The config format is documented in
-[router/README.md](router/README.md).
+[internal/router/README.md](internal/router/README.md).
 
 ## Testing
 
 ```bash
 go test -race -count=1 ./...           # full Go suite (the correctness gate)
-go test -tags cxx ./integration/...    # C++ AdsLib + AdsTool harnesses
+go test -tags cxx ./internal/integration/...    # C++ AdsLib + AdsTool harnesses
 staticcheck ./...                      # static analysis (CI runs it on Linux)
 golangci-lint run                      # lint gate (CI runs it on Linux)
 ```
@@ -271,17 +271,17 @@ The `cmd/` tools are separate Go modules, so CI runs the same gate
 
 CI fails the run if a C++ harness test skips — a green suite means the
 Beckhoff clients really ran. Details:
-[integration/README.md](integration/README.md).
+[internal/integration/README.md](internal/integration/README.md).
 
 ## Help
 
 - **Wire-level questions** ("does my frame match TwinCAT?") — the
-  [integration harness](integration/README.md) drives the Go stack with
+  [integration harness](internal/integration/README.md) drives the Go stack with
   Beckhoff's real clients; run it and compare.
-- **Debugging a live PLC** — the [`realtc` suite](integration/README.md)
+- **Debugging a live PLC** — the [`realtc` suite](internal/integration/README.md)
   drives a real TwinCAT system.
-- **Protocol details** — the [ads package](ads/) owns the wire format;
-  router TLS is documented in [router/README.md](router/README.md).
+- **Protocol details** — the [ads package](internal/ads/) owns the wire format;
+  router TLS is documented in [internal/router/README.md](internal/router/README.md).
 - Something looks wrong? Open an issue on
   [GitHub](https://github.com/PeterZerlauth/TwinCAT).
 
@@ -289,11 +289,11 @@ Beckhoff clients really ran. Details:
 
 | Document | What's in it |
 |---|---|
-| [router/README.md](router/README.md) | Router public API + config format |
-| [client/README.md](client/README.md) | Client public API reference |
-| [server/README.md](server/README.md) | Server public API reference |
-| [integration/README.md](integration/README.md) | C++ AdsLib/AdsTool harnesses + live-PLC test suite |
-| [ads/roadmap.md](ads/roadmap.md) | Protocol-package roadmap + resolved issues |
+| [internal/router/README.md](internal/router/README.md) | Router public API + config format |
+| [internal/client/README.md](internal/client/README.md) | Client public API reference |
+| [internal/server/README.md](internal/server/README.md) | Server public API reference |
+| [internal/integration/README.md](internal/integration/README.md) | C++ AdsLib/AdsTool harnesses + live-PLC test suite |
+| [internal/ads/roadmap.md](internal/ads/roadmap.md) | Protocol-package roadmap + resolved issues |
 
 ## Authors
 
@@ -306,6 +306,10 @@ working under Peter's direction — the commit history shows the split.
 
 ### Unreleased (2026-12-29)
 
+- Repository layout: the library packages (`ads/`, `client/`, `router/`,
+  `server/`, `logging/`), `third_party/`, `tools/`, the integration
+  harnesses and the Makefile moved under `internal/`; `cmd/` and the root
+  docs stay at the top level.
 - Router answers ADS broadcast search on UDP :48899 (discovery and
   ADDROUTE share one socket; `cmd/router` enables it by default).
 - README: protocol-logging, RPC and symbol-listing guides.
@@ -328,12 +332,12 @@ Full history: the [commit log](https://github.com/PeterZerlauth/TwinCAT/commits/
 ## License
 
 GPL-3.0 — see [LICENSE](LICENSE). The vendored C++ reference under
-`third_party/ADS/` remains under its own MIT license (Beckhoff Automation
+`internal/third_party/ADS/` remains under its own MIT license (Beckhoff Automation
 GmbH & Co. KG); MIT code may be included in a GPL-3.0 work, and that tree
 keeps its original notice.
 
 ## Acknowledgments
 
 - **Beckhoff Automation GmbH & Co. KG** for the ADS protocol and the C++
-  AdsLib reference implementation (vendored under `third_party/ADS/` as a
+  AdsLib reference implementation (vendored under `internal/third_party/ADS/` as a
   git submodule) — used for wire-parity verification.

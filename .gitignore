@@ -8,13 +8,13 @@ coverage.out
 /SKILL.md
 
 # C++ integration-test build tree (cmake cache, object files, test binaries).
-# Rebuild with integration/router/cxx/build.sh and
-# integration/client/cxx/build.sh.
-integration/router/build/
-integration/client/build/
+# Rebuild with internal/integration/router/cxx/build.sh and
+# internal/integration/client/cxx/build.sh.
+internal/integration/router/build/
+internal/integration/client/build/
 
-# Vendored C++ adstool build output (tools/build-adstool.sh).
-/build/
+# Vendored C++ adstool build output (internal/tools/build-adstool.sh).
+internal/build/
 # Built tool binaries (go build inside the per-tool modules).
 /cmd/client/client
 /cmd/router/router

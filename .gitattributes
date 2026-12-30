@@ -1,7 +1,7 @@
 # Every .cpp/.cs in this repo is benchmark or integration-test harness,
 # never part of the Go product. Marking them linguist-vendored keeps them
 # out of GitHub's language stats, so the repo reads as the Go project it
-# is (harness would otherwise show as ~7% C++ / ~2% C#). third_party/ADS
+# is (harness would otherwise show as ~7% C++ / ~2% C#). internal/third_party/ADS
 # is a git submodule (Linguist does not count it) and build artifacts are
 # gitignored, so nothing else needs excluding.
 *.cpp linguist-vendored
