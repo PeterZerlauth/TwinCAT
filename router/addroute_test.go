@@ -208,7 +208,7 @@ func TestUDPAddRouteLogging(t *testing.T) {
 
 	r.Logging(slog.LevelDebug)
 	loud := captureStderr(t, func() { r.handleAddRoute(ln, req, &net.UDPAddr{}) })
-	for _, want := range []string{"[handleAddRoute]", remoteNetId.String(), "admin", "127.0.0.1"} {
+	for _, want := range []string{"fn=handleAddRoute", remoteNetId.String(), "admin", "127.0.0.1"} {
 		if !strings.Contains(loud, want) {
 			t.Errorf("log missing %q; got: %s", want, loud)
 		}

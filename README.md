@@ -154,31 +154,34 @@ The server side is just as small — `server.NewServer`, `Table().Add(...)`,
 
 ### Protocol logging
 
-`client.Client`, `server.Server` and `router.Router` each carry a
-`Logging(level slog.Level)` setter. Loggers are **silent by default** and
-gate inverted — only levels *below* Info print — so `slog.LevelDebug` is
-the setting that turns frame logging on:
+All loggers are slog-backed and default to **Information**. The router
+emits operational records at Information (listen addresses, routes,
+client connect/disconnect, shutdown); `Debug` adds the AMS frame
+traces: every inbound frame (target NetId:port, command, payload
+length, invoke id), the UDP discovery/ADDROUTE exchanges, server
+requests (`req src=… cmd=… len=…`), and client `->` requests / `<-`
+responses including the first 12 bytes of each response payload in
+hex. The hot path is guarded by `Enabled()`, so a logger above Debug
+costs nothing.
 
-```go
-s.Logging(slog.LevelDebug) // server: log every request
-c.Logging(slog.LevelDebug) // client: log every request/response
+`cmd/ads-router` configures logging through the `AmsRouter.Logging`
+block — `Level` takes the .NET-style names (Trace, Debug, Information,
+Warning, Error, Critical), `File` an optional log file (empty =
+stderr, no rotation):
+
+```json
+"Logging": { "Level": "Debug", "File": "/var/log/ads-router/ads-router.log" }
 ```
 
-When on, each side prints to stderr prefixed with the calling function:
-the router logs every inbound frame as `[dispatch]` (target NetId:port,
-command, payload length, invoke id) plus its UDP discovery/ADDROUTE
-exchanges; the server logs each request (`req src=… cmd=… len=…`); the
-client logs `->` requests and `<-` responses, including the first 12
-bytes of each response payload in hex. The hot path is guarded by
-`Enabled()`, so a silent logger costs nothing.
-
-`cmd/ads-router` exposes this as a flag (`-log` takes a `slog.Level` int):
+The `-log` flag (a `slog.Level` int) overrides `Level` when passed
+explicitly:
 
 ```bash
-router -config config.json -log -4   # debug frames
+ads-router -config config.json -log -4   # debug frames
 ```
 
-`cmd/server` and `cmd/client` have no log flag; use the library setters.
+`cmd/server` and `cmd/client` have no log flag; use the library
+setters (`Logging(level slog.Level)`).
 
 ### RPC methods
 

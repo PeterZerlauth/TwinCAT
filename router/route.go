@@ -301,8 +301,8 @@ func (rt *route) evictConn(c *amsConn) {
 	}
 	rt.conn = nil
 	rt.mu.Unlock()
-	rt.owner.logf("route to %v: evicting unresponsive conn (%d misses)",
-		rt.netId, c.misses.Load())
+	rt.owner.log.Warn("route evicted unresponsive conn",
+		"netid", rt.netId.String(), "misses", c.misses.Load())
 	_ = c.Close()
 }
 

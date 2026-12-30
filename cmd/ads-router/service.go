@@ -25,7 +25,8 @@ const defaultServiceConfig = "{\n  \"AmsRouter\": {}\n}\n"
 // interface; the service manager starts and stops it.
 type serviceProgram struct {
 	configPath string // config file the service runs with
-	level      int    // slog level for protocol logging
+	level      int    // slog level overriding Logging.Level
+	levelSet   bool   // -log was passed on the command line
 	r          *router.Router
 }
 
@@ -73,7 +74,9 @@ func (p *serviceProgram) Start(s service.Service) error {
 	if err != nil {
 		return err
 	}
-	r.Logging(slog.Level(p.level))
+	if p.levelSet {
+		r.Logging(slog.Level(p.level))
+	}
 	enableUDPDefault(r)
 	if err := r.Start(); err != nil {
 		return err
@@ -134,19 +137,20 @@ type serviceOps struct {
 
 // handleServiceOp runs the requested service operation;
 // it reports whether one was requested.
-func handleServiceOp(config *explicitString, level int, ops serviceOps) (bool, error) {
+func handleServiceOp(config *explicitString, level int, levelSet bool, ops serviceOps) (bool, error) {
 	switch {
 	case ops.run:
-		return true, serviceRun(config, level)
+		return true, serviceRun(config, level, levelSet)
 	case ops.install:
 		// Console parity: an explicitly named config
-		// file must exist at install time.
+		// file must exist at install time. The service
+		// runs with the config's own Logging settings.
 		if config.visited {
 			if _, err := os.Stat(config.val); err != nil {
 				return true, err
 			}
 		}
-		return true, serviceInstall(config, level)
+		return true, serviceInstall(config)
 	case ops.uninstall:
 		return true, serviceUninstall()
 	case ops.start:

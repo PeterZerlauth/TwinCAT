@@ -1,8 +1,11 @@
 package router
 
 import (
+	"fmt"
 	"io"
+	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -59,8 +62,8 @@ func TestRouterLoggingToggle(t *testing.T) {
 	r := newTestRouter()
 	r.Logging(slog.LevelDebug)
 	out := captureStderr(t, func() { dispatchLogging(t, r) })
-	if !strings.Contains(out, "[dispatch]") {
-		t.Errorf("log output missing [dispatch]; got:\n%s", out)
+	if !strings.Contains(out, "fn=dispatch") {
+		t.Errorf("log output missing fn=dispatch; got:\n%s", out)
 	}
 
 	// Turning it back off silences the router again.
@@ -68,5 +71,73 @@ func TestRouterLoggingToggle(t *testing.T) {
 	out = captureStderr(t, func() { dispatchLogging(t, r) })
 	if out != "" {
 		t.Fatalf("logging off again but router wrote %q", out)
+	}
+}
+
+func TestRouterLoggingFile(t *testing.T) {
+	// A config Logging.File routes traces to the file.
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "ads-router.log")
+	cfgPath := filepath.Join(dir, "config.json")
+	cfg := fmt.Sprintf(`{"AmsRouter": {"Logging": {"Level": "Debug", "File": %q}}}`, logPath)
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewRouter(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatchLogging(t, r)
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "fn=dispatch") {
+		t.Fatalf("log file missing fn=dispatch: %q", data)
+	}
+}
+
+func TestRouterLogFileLifecycle(t *testing.T) {
+	// Start/Stop operational records land in the file.
+	// A probe listener reserves a port the router then binds.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatal("probe listener is not TCP")
+	}
+	port := addr.Port
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "ads-router.log")
+	cfgPath := filepath.Join(dir, "config.json")
+	cfg := fmt.Sprintf(`{"AmsRouter": {"TcpPort": %d, "Logging": {"File": %q}}}`, port, logPath)
+	if err := os.WriteFile(cfgPath, []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewRouter(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	r.Wait()
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(data)
+	for _, want := range []string{"router listening", "router stopped"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("log file missing %q: %q", want, s)
+		}
 	}
 }

@@ -74,7 +74,7 @@ func TestClientLoggingToggle(t *testing.T) {
 			t.Errorf("ReadByHandle: %v", err)
 		}
 	})
-	for _, want := range []string{"[Connect]", "[roundTrip] ->", "[roundTrip] <-"} {
+	for _, want := range []string{"fn=Connect", "-> cmd=0x", "<- invokeId"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("log output missing %q; got:\n%s", want, out)
 		}

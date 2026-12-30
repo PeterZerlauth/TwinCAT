@@ -62,6 +62,9 @@ func (r *Router) serveConn(c net.Conn) {
 	}
 	ac := &amsConn{Conn: c}
 	defer func() {
+		if ac.port != 0 {
+			r.log.Info("client disconnected", "port", ac.port)
+		}
 		r.cleanupConn(ac)
 		_ = c.Close()
 	}()
@@ -76,6 +79,7 @@ func (r *Router) serveConn(c net.Conn) {
 	_ = r.bindPort(p, kindClient, ac, nil)
 	ac.port = p
 	r.mu.Unlock()
+	r.log.Info("client connected", "port", p, "addr", c.RemoteAddr())
 
 	br := bufio.NewReader(c)
 	r.negotiatePortConnect(br, ac)

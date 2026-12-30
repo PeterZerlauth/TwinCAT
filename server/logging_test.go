@@ -53,8 +53,8 @@ func TestServerLoggingToggle(t *testing.T) {
 	out := captureStderr(t, func() {
 		call(t, s, ads.CmdReadDeviceInfo, nil)
 	})
-	if !strings.Contains(out, "[dispatch]") {
-		t.Errorf("log output missing [dispatch]; got:\n%s", out)
+	if !strings.Contains(out, "fn=dispatch") {
+		t.Errorf("log output missing fn=dispatch; got:\n%s", out)
 	}
 
 	// Turning it back off silences the server again.

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"net"
 	"sync"
 	"time"
@@ -23,8 +22,8 @@ type Router struct {
 	netId      ads.NetId // this router's AMS NetId (derived at Start when zero)
 	listenAddr string    // e.g. ":48898"
 
-	// log is this router's own protocol logger, off by
-	// default; assigned once in newRouter, never nil.
+	// log is this router's protocol logger (Info by
+	// default); assigned in newRouter, never nil.
 	log *logging.Logger
 
 	mu      sync.Mutex
@@ -78,6 +77,9 @@ func NewRouter(configPath string) (*Router, error) {
 	if cfg.AmsRouter.UdpPort != 0 {
 		r.udpAddr = fmt.Sprintf(":%d", cfg.AmsRouter.UdpPort)
 	}
+	if err := r.applyLogging(cfg.AmsRouter.Logging); err != nil {
+		return nil, fmt.Errorf("logging: %w", err)
+	}
 	cfg.LoadRoutes(r)
 	return r, nil
 }
@@ -104,18 +106,18 @@ func newRouter(name string, netId ads.NetId, listenAddr string) *Router {
 // Name returns the router's log label.
 func (r *Router) Name() string { return r.name }
 
-// Logging sets the protocol log level; only levels
-// below Info (Debug) print. Off by default.
+// Logging sets the protocol log level. Information is
+// the default; Debug adds protocol traces.
 func (r *Router) Logging(level slog.Level) { r.log.SetLevel(level) }
 
-// logf logs a router-scoped message, prefixed with
-// the router's name when set.
+// logf logs a router-scoped error, prefixed with the
+// router's name when set.
 func (r *Router) logf(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	if r.name != "" {
 		msg = r.name + ": " + msg
 	}
-	log.Print(msg)
+	r.log.Error(msg)
 }
 
 // NetId returns the router's AMS NetId.
@@ -160,6 +162,7 @@ func (r *Router) bind() (ln net.Listener, ok bool, err error) {
 	r.mu.Unlock()
 
 	r.startReaper()
+	r.log.Info("router listening", "addr", r.listenAddr)
 	return ln, true, nil
 }
 
@@ -202,6 +205,7 @@ func (r *Router) startTLSListener() error {
 	}
 	r.tlsLn = ln
 	r.mu.Unlock()
+	r.log.Info("tls listening", "port", r.tlsPort)
 
 	go r.acceptTLSLoop(ln, tlsCfg)
 	return nil
@@ -230,6 +234,9 @@ func (r *Router) acceptTLSLoop(ln net.Listener, tlsCfg *tls.Config) {
 func (r *Router) serveTLSConn(conn net.Conn) {
 	ac := &amsConn{Conn: conn, isTLS: true}
 	defer func() {
+		if ac.port != 0 {
+			r.log.Info("secure client disconnected", "port", ac.port)
+		}
 		r.cleanupConn(ac)
 		_ = conn.Close()
 	}()
@@ -241,13 +248,13 @@ func (r *Router) serveTLSConn(conn net.Conn) {
 	}
 
 	if err := tlsConn.Handshake(); err != nil {
-		r.logf("tls handshake: %v", err)
+		r.log.Warn("tls handshake failed", "err", err)
 		return
 	}
 
 	// TlsConnectInfo exchange
 	if err := handleTlsConnectInfoServer(tlsConn, r.netId, r.tlsConfig); err != nil {
-		r.logf("tls connect info: %v", err)
+		r.log.Warn("tls connect info failed", "err", err)
 		return
 	}
 
@@ -263,6 +270,7 @@ func (r *Router) serveTLSConn(conn net.Conn) {
 	_ = r.bindPort(p, kindClient, ac, nil)
 	ac.port = p
 	r.mu.Unlock()
+	r.log.Info("secure client connected", "port", p, "addr", conn.RemoteAddr())
 
 	r.readFramesSecure(ac)
 }
@@ -372,6 +380,7 @@ func (r *Router) Stop() error {
 	for _, rt := range routes {
 		rt.close()
 	}
+	r.log.Info("router stopped")
 	return nil
 }
 

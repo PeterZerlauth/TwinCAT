@@ -202,3 +202,22 @@ func TestNewRouterUdpPort(t *testing.T) {
 		t.Fatalf("UDPListenAddress = %q, want empty", got)
 	}
 }
+
+// TestParseConfigLogging: the Logging block round-trips;
+// an unknown level name is rejected at parse time.
+func TestParseConfigLogging(t *testing.T) {
+	cfg, err := ParseConfig([]byte(
+		`{"AmsRouter":{"Logging":{"Level":"debug","File":"/var/log/ads/x.log"}}}`))
+	if err != nil {
+		t.Fatalf("ParseConfig: %v", err)
+	}
+	if cfg.AmsRouter.Logging.Level != "debug" {
+		t.Errorf("Level = %q", cfg.AmsRouter.Logging.Level)
+	}
+	if cfg.AmsRouter.Logging.File != "/var/log/ads/x.log" {
+		t.Errorf("File = %q", cfg.AmsRouter.Logging.File)
+	}
+	if _, err := ParseConfig([]byte(`{"AmsRouter":{"Logging":{"Level":"verbose"}}}`)); err == nil {
+		t.Fatal("invalid Logging.Level accepted")
+	}
+}

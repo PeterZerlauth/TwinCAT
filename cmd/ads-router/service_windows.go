@@ -10,8 +10,8 @@ import (
 
 // serviceRun runs the router under the Windows service
 // manager; it blocks until the service stops.
-func serviceRun(config *explicitString, level int) error {
-	s, err := newService(resolveServiceConfigPath(config), level)
+func serviceRun(config *explicitString, level int, levelSet bool) error {
+	s, err := newService(resolveServiceConfigPath(config), level, levelSet)
 	if err != nil {
 		return err
 	}
@@ -20,8 +20,9 @@ func serviceRun(config *explicitString, level int) error {
 
 // serviceInstall registers the router as a Windows
 // service: automatic start on boot, restart on crash.
-func serviceInstall(config *explicitString, level int) error {
-	s, err := newService(resolveServiceConfigPath(config), level)
+// The service runs with the config's own Logging.
+func serviceInstall(config *explicitString) error {
+	s, err := newService(resolveServiceConfigPath(config), 0, false)
 	if err != nil {
 		return err
 	}
@@ -35,7 +36,7 @@ func serviceInstall(config *explicitString, level int) error {
 
 // serviceUninstall removes the installed Windows service.
 func serviceUninstall() error {
-	s, err := newService("", 0)
+	s, err := newService("", 0, false)
 	if err != nil {
 		return err
 	}
@@ -48,7 +49,7 @@ func serviceUninstall() error {
 
 // serviceStart starts the installed Windows service.
 func serviceStart() error {
-	s, err := newService("", 0)
+	s, err := newService("", 0, false)
 	if err != nil {
 		return err
 	}
@@ -61,7 +62,7 @@ func serviceStart() error {
 
 // serviceStop stops the installed Windows service.
 func serviceStop() error {
-	s, err := newService("", 0)
+	s, err := newService("", 0, false)
 	if err != nil {
 		return err
 	}
@@ -74,7 +75,7 @@ func serviceStop() error {
 
 // serviceStatus prints the state of the installed service.
 func serviceStatus() error {
-	s, err := newService("", 0)
+	s, err := newService("", 0, false)
 	if err != nil {
 		return err
 	}
@@ -95,8 +96,8 @@ func serviceStatus() error {
 
 // newService pairs the router program with its service
 // definition.
-func newService(configPath string, level int) (service.Service, error) {
-	p := &serviceProgram{configPath: configPath, level: level}
+func newService(configPath string, level int, levelSet bool) (service.Service, error) {
+	p := &serviceProgram{configPath: configPath, level: level, levelSet: levelSet}
 	cfg := serviceConfig(configPath)
 	return service.New(p, &cfg)
 }

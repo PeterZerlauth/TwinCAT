@@ -76,6 +76,13 @@ embedded; the file must exist at install time). `-service` runs the
 router under the service manager — mainly for debugging the install;
 in a plain console it behaves like a foreground run.
 
+For a persistent log file set `AmsRouter.Logging.File` in the service
+config (e.g. `C:\ProgramData\ads-router\ads-router.log`). A Windows
+service has no console, so this is the only way to capture the
+router's operational records; the two startup lines go to the Windows
+Event Log. The service starts automatically on boot and restarts on
+crash.
+
 ## Configuration
 
 The shipped config is zero-config: TCP 48898, UDP 48899 (broadcast

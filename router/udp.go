@@ -53,6 +53,7 @@ func (r *Router) startUDPService() error {
 	}
 	r.udpLn = ln
 	r.mu.Unlock()
+	r.log.Info("udp discovery/addroute", "addr", r.udpAddr)
 
 	go r.udpServiceLoop(ln)
 	return nil

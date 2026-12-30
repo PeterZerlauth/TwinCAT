@@ -161,16 +161,31 @@ once at router startup.
 
 ## Protocol logging
 
-`Logging(level slog.Level)` sets this router's protocol log level;
-**silent by default** — only levels below Info print, so
-`Logging(slog.LevelDebug)` turns frame logging on. When on, every
-inbound request frame prints to stderr with a `[dispatch]` prefix (target
-NetId:port, command, payload length, invoke id) — the single entry point
-for both local and remote routing. This is
-separate from the router's always-on operational lines (errors and
-warnings only). Debugging aid only (console, no file logging); call sites
-are guarded by `Enabled()`, so the hot path stays allocation-free while
-off.
+Logging is slog-backed and on by default at **Information** level:
+operational records (listen addresses, routes added, client
+connect/disconnect, shutdown) go to stderr. The
+`AmsRouter.Logging` config block tunes it:
+
+```json
+"Logging": {
+  "Level": "Information",
+  "File": "/var/log/ads-router/ads-router.log"
+}
+```
+
+`Level` accepts the .NET-style names Trace, Debug, Information,
+Warning, Error and Critical (case-insensitive). `File` is optional:
+empty (the default) logs to stderr; a path appends slog text records
+to that file (parents are created). There is **no rotation** — point
+logrotate at the file. The `ads-router -log <slog.Level int>` flag
+overrides `Level` when passed explicitly.
+
+`Debug` adds the AMS frame traces: every dispatched request frame
+prints with a `fn=` attribute (target NetId:port, command, payload
+length, invoke id) — the single entry point for both local and remote
+routing. `Logging(level slog.Level)` sets the level programmatically.
+Call sites are guarded by `Enabled()`, so the hot path stays
+allocation-free above Debug.
 
 ## Help
 

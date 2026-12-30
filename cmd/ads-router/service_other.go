@@ -12,10 +12,10 @@ var errNoService = errors.New(
 		"or 'make -C internal start' as an interim")
 
 // serviceRun is unsupported off Windows.
-func serviceRun(_ *explicitString, _ int) error { return errNoService }
+func serviceRun(_ *explicitString, _ int, _ bool) error { return errNoService }
 
 // serviceInstall is unsupported off Windows.
-func serviceInstall(_ *explicitString, _ int) error { return errNoService }
+func serviceInstall(_ *explicitString) error { return errNoService }
 
 // serviceUninstall is unsupported off Windows.
 func serviceUninstall() error { return errNoService }

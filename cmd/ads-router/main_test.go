@@ -44,6 +44,7 @@ func TestPrintUsageCoversSchema(t *testing.T) {
 		"-config", "-log", "/h",
 		"-install", "-uninstall", "-status", "-service",
 		"AmsRouter", "Name", "NetId", "TcpPort", "TlsPort", "UdpPort",
+		"Logging", "Level", "File",
 		"Tls", "Mode", "SelfSigned", "SharedCA", "Fingerprint",
 		"CertFile", "KeyFile", "CaFile", "IgnoreCn", "Hostname",
 		"AllowedUsers", "Username", "Password",

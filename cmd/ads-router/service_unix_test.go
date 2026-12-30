@@ -28,10 +28,10 @@ func TestServiceStubsReject(t *testing.T) {
 		}
 	}
 	var cfg *explicitString
-	if err := serviceRun(cfg, 0); !errors.Is(err, errNoService) {
+	if err := serviceRun(cfg, 0, false); !errors.Is(err, errNoService) {
 		t.Errorf("run: err = %v, want errNoService", err)
 	}
-	if err := serviceInstall(cfg, 0); !errors.Is(err, errNoService) {
+	if err := serviceInstall(cfg); !errors.Is(err, errNoService) {
 		t.Errorf("install: err = %v, want errNoService", err)
 	}
 }
@@ -39,17 +39,17 @@ func TestServiceStubsReject(t *testing.T) {
 // TestHandleServiceOpDispatch: a requested operation runs
 // (and reports its error); no flags means no operation.
 func TestHandleServiceOpDispatch(t *testing.T) {
-	ran, err := handleServiceOp(&explicitString{}, 0, serviceOps{})
+	ran, err := handleServiceOp(&explicitString{}, 0, false, serviceOps{})
 	if ran || err != nil {
 		t.Fatalf("no flags: ran=%v err=%v", ran, err)
 	}
-	ran, err = handleServiceOp(&explicitString{}, 0, serviceOps{status: true})
+	ran, err = handleServiceOp(&explicitString{}, 0, false, serviceOps{status: true})
 	if !ran || !errors.Is(err, errNoService) {
 		t.Fatalf("status flag: ran=%v err=%v", ran, err)
 	}
 	// An explicitly named config must exist at install time.
 	ran, err = handleServiceOp(&explicitString{val: "/nonexistent/x.json", visited: true},
-		0, serviceOps{install: true})
+		0, false, serviceOps{install: true})
 	if !ran || err == nil || errors.Is(err, errNoService) {
 		t.Fatalf("install with missing config: ran=%v err=%v", ran, err)
 	}

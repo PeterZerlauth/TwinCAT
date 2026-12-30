@@ -35,7 +35,7 @@ func main() {
 	}
 
 	config := &explicitString{val: "config.json"}
-	level := flag.Int("log", int(slog.LevelInfo), "Set protocol log level (slog.Level int; -4=Debug prints, 0+=silent)")
+	level := flag.Int("log", int(slog.LevelInfo), "Set protocol log level (slog.Level int; overrides Logging.Level)")
 	flag.Var(config, "config", "Router configuration JSON")
 	svcRun := flag.Bool("service", false, "Run under the OS service manager (Windows)")
 	svcInstall := flag.Bool("install", false, "Install the OS service (Windows)")
@@ -46,9 +46,18 @@ func main() {
 	flag.Usage = func() { printUsage(os.Stderr) }
 	flag.Parse()
 
+	// -log only overrides the config's Logging.Level when
+	// it was actually passed on the command line.
+	logSet := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "log" {
+			logSet = true
+		}
+	})
+
 	// Service operations run before the console path;
 	// service mode auto-creates a missing config file.
-	ran, svcErr := handleServiceOp(config, *level, serviceOps{
+	ran, svcErr := handleServiceOp(config, *level, logSet, serviceOps{
 		run:       *svcRun,
 		install:   *svcInstall,
 		uninstall: *svcUninstall,
@@ -76,7 +85,9 @@ func main() {
 	if err != nil {
 		die(err)
 	}
-	r.Logging(slog.Level(*level))
+	if logSet {
+		r.Logging(slog.Level(*level))
+	}
 	enableUDPDefault(r)
 
 	if err := r.Start(); err != nil {

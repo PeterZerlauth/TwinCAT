@@ -41,8 +41,8 @@ Flags:
                     A missing default file runs zero-config (port
                     48898, no routes); an explicitly named missing
                     file is an error.
-  -log <level>      Protocol log level (slog.Level int; -4=Debug
-                    prints AMS frames, 0+=silent)
+  -log <level>      Protocol log level (slog.Level int; overrides
+                    AmsRouter.Logging.Level when set)
   -h, -help, /h     Show this help and exit
   -install          Install as an OS service (Windows; admin shell).
                     Starts on boot, restarts on crash; a missing
@@ -67,6 +67,11 @@ Configuration file (JSON):
                                       // (default 48899 when unset)
       "TlsPort": 8016,                // Secure ADS listener (default 8016);
                                       // bound only when "Tls" is set
+      "Logging": {                    // optional: logging config
+        "Level": "Information",       // Trace|Debug|Information|Warning|
+                                      // Error|Critical (case-insensitive)
+        "File": ""                    // log file path; empty = stderr
+      },
       "Tls": {                        // optional: inbound Secure ADS (TLS)
         "Mode": "SelfSigned",         // SelfSigned | SharedCA
         "Fingerprint": "9e:...",      // SelfSigned: peer cert SHA-256 (hex)
@@ -103,6 +108,9 @@ Notes:
     broadcast search and ADDROUTE requests; allow UDP 48899
     inbound in firewalls.
   - Route dial failures are not fatal: routes re-dial on use.
+  - Logging defaults to Information; Debug adds AMS frame
+    traces. Logging.File writes slog records to a file (no
+    rotation: use logrotate); empty logs to stderr.
   - Stop with Ctrl-C or SIGTERM.
   - Windows service: logs go to the Windows Event Log; its
     config file defaults to config.json next to the executable

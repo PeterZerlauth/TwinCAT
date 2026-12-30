@@ -3,9 +3,11 @@ package router
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"github.com/PeterZerlauth/TwinCAT/logging"
 )
 
 // DefaultTcpPort is the default AMS/TCP router port.
@@ -74,6 +76,13 @@ type RemoteConn struct {
 	Tls     *TlsConnConfig `json:"Tls,omitempty"` // Secure ADS: TLS for this route
 }
 
+// LoggingConfig is the router's log config: a level name
+// and an optional log file (empty = stderr).
+type LoggingConfig struct {
+	Level string `json:"Level"` // .NET-style name, case-insensitive
+	File  string `json:"File"`  // log file path; "" logs to stderr
+}
+
 // RouterConfig is the on-disk router JSON config shape.
 type RouterConfig struct {
 	AmsRouter struct {
@@ -82,6 +91,7 @@ type RouterConfig struct {
 		TcpPort           int            `json:"TcpPort"`
 		TlsPort           int            `json:"TlsPort"`       // Secure ADS inbound listener (default 8016)
 		UdpPort           int            `json:"UdpPort"`       // UDP discovery/ADDROUTE listener (0 = off)
+		Logging           LoggingConfig  `json:"Logging"`       // log level + optional file
 		Tls               *TlsConnConfig `json:"Tls,omitempty"` // inbound listener TLS identity
 		RemoteConnections []RemoteConn   `json:"RemoteConnections"`
 	} `json:"AmsRouter"`
@@ -139,6 +149,13 @@ func (c *RouterConfig) validate() error {
 			return fmt.Errorf("router: AmsRouter.Tls: %w", err)
 		}
 	}
+	if c.AmsRouter.Logging.Level != "" {
+		if _, ok := logging.ParseLevel(c.AmsRouter.Logging.Level); !ok {
+			return fmt.Errorf("router: AmsRouter.Logging.Level: unknown %q "+
+				"(want Trace, Debug, Information, Warning, Error or Critical)",
+				c.AmsRouter.Logging.Level)
+		}
+	}
 
 	seen := make(map[ads.NetId]string, len(c.AmsRouter.RemoteConnections))
 	for i, rc := range c.AmsRouter.RemoteConnections {
@@ -182,6 +199,29 @@ func (c *RouterConfig) applyDefaults() error {
 	return nil
 }
 
+// applyLogging wires AmsRouter.Logging into the router's
+// logger: level name plus an optional log file.
+func (r *Router) applyLogging(cfg LoggingConfig) error {
+	level := slog.LevelInfo
+	if cfg.Level != "" {
+		parsed, ok := logging.ParseLevel(cfg.Level)
+		if !ok {
+			return fmt.Errorf("router: AmsRouter.Logging.Level: unknown %q", cfg.Level)
+		}
+		level = parsed
+	}
+	if cfg.File == "" {
+		r.log.SetLevel(level)
+		return nil
+	}
+	l, err := logging.OpenFile(cfg.File, level)
+	if err != nil {
+		return fmt.Errorf("router: log file: %w", err)
+	}
+	r.log = l
+	return nil
+}
+
 // NetId parses the router's own NetId.
 func (c *RouterConfig) NetId() (ads.NetId, error) {
 	return ads.ParseNetId(c.AmsRouter.NetId)
@@ -205,6 +245,11 @@ func (c *RouterConfig) LoadRoutes(r *Router) {
 		if err != nil {
 			continue // unreachable: ParseConfig validated
 		}
-		_ = r.addRoute(netId, rc.Address, rc.Tls.ToRuntime())
+		if err := r.addRoute(netId, rc.Address, rc.Tls.ToRuntime()); err != nil {
+			r.log.Warn("route dial deferred",
+				"netid", netId.String(), "addr", rc.Address, "err", err)
+			continue
+		}
+		r.log.Info("route added", "netid", netId.String(), "addr", rc.Address)
 	}
 }
