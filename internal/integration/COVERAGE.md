@@ -49,12 +49,12 @@ C++ client. Go-only tests are noted but do NOT count as Beckhoff proof.
 | AdsFile (Read/Write/Delete/Find/Rename) | adstool `file write/read/delete/find/rename/append` | ✅ |
 | SysServAccess::Reconfig | adstool `sysserv reconfig` | ✅ |
 | AdsNotification (OOI class, AdsNotificationOOI.h) | variable_client.cpp (ONCHA push, DINT, RAII) | ✅ |
-| RouterAccess::PciScan | TwinCAT-only service | ☐ (negative) |
-| LicenseAccess (ShowOnlineInfo/PlatformId/SystemId/VolumeNo) | TwinCAT-only service | ☐ (negative) |
-| RegistryAccess (Enumerate/Export/Import/Verify) | TwinCAT-only service | ☐ (negative) |
-| RTimeAccess (SetSharedCores/ShowLatency) | TwinCAT-only service | ☐ (negative) |
-| ECatAccess (ListECatMasters/ListSlaves/ReadSlaves) | TwinCAT-only service | ☐ (negative) |
-| MasterDcStatAccess (Activate/Deactivate/Clear/Print) | TwinCAT-only service | ☐ (negative) |
+| RouterAccess::PciScan | cpp_adstool_test.go (negative: clean 0x702 on stderr) | ✅ (negative) |
+| LicenseAccess (ShowOnlineInfo/PlatformId/SystemId/VolumeNo) | cpp_adstool_test.go (negative: clean 0x702) | ✅ (negative) |
+| RegistryAccess (Enumerate/Export/Import/Verify) | cpp_adstool_test.go (negative: clean 0x702) | ✅ (negative) |
+| RTimeAccess (SetSharedCores/ShowLatency) | cpp_adstool_test.go (negative: clean 0x702) | ✅ (negative) |
+| ECatAccess (ListECatMasters/ListSlaves/ReadSlaves) | cpp_adstool_test.go (negative: clean 0x702) | ✅ (negative) |
+| MasterDcStatAccess (Activate/Deactivate/Clear/Print) | cpp_adstool_test.go (negative: clean 0x702) | ✅ (negative) |
 
 ## 3. Data types via the C++ client against the Go server
 
@@ -85,7 +85,7 @@ the entire array"). Formats are compatible.
 | file (write/read/delete/find/rename/append) | AdsFile | ✅ |
 | startprocess | 0x500 path | ✅ |
 | netid / addroute / help / version | routing | ✅ |
-| registry / license / rtime / ecat / dcdiag | TwinCAT-only services | ☐ (negative) |
+| registry / license / rtime / ecat / dcdiag / pciscan | TwinCAT-only services (negative: clean ErrInvalidGroup 0x0702) | ✅ |
 
 ## 5. Routing / transport
 
@@ -102,6 +102,7 @@ the entire array"). Formats are compatible.
 
 1. ~~AdsNotification OO class + AdsVariable\<T\> + GetTimeout/SetTimeout~~ —
    done 2026-12-30: variable_client.cpp + TestCppVariableClientOOThroughGoServer.
-2. ☐ Negative tests: TwinCAT-only services (registry/license/rtime/ecat/
-   dcdiag) return clean ADS errors against the Go server.
+2. ~~Negative tests: TwinCAT-only services~~ — done 2026-12-30:
+   TestAdsToolTwinCATOnlyServicesNegative (registry/license/rtime/ecat/
+   dc-diag/pciscan all answer clean ErrInvalidGroup 0x0702).
 3. ☐ cmd/ads-router UDP broadcast discovery E2E (broadcast sender → real binary).
