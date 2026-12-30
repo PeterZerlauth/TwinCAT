@@ -138,10 +138,10 @@ func serverTLSPolicy(cfg *TlsConfig) (*tls.Config, error) {
 	if cfg == nil {
 		return nil, errors.New("router: server tls config is nil")
 	}
-	if cfg.CertFile == "" || cfg.KeyFile == "" {
-		return nil, errors.New("router: server tls requires cert_file and key_file")
+	if !cfg.hasIdentity() {
+		return nil, errors.New("router: server tls requires an identity (CertFile+KeyFile or PfxFile)")
 	}
-	cert, err := tls.LoadX509KeyPair(cfg.CertFile, cfg.KeyFile)
+	cert, err := cfg.LoadKeyPair()
 	if err != nil {
 		return nil, fmt.Errorf("load server key pair: %w", err)
 	}

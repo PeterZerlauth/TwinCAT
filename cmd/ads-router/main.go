@@ -103,7 +103,11 @@ func main() {
 		_ = r.Stop()
 	}()
 
-	fmt.Printf("ADS Router listening on %s\n", r.ListenAddress())
+	if r.SecureOnly() {
+		fmt.Println("ADS Router: secure-only mode (unsecure ADS disabled)")
+	} else {
+		fmt.Printf("ADS Router listening on %s\n", r.ListenAddress())
+	}
 	if r.UDPListenAddress() != "" {
 		fmt.Printf("ADS UDP discovery/addroute on %s\n", r.UDPListenAddress())
 	}

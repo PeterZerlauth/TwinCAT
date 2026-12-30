@@ -1,6 +1,7 @@
 package router
 
 import (
+	"crypto"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -10,6 +11,7 @@ import (
 	"os"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
+	"golang.org/x/crypto/pkcs12"
 )
 
 // TLS config modes (TlsConfig.Mode).
@@ -40,6 +42,11 @@ type TlsConfig struct {
 	CertFile string
 	KeyFile  string
 
+	// PfxFile and PfxPassword load the identity from a
+	// PKCS#12 (.pfx/.p12) file instead of the PEM pair.
+	PfxFile     string
+	PfxPassword string
+
 	// CaFile is the PEM CA file for SharedCA mode.
 	CaFile string
 
@@ -67,6 +74,16 @@ func (tc *TlsConfig) Validate() error {
 	}
 	if tc.Mode == "" {
 		return errors.New("tls mode is empty (TLS disabled)")
+	}
+	// PKCS#12 replaces the PEM pair; mixing both is a
+	// config error, not a precedence rule.
+	if tc.PfxFile != "" {
+		if tc.CertFile != "" || tc.KeyFile != "" {
+			return errors.New("PfxFile is mutually exclusive with CertFile/KeyFile")
+		}
+		if _, err := os.Stat(tc.PfxFile); err != nil {
+			return fmt.Errorf("PfxFile not accessible: %w", err)
+		}
 	}
 
 	switch tc.Mode {
@@ -117,6 +134,9 @@ func (tc *TlsConfig) LoadCACert() (*x509.CertPool, error) {
 
 // LoadKeyPair loads the certificate and key.
 func (tc *TlsConfig) LoadKeyPair() (tls.Certificate, error) {
+	if tc.PfxFile != "" {
+		return loadPfxKeyPair(tc.PfxFile, tc.PfxPassword)
+	}
 	if tc.CertFile == "" || tc.KeyFile == "" {
 		return tls.Certificate{}, errors.New("cert_file and key_file required")
 	}
@@ -127,6 +147,34 @@ func (tc *TlsConfig) LoadKeyPair() (tls.Certificate, error) {
 	}
 
 	return cert, nil
+}
+
+// loadPfxKeyPair reads a PKCS#12 identity file into a
+// tls.Certificate.
+func loadPfxKeyPair(path, password string) (tls.Certificate, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("read pfx file: %w", err)
+	}
+	key, cert, err := pkcs12.Decode(data, password)
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("pkcs12: %w", err)
+	}
+	signer, ok := key.(crypto.Signer)
+	if !ok {
+		return tls.Certificate{}, fmt.Errorf("pkcs12: key type %T is not a signer", key)
+	}
+	return tls.Certificate{
+		Certificate: [][]byte{cert.Raw},
+		PrivateKey:  signer,
+		Leaf:        cert,
+	}, nil
+}
+
+// hasIdentity reports whether a cert identity is
+// configured (PKCS#12 or a PEM cert/key pair).
+func (tc *TlsConfig) hasIdentity() bool {
+	return tc.PfxFile != "" || (tc.CertFile != "" && tc.KeyFile != "")
 }
 
 // TLSPolicy returns the tls.Config for this
@@ -151,7 +199,7 @@ func (tc *TlsConfig) TLSPolicy() (*tls.Config, error) {
 		// TwinCAT SSC identifies the peer by its cert,
 		// so present one when configured (the reference
 		// client always sends certFile in this mode).
-		if tc.CertFile != "" && tc.KeyFile != "" {
+		if tc.hasIdentity() {
 			cert, err := tc.LoadKeyPair()
 			if err != nil {
 				return nil, err
@@ -172,7 +220,7 @@ func (tc *TlsConfig) TLSPolicy() (*tls.Config, error) {
 		}
 
 		// Load client cert if provided.
-		if tc.CertFile != "" && tc.KeyFile != "" {
+		if tc.hasIdentity() {
 			cert, err := tc.LoadKeyPair()
 			if err != nil {
 				return nil, err

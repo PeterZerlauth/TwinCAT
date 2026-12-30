@@ -2,9 +2,11 @@ package router
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 
 	"github.com/PeterZerlauth/TwinCAT/ads"
 	"github.com/PeterZerlauth/TwinCAT/logging"
@@ -33,6 +35,8 @@ type TlsConnConfig struct {
 	Fingerprint  string          `json:"Fingerprint"`  // SelfSigned: expected SHA-256 (hex)
 	CertFile     string          `json:"CertFile"`     // PEM client/server cert
 	KeyFile      string          `json:"KeyFile"`      // PEM private key
+	PfxFile      string          `json:"PfxFile"`      // PKCS#12 identity (.pfx/.p12)
+	PfxPassword  string          `json:"PfxPassword"`  // PKCS#12 password
 	CaFile       string          `json:"CaFile"`       // PEM CA cert (SharedCA)
 	IgnoreCn     bool            `json:"IgnoreCn"`     // skip hostname verification
 	Username     string          `json:"Username"`     // optional credential
@@ -52,6 +56,8 @@ func (t *TlsConnConfig) ToRuntime() *TlsConfig {
 		Fingerprint: t.Fingerprint,
 		CertFile:    t.CertFile,
 		KeyFile:     t.KeyFile,
+		PfxFile:     t.PfxFile,
+		PfxPassword: t.PfxPassword,
 		CaFile:      t.CaFile,
 		IgnoreCn:    t.IgnoreCn,
 		Username:    t.Username,
@@ -89,12 +95,19 @@ type RouterConfig struct {
 		Name              string         `json:"Name"`
 		NetId             string         `json:"NetId"`
 		TcpPort           int            `json:"TcpPort"`
-		TlsPort           int            `json:"TlsPort"`       // Secure ADS inbound listener (default 8016)
-		UdpPort           int            `json:"UdpPort"`       // UDP discovery/ADDROUTE listener (0 = off)
-		Logging           LoggingConfig  `json:"Logging"`       // log level + optional file
-		Tls               *TlsConnConfig `json:"Tls,omitempty"` // inbound listener TLS identity
+		TlsPort           int            `json:"TlsPort"`                    // Secure ADS inbound listener (default 8016)
+		UdpPort           int            `json:"UdpPort"`                    // UDP discovery/ADDROUTE listener (0 = off)
+		AllowUnsecureAds  *bool          `json:"AllowUnsecureAds,omitempty"` // nil = true (plain ADS allowed)
+		Logging           LoggingConfig  `json:"Logging"`                    // log level + optional file
+		Tls               *TlsConnConfig `json:"Tls,omitempty"`              // inbound listener TLS identity
 		RemoteConnections []RemoteConn   `json:"RemoteConnections"`
 	} `json:"AmsRouter"`
+}
+
+// allowUnsecure reports whether plain (unencrypted) ADS
+// is accepted. Unset defaults to true (Beckhoff parity).
+func (c *RouterConfig) allowUnsecure() bool {
+	return c.AmsRouter.AllowUnsecureAds == nil || *c.AmsRouter.AllowUnsecureAds
 }
 
 // LoadConfig reads and validates a router config file.
@@ -107,15 +120,61 @@ func LoadConfig(path string) (*RouterConfig, error) {
 }
 
 // ParseConfig unmarshals and validates config JSON.
+// AmsRouter__* environment variables override the JSON.
 func ParseConfig(data []byte) (*RouterConfig, error) {
 	var cfg RouterConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("router: bad config: %w", err)
 	}
+	if err := cfg.applyEnvOverrides(); err != nil {
+		return nil, err
+	}
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
 	return &cfg, nil
+}
+
+// applyEnvOverrides layers AmsRouter__* environment
+// variables over the parsed config; env wins over JSON.
+// RemoteConnections and Tls.* stay file-only.
+func (c *RouterConfig) applyEnvOverrides() error {
+	a := &c.AmsRouter
+	overlayStr("AmsRouter__Name", &a.Name)
+	overlayStr("AmsRouter__NetId", &a.NetId)
+	overlayStr("AmsRouter__Logging__Level", &a.Logging.Level)
+	overlayStr("AmsRouter__Logging__File", &a.Logging.File)
+	if v, ok := os.LookupEnv("AmsRouter__AllowUnsecureAds"); ok {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("router: AmsRouter__AllowUnsecureAds: %w", err)
+		}
+		a.AllowUnsecureAds = &b
+	}
+	for _, p := range []struct {
+		env string
+		dst *int
+	}{
+		{"AmsRouter__TcpPort", &a.TcpPort},
+		{"AmsRouter__TlsPort", &a.TlsPort},
+		{"AmsRouter__UdpPort", &a.UdpPort},
+	} {
+		if v, ok := os.LookupEnv(p.env); ok {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return fmt.Errorf("router: %s: %w", p.env, err)
+			}
+			*p.dst = n
+		}
+	}
+	return nil
+}
+
+// overlayStr copies env into dst when env is set.
+func overlayStr(env string, dst *string) {
+	if v, ok := os.LookupEnv(env); ok {
+		*dst = v
+	}
 }
 
 // validate checks the config invariants.
@@ -149,6 +208,11 @@ func (c *RouterConfig) validate() error {
 			return fmt.Errorf("router: AmsRouter.Tls: %w", err)
 		}
 	}
+	// Secure-only mode needs an inbound TLS identity:
+	// without it the router would serve nothing at all.
+	if !c.allowUnsecure() && c.AmsRouter.Tls.ToRuntime() == nil {
+		return errors.New("router: AmsRouter.Tls is required when AllowUnsecureAds is false")
+	}
 	if c.AmsRouter.Logging.Level != "" {
 		if _, ok := logging.ParseLevel(c.AmsRouter.Logging.Level); !ok {
 			return fmt.Errorf("router: AmsRouter.Logging.Level: unknown %q "+
@@ -170,6 +234,9 @@ func (c *RouterConfig) validate() error {
 			if err := rc.Tls.ToRuntime().Validate(); err != nil {
 				return fmt.Errorf("router: RemoteConnections[%d] (%s): Tls: %w", i, rc.Name, err)
 			}
+		} else if !c.allowUnsecure() {
+			return fmt.Errorf("router: RemoteConnections[%d] (%s): Tls is required when AllowUnsecureAds is false",
+				i, rc.Name)
 		}
 		netId, err := ads.ParseNetId(rc.NetId)
 		if err != nil {

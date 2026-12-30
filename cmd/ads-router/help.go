@@ -67,6 +67,8 @@ Configuration file (JSON):
                                       // (default 48899 when unset)
       "TlsPort": 8016,                // Secure ADS listener (default 8016);
                                       // bound only when "Tls" is set
+      "AllowUnsecureAds": true,       // false: Secure ADS only; "Tls" is
+                                      // required here and on every route
       "Logging": {                    // optional: logging config
         "Level": "Information",       // Trace|Debug|Information|Warning|
                                       // Error|Critical (case-insensitive)
@@ -77,6 +79,8 @@ Configuration file (JSON):
         "Fingerprint": "9e:...",      // SelfSigned: peer cert SHA-256 (hex)
         "CertFile": "router.pem",     // PEM certificate
         "KeyFile": "router-key.pem",  // PEM private key
+        "PfxFile": "",                // PKCS#12 (.pfx/.p12) identity with
+        "PfxPassword": "",            // password; exclusive with PEM pair
         "CaFile": "ca.pem",           // SharedCA: CA bundle
         "IgnoreCn": false,            // skip hostname verification
         "Username": "",               // optional outbound credential
@@ -111,6 +115,13 @@ Notes:
   - Logging defaults to Information; Debug adds AMS frame
     traces. Logging.File writes slog records to a file (no
     rotation: use logrotate); empty logs to stderr.
+  - Environment overrides: AmsRouter__Name, __NetId, __TcpPort,
+    __TlsPort, __UdpPort, __AllowUnsecureAds, __Logging__Level,
+    __Logging__File (double underscore). RemoteConnections and
+    Tls settings stay file-only.
+  - Secure ADS needs TLS 1.3: Go's crypto/tls dropped the
+    DHE-RSA suites TwinCAT uses for TLS 1.2. On the TwinCAT
+    side set <Version>tlsv1.3</Version> under the route's Tls.
   - Stop with Ctrl-C or SIGTERM.
   - Windows service: logs go to the Windows Event Log; its
     config file defaults to config.json next to the executable

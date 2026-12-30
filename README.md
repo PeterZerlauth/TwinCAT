@@ -54,11 +54,13 @@ data type upload (0xF00E/0xF00F), PLC symbol attributes on upload entries,
 device notifications (SERVERCYCLE / ONCHA),
 rich types (STRING/WSTRING, BIGTYPE, arrays, aligned/packed structs, Go-type
 reflection), RPC (0xF011/0xF012), jailed file service, SysServ state + reconfig,
-opt-in process spawning, and opt-in protocol logging. Secure ADS S1–S4 is
-implemented end-to-end (pre-shared keys S5 are a documented gap).
+opt-in process spawning, and slog-based logging (optional log file). Secure
+ADS S1–S4 is implemented end-to-end (pre-shared keys S5 are a documented gap).
 
-Everything is standard-library Go — no external dependencies, no CGO — so it
-builds and runs anywhere Go does.
+Everything is plain Go with no CGO. The core is standard-library only; the
+two external dependencies are `golang.org/x/crypto` (PKCS#12 identities in
+the router) and `kardianos/service` (the Windows service wrapper in
+`cmd/ads-router`) — so it builds and runs anywhere Go does.
 
 ## Getting Started
 

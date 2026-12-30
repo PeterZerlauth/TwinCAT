@@ -21,6 +21,7 @@ type Router struct {
 	name       string    // log label (NewRouter); empty when built via NewRouterWithNetId
 	netId      ads.NetId // this router's AMS NetId (derived at Start when zero)
 	listenAddr string    // e.g. ":48898"
+	secureOnly bool      // AllowUnsecureAds=false: no plain TCP listener
 
 	// log is this router's protocol logger (Info by
 	// default); assigned in newRouter, never nil.
@@ -72,6 +73,7 @@ func NewRouter(configPath string) (*Router, error) {
 	}
 	// Zero NetId: bind() derives it at Start.
 	r := newRouter(cfg.AmsRouter.Name, netId, cfg.ListenAddress())
+	r.secureOnly = !cfg.allowUnsecure()
 	r.tlsPort = cfg.AmsRouter.TlsPort
 	r.tlsConfig = cfg.AmsRouter.Tls.ToRuntime()
 	if cfg.AmsRouter.UdpPort != 0 {
@@ -126,6 +128,10 @@ func (r *Router) NetId() ads.NetId { return r.netId }
 // ListenAddress returns the configured listen address.
 func (r *Router) ListenAddress() string { return r.listenAddr }
 
+// SecureOnly reports whether the router serves Secure
+// ADS only (AllowUnsecureAds=false in the config).
+func (r *Router) SecureOnly() bool { return r.secureOnly }
+
 // RouteCount returns the number of remote routes.
 func (r *Router) RouteCount() int {
 	r.mu.Lock()
@@ -144,6 +150,9 @@ func (r *Router) bind() (ln net.Listener, ok bool, err error) {
 		// Set before the listener exists: no reader can
 		// observe this write concurrently.
 		r.netId = id
+	}
+	if r.secureOnly {
+		return r.beginSecureOnly()
 	}
 	ln, err = net.Listen("tcp", r.listenAddr)
 	if err != nil {
@@ -173,11 +182,33 @@ func (r *Router) Start() error {
 	if err != nil || !ok {
 		return err
 	}
-	go func() { _ = r.acceptLoop(ln) }()
+	if ln != nil {
+		go func() { _ = r.acceptLoop(ln) }()
+	}
 	if err := r.startTLSListener(); err != nil {
 		return err
 	}
 	return r.startUDPService()
+}
+
+// beginSecureOnly initialises serving without a plain
+// TCP listener (AllowUnsecureAds=false). The done
+// channel closes on Stop so Wait keeps working.
+func (r *Router) beginSecureOnly() (net.Listener, bool, error) {
+	r.mu.Lock()
+	if r.done != nil {
+		r.mu.Unlock()
+		return nil, false, nil // already serving
+	}
+	r.done = make(chan struct{})
+	r.mu.Unlock()
+	go func() {
+		<-r.closing
+		close(r.done)
+	}()
+	r.startReaper()
+	r.log.Info("unsecure ADS disabled; serving Secure ADS only", "tlsPort", r.tlsPort)
+	return nil, true, nil
 }
 
 // startTLSListener opens the Secure ADS TLS
@@ -291,6 +322,10 @@ func (r *Router) Run() error {
 	}
 	if err := r.startUDPService(); err != nil {
 		return err
+	}
+	if ln == nil {
+		r.Wait() // secure-only: block until stopped
+		return nil
 	}
 	return r.acceptLoop(ln)
 }

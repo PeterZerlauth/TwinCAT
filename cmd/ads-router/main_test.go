@@ -44,12 +44,14 @@ func TestPrintUsageCoversSchema(t *testing.T) {
 		"-config", "-log", "/h",
 		"-install", "-uninstall", "-status", "-service",
 		"AmsRouter", "Name", "NetId", "TcpPort", "TlsPort", "UdpPort",
-		"Logging", "Level", "File",
+		"AllowUnsecureAds", "Logging", "Level", "File",
 		"Tls", "Mode", "SelfSigned", "SharedCA", "Fingerprint",
-		"CertFile", "KeyFile", "CaFile", "IgnoreCn", "Hostname",
+		"CertFile", "KeyFile", "PfxFile", "PfxPassword", "CaFile",
+		"IgnoreCn", "Hostname",
 		"AllowedUsers", "Username", "Password",
 		"RemoteConnections", "Address", "Type", "TCP_IP",
 		"48898", "48899", "8016", "30000", "30127",
+		"AmsRouter__", "tlsv1.3",
 		"Examples", "config.json",
 	} {
 		if !strings.Contains(s, want) {

@@ -221,3 +221,78 @@ func TestParseConfigLogging(t *testing.T) {
 		t.Fatal("invalid Logging.Level accepted")
 	}
 }
+
+// TestParseConfigEnvOverrides: AmsRouter__* env vars win
+// over the file; bad values are rejected.
+func TestParseConfigEnvOverrides(t *testing.T) {
+	t.Setenv("AmsRouter__Name", "EnvSystem")
+	t.Setenv("AmsRouter__NetId", "192.168.9.9.1.1")
+	t.Setenv("AmsRouter__TcpPort", "49000")
+	t.Setenv("AmsRouter__AllowUnsecureAds", "true")
+	t.Setenv("AmsRouter__Logging__Level", "debug")
+	t.Setenv("AmsRouter__Logging__File", "/tmp/env.log")
+
+	cfg, err := ParseConfig([]byte(
+		`{"AmsRouter":{"Name":"FileSystem","NetId":"192.168.1.20.1.1","TcpPort":48898}}`))
+	if err != nil {
+		t.Fatalf("ParseConfig: %v", err)
+	}
+	if cfg.AmsRouter.Name != "EnvSystem" {
+		t.Errorf("Name = %q, want EnvSystem", cfg.AmsRouter.Name)
+	}
+	if cfg.AmsRouter.NetId != "192.168.9.9.1.1" {
+		t.Errorf("NetId = %q", cfg.AmsRouter.NetId)
+	}
+	if cfg.AmsRouter.TcpPort != 49000 {
+		t.Errorf("TcpPort = %d, want 49000", cfg.AmsRouter.TcpPort)
+	}
+	if cfg.AmsRouter.AllowUnsecureAds == nil || !*cfg.AmsRouter.AllowUnsecureAds {
+		t.Errorf("AllowUnsecureAds = %v, want true", cfg.AmsRouter.AllowUnsecureAds)
+	}
+	if cfg.AmsRouter.Logging.Level != "debug" || cfg.AmsRouter.Logging.File != "/tmp/env.log" {
+		t.Errorf("Logging = %+v", cfg.AmsRouter.Logging)
+	}
+
+	t.Setenv("AmsRouter__TcpPort", "not-a-port")
+	if _, err := ParseConfig([]byte(`{"AmsRouter":{}}`)); err == nil {
+		t.Fatal("bad AmsRouter__TcpPort accepted")
+	}
+	t.Setenv("AmsRouter__AllowUnsecureAds", "maybe")
+	if _, err := ParseConfig([]byte(`{"AmsRouter":{}}`)); err == nil {
+		t.Fatal("bad AmsRouter__AllowUnsecureAds accepted")
+	}
+}
+
+// TestParseConfigAllowUnsecureAds: false requires TLS on
+// the router itself and on every route; the default (absent
+// key) keeps plain AMS allowed.
+func TestParseConfigAllowUnsecureAds(t *testing.T) {
+	plain := `{"AmsRouter":{"TcpPort":48898}}`
+	if _, err := ParseConfig([]byte(plain)); err != nil {
+		t.Fatalf("default (allow) rejected: %v", err)
+	}
+
+	noTLS := `{"AmsRouter":{"AllowUnsecureAds":false}}`
+	if _, err := ParseConfig([]byte(noTLS)); err == nil {
+		t.Error("AllowUnsecureAds=false without Tls accepted")
+	}
+
+	routeNoTLS := `{"AmsRouter":{"AllowUnsecureAds":false,"Tls":{"Mode":"SelfSigned","Fingerprint":"` +
+		strings.Repeat("ab", 32) + `"},` +
+		`"RemoteConnections":[{"Name":"r","Address":"h","NetId":"192.168.1.21.1.1","Type":"TCP_IP"}]}}`
+	if _, err := ParseConfig([]byte(routeNoTLS)); err == nil {
+		t.Error("route without Tls accepted under AllowUnsecureAds=false")
+	}
+
+	ok := `{"AmsRouter":{"AllowUnsecureAds":false,"Tls":{"Mode":"SelfSigned","Fingerprint":"` +
+		strings.Repeat("ab", 32) + `"},` +
+		`"RemoteConnections":[{"Name":"r","Address":"h","NetId":"192.168.1.21.1.1","Type":"TCP_IP",` +
+		`"Tls":{"Mode":"SelfSigned","Fingerprint":"` + strings.Repeat("cd", 32) + `"}}]}}`
+	cfg, err := ParseConfig([]byte(ok))
+	if err != nil {
+		t.Fatalf("secure-only config rejected: %v", err)
+	}
+	if cfg.allowUnsecure() {
+		t.Error("allowUnsecure() = true, want false")
+	}
+}

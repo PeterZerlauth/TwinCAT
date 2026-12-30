@@ -18,7 +18,8 @@ file documents the public API and the config format.
 
 ### Dependencies
 
-- Go 1.27+ — standard library only, no external dependencies, no CGO.
+- Go 1.27+ — standard library plus `golang.org/x/crypto` (PKCS#12
+  identity loading only); no CGO.
 - Optional: a JSON config file (a missing file selects zero-config
   defaults — see *Executing program* below).
 
@@ -82,6 +83,7 @@ fields take defaults, explicit values are kept.
 | `EnableUDP(addr string)` | Turn on the UDP services listener; call before `Start`/`Run` (library opt-in). |
 | `UDPListenAddress() string` / `UDPAddress() string` | Configured / bound UDP address (empty when off). |
 | `RouteCount() int` | Number of configured remote routes. |
+| `SecureOnly() bool` | Whether `AllowUnsecureAds=false` disabled the plain listener. |
 | `AddRoute(netId ads.NetId, gateway string) error` | Add a remote route at runtime. |
 | `AddRouteWithTLS(netId ads.NetId, gateway string, tlsConfig *TlsConfig) error` | Same with a Secure ADS route. |
 | `DeleteRoute(netId ads.NetId) error` | Remove a route. |
@@ -97,6 +99,8 @@ fields take defaults, explicit values are kept.
     "TcpPort": 48898,             // plain ADS listener
     "UdpPort": 48899,             // UDP discovery/ADDROUTE listener (default 48899)
     "TlsPort": 8016,              // Secure ADS listener (default 8016)
+    "AllowUnsecureAds": true,     // false: Secure ADS only (see below)
+    "Logging": { "Level": "Information", "File": "" },
     "Tls": { ... },               // inbound listener TLS identity (opt-in)
     "RemoteConnections": [        // other routers to tunnel to
       {
@@ -115,6 +119,14 @@ Every route dial is bounded at a fixed 10 s — covering the TCP connect, the
 TLS handshake, and the connect-info exchange — so a peer that stalls
 mid-dial cannot wedge the route. The exchange deadline is cleared once the
 route is up, so AMS traffic itself stays unbounded.
+
+### Environment overrides
+
+Single values can be overridden without editing the file, using
+`AmsRouter__`-prefixed variables (double underscore): `Name`, `NetId`,
+`TcpPort`, `TlsPort`, `UdpPort`, `AllowUnsecureAds`, `Logging__Level`
+and `Logging__File` (e.g. `AmsRouter__TcpPort=49000`).
+`RemoteConnections` and `Tls` settings stay file-only.
 
 ## Ports
 
@@ -149,8 +161,15 @@ TLS is opt-in, configured via `AmsRouter.Tls` (inbound) and
 
 | Mode | Fields | Behaviour |
 |---|---|---|
-| `SelfSigned` | `Fingerprint`, `CertFile`, `KeyFile` | Pin the peer's SHA-256 certificate fingerprint (hex). |
-| `SharedCA` | `CaFile`, `CertFile`, `KeyFile`, optional `Username`/`Password`, `AllowedUsers` | Verify against a shared CA; optional credential checks. |
+| `SelfSigned` | `Fingerprint`, identity | Pin the peer's SHA-256 certificate fingerprint (hex). |
+| `SharedCA` | `CaFile`, identity, optional `Username`/`Password`, `AllowedUsers` | Verify against a shared CA; optional credential checks. |
+
+The identity is either the PEM pair (`CertFile` + `KeyFile`) or a
+PKCS#12 file (`PfxFile` + `PfxPassword`); the two forms are mutually
+exclusive. PKCS#12 files must use the classic algorithms (SHA-1 MAC,
+3DES/RC2 key encryption, e.g. `openssl pkcs12 -export -macalg sha1
+-keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES`) — the Go decoder does
+not support PBES2/AES or SHA-256 MACs.
 
 `Mode` selects the scheme (required). Both modes also accept `IgnoreCn`
 (skip hostname verification) and `Hostname` (override the sent SNI
@@ -158,6 +177,24 @@ hostname).
 
 The server TLS policy (certificate, SharedCA client verification) is loaded
 once at router startup.
+
+### Secure-only mode
+
+`"AllowUnsecureAds": false` turns the router into a Secure ADS-only
+endpoint: the plain TCP listener is not bound, `AmsRouter.Tls` is
+required, and every `RemoteConnections` entry must carry its own `Tls`
+block — all validated at startup. Omitting the key (the default) keeps
+plain ADS enabled, so existing configs are unaffected.
+
+### TLS 1.3 requirement
+
+Go's `crypto/tls` no longer implements the DHE-RSA cipher suites that
+TwinCAT targets use for TLS 1.2 (`TLS_DHE_RSA_WITH_AES_256_CBC_SHA256`
+and `TLS_DHE_RSA_WITH_AES_128_CBC_SHA256`), so a default-configured
+TwinCAT endpoint cannot complete TLS 1.2 with this router. Negotiate
+TLS 1.3 instead: on the TwinCAT side set `<Version>tlsv1.3</Version>`
+in the route's `Tls` section (StaticRoutes.xml / router config). Note
+that TwinCAT itself refuses Secure ADS over loopback (127.0.0.1).
 
 ## Protocol logging
 
