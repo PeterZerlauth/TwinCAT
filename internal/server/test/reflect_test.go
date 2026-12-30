@@ -81,8 +81,7 @@ func TestAddReflectSymbolLive(t *testing.T) {
 	}
 
 	// A name write (one-hold path) decodes into the value.
-	name := append([]byte("MAIN.pt"), 0)
-	data := append(name, newImg...)
+	data := append([]byte("MAIN.pt\x00"), newImg...)
 	_, resp = call(t, s, ads.CmdWrite,
 		readPayload(ads.IGrpSymValByName, 0, uint32(len(data)), data...))
 	if code := rpcResult(t, resp); code != 0 {

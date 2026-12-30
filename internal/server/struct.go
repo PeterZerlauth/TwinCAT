@@ -31,7 +31,9 @@ func (t *SymbolTable) AddStructSymbol(name string, fields []ads.StructField, wri
 // AddStructSymbolWithTypeName adds a struct symbol whose
 // upload carries the PLC type name — the 0xF00E registry
 // key client.ReadStructAuto decodes with.
-func (t *SymbolTable) AddStructSymbolWithTypeName(name, typeName string, fields []ads.StructField, writable bool) (*Symbol, error) {
+func (t *SymbolTable) AddStructSymbolWithTypeName(name, typeName string, fields []ads.StructField,
+	writable bool,
+) (*Symbol, error) {
 	t.mu.Lock()
 	layout := t.packMode
 	t.mu.Unlock()

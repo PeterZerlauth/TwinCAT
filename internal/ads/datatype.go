@@ -2,6 +2,7 @@ package ads
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 )
 
@@ -142,7 +143,7 @@ func parseDataTypeEntry(b []byte, depth int) (DataTypeEntry, int, error) {
 	// Array dimensions: i32 lower bound + i32 elements.
 	if arrayDim > 0 {
 		if arrayDim*8 > len(b)-pos {
-			return e, 0, fmt.Errorf("ads: data type array dims truncated")
+			return e, 0, errors.New("ads: data type array dims truncated")
 		}
 		e.ArrayDim = make([]DataTypeArrayDim, 0, arrayDim)
 		for i := 0; i < arrayDim; i++ {
@@ -209,18 +210,18 @@ func parseSubEntries(b []byte, count, depth int) ([]DataTypeEntry, int, error) {
 func parseDTSections(e *DataTypeEntry, b []byte, pos int) (int, error) {
 	if e.Flags&DTFlagGUID != 0 {
 		if pos+16 > len(b) {
-			return 0, fmt.Errorf("ads: GUID truncated")
+			return 0, errors.New("ads: GUID truncated")
 		}
 		pos += 16
 	}
 	if e.Flags&DTFlagCopyMask != 0 {
 		if pos+int(e.Size) > len(b) {
-			return 0, fmt.Errorf("ads: copy mask truncated")
+			return 0, errors.New("ads: copy mask truncated")
 		}
 		pos += int(e.Size)
 	}
 	if e.Flags&DTFlagMethods != 0 {
-		n, err := skipDTMethods(e, b[pos:])
+		n, err := skipDTMethods(b[pos:])
 		if err != nil {
 			return 0, err
 		}
@@ -250,15 +251,15 @@ func parseDTSections(e *DataTypeEntry, b []byte, pos int) (int, error) {
 // skipDTMethods consumes the RPC method section, returning
 // its byte size. Each method entry self-delimits with a
 // leading u32 length.
-func skipDTMethods(e *DataTypeEntry, b []byte) (int, error) {
+func skipDTMethods(b []byte) (int, error) {
 	if len(b) < 2 {
-		return 0, fmt.Errorf("ads: method count truncated")
+		return 0, errors.New("ads: method count truncated")
 	}
 	count := int(binary.LittleEndian.Uint16(b))
 	off := 2
 	for i := 0; i < count; i++ {
 		if off+4 > len(b) {
-			return 0, fmt.Errorf("ads: method entry truncated")
+			return 0, errors.New("ads: method entry truncated")
 		}
 		n := int(binary.LittleEndian.Uint32(b[off:]))
 		if n < 4 || off+n > len(b) {
@@ -275,14 +276,14 @@ func skipDTMethods(e *DataTypeEntry, b []byte) (int, error) {
 // Shared by data type and symbol entries (AdsAttributeEntry).
 func parseDTAttributes(b []byte, pos int) (int, []DataTypeAttribute, error) {
 	if pos+2 > len(b) {
-		return 0, nil, fmt.Errorf("ads: attribute count truncated")
+		return 0, nil, errors.New("ads: attribute count truncated")
 	}
 	count := int(binary.LittleEndian.Uint16(b[pos:]))
 	pos += 2
 	attrs := make([]DataTypeAttribute, 0, count)
 	for i := 0; i < count; i++ {
 		if pos+2 > len(b) {
-			return 0, nil, fmt.Errorf("ads: attribute lengths truncated")
+			return 0, nil, errors.New("ads: attribute lengths truncated")
 		}
 		var a DataTypeAttribute
 		nameLen, valueLen := int(b[pos]), int(b[pos+1])
@@ -305,7 +306,7 @@ func parseDTAttributes(b []byte, pos int) (int, []DataTypeAttribute, error) {
 // then u8-name + Size-byte value images.
 func parseDTEnumValues(e *DataTypeEntry, b []byte, pos int) (int, []DataTypeEnumValue, error) {
 	if pos+2 > len(b) {
-		return 0, nil, fmt.Errorf("ads: enum count truncated")
+		return 0, nil, errors.New("ads: enum count truncated")
 	}
 	count := int(binary.LittleEndian.Uint16(b[pos:]))
 	pos += 2
@@ -316,7 +317,7 @@ func parseDTEnumValues(e *DataTypeEntry, b []byte, pos int) (int, []DataTypeEnum
 			return 0, nil, err
 		}
 		if next+int(e.Size) > len(b) {
-			return 0, nil, fmt.Errorf("ads: enum value truncated")
+			return 0, nil, errors.New("ads: enum value truncated")
 		}
 		vals = append(vals, DataTypeEnumValue{
 			Name:  name,
@@ -334,7 +335,7 @@ func dtReadString(b []byte, pos, length int) (string, int, error) {
 		return "", 0, fmt.Errorf("ads: string length %d truncated", length)
 	}
 	if b[pos+length] != 0 {
-		return "", 0, fmt.Errorf("ads: string not NUL-terminated")
+		return "", 0, errors.New("ads: string not NUL-terminated")
 	}
 	return string(b[pos : pos+length]), pos + length + 1, nil
 }
@@ -343,7 +344,7 @@ func dtReadString(b []byte, pos, length int) (string, int, error) {
 // string at pos; it returns the new cursor.
 func dtReadU8String(b []byte, pos int) (string, int, error) {
 	if pos >= len(b) {
-		return "", 0, fmt.Errorf("ads: string length truncated")
+		return "", 0, errors.New("ads: string length truncated")
 	}
 	return dtReadString(b, pos+1, int(b[pos]))
 }

@@ -2,6 +2,7 @@ package ads
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"reflect"
 )
@@ -31,14 +32,14 @@ func ReflectType(layout StructLayout, t reflect.Type) (dt uint32, size int, ok b
 func ReflectBase(value any) (base reflect.Type, src reflect.Value, err error) {
 	rv := reflect.ValueOf(value)
 	if !rv.IsValid() {
-		return nil, rv, fmt.Errorf("ads: reflect: nil value")
+		return nil, rv, errors.New("ads: reflect: nil value")
 	}
-	if rv.Kind() == reflect.Ptr {
+	if rv.Kind() == reflect.Pointer {
 		if rv.IsNil() {
 			return nil, rv, fmt.Errorf("ads: reflect: nil %s pointer", rv.Type())
 		}
-		if rv.Type().Elem().Kind() == reflect.Ptr {
-			return nil, rv, fmt.Errorf("ads: reflect: pointer-to-pointer not supported")
+		if rv.Type().Elem().Kind() == reflect.Pointer {
+			return nil, rv, errors.New("ads: reflect: pointer-to-pointer not supported")
 		}
 		rv = rv.Elem()
 	}
@@ -74,7 +75,7 @@ func ReflectDecode(layout StructLayout, t reflect.Type, rv reflect.Value, data [
 		return fmt.Errorf("ads: reflect decode: %s has no fixed wire size", t)
 	}
 	if !rv.IsValid() {
-		return fmt.Errorf("ads: reflect decode: invalid target value")
+		return errors.New("ads: reflect decode: invalid target value")
 	}
 	if rv.Type() != t {
 		return fmt.Errorf("ads: reflect decode: got %s, want %s", rv.Type(), t)

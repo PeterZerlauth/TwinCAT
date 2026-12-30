@@ -2,6 +2,7 @@ package ads
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 )
 
@@ -139,7 +140,7 @@ func parseSymbolEntry(b []byte) (SymbolEntry, int, error) {
 	// skipped so the attribute section stays findable.
 	if e.Flags&SymFlagTypeGuid != 0 {
 		if len(body) < 16 {
-			return e, 0, fmt.Errorf("ads: symbol type GUID truncated")
+			return e, 0, errors.New("ads: symbol type GUID truncated")
 		}
 		body = body[16:]
 	}
@@ -153,7 +154,7 @@ func parseSymbolEntry(b []byte) (SymbolEntry, int, error) {
 	}
 	if e.Flags&SymFlagExtendedFlags != 0 {
 		if len(body) < 4 {
-			return e, 0, fmt.Errorf("ads: symbol extended flags truncated")
+			return e, 0, errors.New("ads: symbol extended flags truncated")
 		}
 		// The u32 value is not modelled.
 	}

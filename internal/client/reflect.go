@@ -15,10 +15,10 @@ import (
 // is the client's pack mode (SetPackMode).
 func (c *Client) ReadReflect(name string, ptr any) error {
 	rv := reflect.ValueOf(ptr)
-	if !rv.IsValid() || rv.Kind() != reflect.Ptr || rv.IsNil() {
+	if !rv.IsValid() || rv.Kind() != reflect.Pointer || rv.IsNil() {
 		return fmt.Errorf("client.ReadReflect: %s: ptr must be a non-nil pointer", name)
 	}
-	if rv.Type().Elem().Kind() == reflect.Ptr {
+	if rv.Type().Elem().Kind() == reflect.Pointer {
 		return fmt.Errorf("client.ReadReflect: %s: pointer-to-pointer not supported", name)
 	}
 	layout := c.structPackMode()

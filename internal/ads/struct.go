@@ -1,6 +1,9 @@
 package ads
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // Struct support: a STRUCT is one BIGTYPE symbol
 // holding its fields' memory image. TC3's default pack
@@ -107,7 +110,7 @@ func structFieldSize(layout StructLayout, f StructField) (int, error) {
 	if f.DataType != BIGTYPE {
 		n, ok := StructFieldSize(f)
 		if !ok {
-			return 0, fmt.Errorf("has no fixed wire size")
+			return 0, errors.New("has no fixed wire size")
 		}
 		return n, nil
 	}
@@ -171,21 +174,21 @@ func structMaxAlign(layout StructLayout, fields []StructField) (int, error) {
 	return maxAlign, nil
 }
 
-// structOffsets returns each field's image offset, the
-// total image size and the largest member alignment.
-func structOffsets(layout StructLayout, fields []StructField) ([]int, int, int, error) {
+// structOffsets returns each field's image offset and
+// the total image size.
+func structOffsets(layout StructLayout, fields []StructField) ([]int, int, error) {
 	offsets := make([]int, len(fields))
 	offset := 0
 	maxAlign := 1
 	for i, f := range fields {
 		size, err := structFieldSize(layout, f)
 		if err != nil {
-			return nil, 0, 0, fmt.Errorf("field %d (%s): %w", i, f.Name, err)
+			return nil, 0, fmt.Errorf("field %d (%s): %w", i, f.Name, err)
 		}
 		if layout == LayoutAligned {
 			align, err := structFieldAlign(layout, f)
 			if err != nil {
-				return nil, 0, 0, fmt.Errorf("field %d (%s): %w", i, f.Name, err)
+				return nil, 0, fmt.Errorf("field %d (%s): %w", i, f.Name, err)
 			}
 			if offset%align != 0 {
 				offset += align - offset%align
@@ -200,13 +203,13 @@ func structOffsets(layout StructLayout, fields []StructField) ([]int, int, int, 
 	if layout == LayoutAligned && offset%maxAlign != 0 {
 		offset += maxAlign - offset%maxAlign
 	}
-	return offsets, offset, maxAlign, nil
+	return offsets, offset, nil
 }
 
 // StructImageSize returns the image size the fields
 // occupy under the given layout.
 func StructImageSize(layout StructLayout, fields []StructField) (int, error) {
-	_, size, _, err := structOffsets(layout, fields)
+	_, size, err := structOffsets(layout, fields)
 	if err != nil {
 		return 0, fmt.Errorf("ads: struct size: %w", err)
 	}
@@ -220,7 +223,7 @@ func EncodeStructValue(layout StructLayout, fields []StructField, values []any) 
 	if len(fields) != len(values) {
 		return nil, fmt.Errorf("ads: struct encode: %d fields but %d values", len(fields), len(values))
 	}
-	offsets, size, _, err := structOffsets(layout, fields)
+	offsets, size, err := structOffsets(layout, fields)
 	if err != nil {
 		return nil, fmt.Errorf("ads: struct encode: %w", err)
 	}
@@ -269,7 +272,7 @@ func encodeBigTypeField(layout StructLayout, f StructField) ([]byte, error) {
 // A nested BIGTYPE field decodes to []StructField with
 // values set; a raw one decodes to a []byte copy.
 func DecodeStructValue(layout StructLayout, fields []StructField, data []byte) ([]any, error) {
-	offsets, size, _, err := structOffsets(layout, fields)
+	offsets, size, err := structOffsets(layout, fields)
 	if err != nil {
 		return nil, fmt.Errorf("ads: struct decode: %w", err)
 	}

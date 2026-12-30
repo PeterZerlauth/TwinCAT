@@ -58,7 +58,7 @@ func main() {
 	if err := r.Start(); err != nil {
 		die(err)
 	}
-	defer r.Stop()
+	defer func() { _ = r.Stop() }()
 
 	// Ctrl+C and SIGTERM stop the router cleanly.
 	sig := make(chan os.Signal, 1)

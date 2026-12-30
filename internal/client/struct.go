@@ -44,10 +44,12 @@ func checkStructSize(op, name string, size uint32, fields []ads.StructField, lay
 	}
 	m, _ := ads.StructImageSize(other, fields)
 	if layout == ads.LayoutAligned {
-		return fmt.Errorf("client.%s: %s is a %d-byte struct; the fields give %d bytes aligned (TC3 default) or %d packed; a pack_mode '0'/'1' DUT needs SetPackMode(ads.LayoutPacked)",
+		return fmt.Errorf("client.%s: %s is a %d-byte struct; the fields give %d bytes aligned "+
+			"(TC3 default) or %d packed; a pack_mode '0'/'1' DUT needs SetPackMode(ads.LayoutPacked)",
 			op, name, size, n, m)
 	}
-	return fmt.Errorf("client.%s: %s is a %d-byte struct; the fields give %d bytes packed or %d aligned; the TC3 default DUT layout needs SetPackMode(ads.LayoutAligned)",
+	return fmt.Errorf("client.%s: %s is a %d-byte struct; the fields give %d bytes packed or %d aligned; "+
+		"the TC3 default DUT layout needs SetPackMode(ads.LayoutAligned)",
 		op, name, size, n, m)
 }
 

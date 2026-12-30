@@ -105,7 +105,9 @@ func findDataType(types []ads.DataTypeEntry, name string) *ads.DataTypeEntry {
 
 // decodeStructMembers decodes a struct's members from
 // image at base, trusting each member's wire offset.
-func decodeStructMembers(root *ads.DataTypeEntry, image []byte, base uint32, types []ads.DataTypeEntry, depth int) ([]StructMember, error) {
+func decodeStructMembers(root *ads.DataTypeEntry, image []byte, base uint32,
+	types []ads.DataTypeEntry, depth int,
+) ([]StructMember, error) {
 	if depth > autoStructMaxDepth {
 		return nil, fmt.Errorf("client: struct nesting deeper than %d levels", autoStructMaxDepth)
 	}
@@ -205,7 +207,9 @@ func autoArrayShape(sub ads.DataTypeEntry) (total, stride int, err error) {
 // encodeStructMembers encodes members into image at base,
 // matching registry entries by name; entries without a
 // member keep their zero image.
-func encodeStructMembers(root *ads.DataTypeEntry, image []byte, base uint32, members []StructMember, types []ads.DataTypeEntry, depth int) error {
+func encodeStructMembers(root *ads.DataTypeEntry, image []byte, base uint32, members []StructMember,
+	types []ads.DataTypeEntry, depth int,
+) error {
 	if depth > autoStructMaxDepth {
 		return fmt.Errorf("client: struct nesting deeper than %d levels", autoStructMaxDepth)
 	}

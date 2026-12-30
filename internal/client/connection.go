@@ -2,6 +2,7 @@ package client
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -52,7 +53,7 @@ func DialDirectTimeout(
 	timeout time.Duration,
 ) (*Client, error) {
 	if srcNetId.IsZero() {
-		return nil, fmt.Errorf("client: DialDirect: zero source NetId")
+		return nil, errors.New("client: DialDirect: zero source NetId")
 	}
 	conn, err := dialGateway(gateway)
 	if err != nil {

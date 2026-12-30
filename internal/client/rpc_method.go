@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
@@ -29,7 +30,7 @@ func (c *Client) InvokeRpcMethod(symbolPath, methodName string, in, out any) err
 	if out != nil {
 		rv := reflect.ValueOf(out)
 		if rv.Kind() != reflect.Pointer || rv.IsNil() {
-			return fmt.Errorf("client.InvokeRpcMethod: out must be a non-nil struct pointer")
+			return errors.New("client.InvokeRpcMethod: out must be a non-nil struct pointer")
 		}
 	}
 	writeData, err := rpcMethodEncode(in)
@@ -45,7 +46,7 @@ func (c *Client) InvokeRpcMethod(symbolPath, methodName string, in, out any) err
 	if err != nil {
 		return fmt.Errorf("client.InvokeRpcMethod: %s: %w", name, err)
 	}
-	defer c.DeleteHandle(handle)
+	defer func() { _ = c.DeleteHandle(handle) }()
 
 	data, err := c.ReadWrite(ads.IGrpSymValByHnd, handle, uint32(readSize), writeData)
 	if err != nil {
