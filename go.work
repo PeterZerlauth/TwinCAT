@@ -2,7 +2,7 @@ go 1.27.5
 
 use (
 	.
-	./cmd/client
+	./cmd/ads-client
 	./cmd/ads-router
 	./cmd/amsudp
 	./cmd/server

@@ -16,10 +16,10 @@ internal/integration/client/build/
 # Vendored C++ adstool build output (internal/tools/build-adstool.sh).
 internal/build/
 # Built tool binaries (go build inside the per-tool modules).
-/cmd/client/client
+/cmd/ads-client/ads-client
 /cmd/ads-router/ads-router
 /cmd/server/server
-/cmd/client/client.exe
+/cmd/ads-client/ads-client.exe
 /cmd/ads-router/ads-router.exe
 /cmd/server/server.exe
 

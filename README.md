@@ -110,7 +110,7 @@ go run ./cmd/ads-router -config config.json
 go run ./cmd/server -port 26000
 
 # 3. Client — demo that reads and writes MAIN.byByte on that server.
-go run ./cmd/client
+go run ./cmd/ads-client
 ```
 
 Each tool under `cmd/` is its own Go module as well — `cd cmd/ads-router`
@@ -183,7 +183,7 @@ explicitly:
 ads-router -config config.json -log -4   # debug frames
 ```
 
-`cmd/server` and `cmd/client` have no log flag; use the library
+`cmd/server` and `cmd/ads-client` have no log flag; use the library
 setters (`Logging(level slog.Level)`).
 
 ### RPC methods

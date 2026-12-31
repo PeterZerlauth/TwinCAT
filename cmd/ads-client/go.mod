@@ -1,4 +1,4 @@
-module github.com/PeterZerlauth/TwinCAT/cmd/client
+module github.com/PeterZerlauth/TwinCAT/cmd/ads-client
 
 go 1.27.5
 
