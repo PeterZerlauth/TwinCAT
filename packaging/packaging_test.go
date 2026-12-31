@@ -211,9 +211,82 @@ func TestPackagingReadme(t *testing.T) {
 		"PKGBUILD",
 		"ads-router.service",
 		"com.peterzerlauth.ads-router.plist",
+		"packaging.yml",
 	} {
 		if !strings.Contains(readme, want) {
 			t.Errorf("packaging/README.md missing %q", want)
+		}
+	}
+}
+
+// TestPackagingWorkflowStructure: packaging.yml stays a
+// manual, build-and-validate-only pipeline: all five package
+// jobs present, artifacts uploaded, nothing published.
+func TestPackagingWorkflowStructure(t *testing.T) {
+	wf := repoFile(t, ".github", "workflows", "packaging.yml")
+	for _, want := range []string{
+		"name: Packaging test",
+		"workflow_dispatch:",
+		"permissions:",
+		"contents: read",
+		"deb:",
+		"rpm:",
+		"pacman:",
+		"winget:",
+		"macos:",
+		"runs-on: ubuntu-latest",
+		"runs-on: windows-latest",
+		"runs-on: macos-latest",
+		"fpm -s dir -t deb",
+		"fpm -s dir -t rpm",
+		"lintian",
+		"dpkg -i",
+		"rpm -ivh",
+		"archlinux:latest",
+		"packaging/ci/pacman-test.sh",
+		`source=("TwinCAT.tar.gz")`,
+		"PeterZerlauth.AdsRouter",
+		"ManifestVersion: 1.28.0",
+		"InstallerType: inno",
+		"plutil -lint",
+		// fpm needs both changelogs (it renames the Debian
+		// one otherwise); overrides cover Go's static binary.
+		"--deb-changelog debian-changelog",
+		"--deb-upstream-changelog upstream-changelog",
+		"usr/share/lintian/overrides",
+		"statically-linked-binary",
+		"--config-files /etc/ads-router/config.json",
+		"48495545+PeterZerlauth@users.noreply.github.com",
+		"ads-router-deb",
+		"ads-router-rpm",
+		"ads-router-pacman",
+		"ads-router-winget",
+		"ads-router-macos",
+	} {
+		if !strings.Contains(wf, want) {
+			t.Errorf("packaging.yml missing %q", want)
+		}
+	}
+	// The test pipeline must never publish: no release
+	// creation, no AUR/winget pushes.
+	if strings.Contains(wf, "gh release create") {
+		t.Error("packaging.yml must not create GitHub releases")
+	}
+}
+
+// TestPacmanTestScript: the Arch build script builds with
+// makepkg, lints with namcap and smoke-installs the result.
+func TestPacmanTestScript(t *testing.T) {
+	script := repoFile(t, "packaging", "ci", "pacman-test.sh")
+	for _, want := range []string{
+		"makepkg --noconfirm",
+		"namcap ads-router-",
+		"pacman -U --noconfirm",
+		"ads-router -h",
+		"pacman -Q ads-router",
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("pacman-test.sh missing %q", want)
 		}
 	}
 }

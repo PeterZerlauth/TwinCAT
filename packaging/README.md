@@ -13,6 +13,7 @@ TLS 8016), so it runs as a normal user service — no root needed.
 | `launchd/com.peterzerlauth.ads-router.plist` | macOS user agent |
 | `aur/PKGBUILD`, `aur/.SRCINFO` | Arch Linux AUR package |
 | `windows/ads-router.iss` | Windows installer (Inno Setup) |
+| `ci/pacman-test.sh` | Arch build/lint/install script used by CI |
 
 ## Arch Linux (AUR)
 
@@ -104,6 +105,31 @@ To build it locally you need [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 go build -o packaging\windows\ads-router.exe .\cmd\ads-router
 iscc /DMyAppVersion=0.5.0 packaging\windows\ads-router.iss
 ```
+
+## Packaging test pipeline
+
+`.github/workflows/packaging.yml` is a **manual** workflow
+(Actions → Packaging test → Run workflow, optional `version` input,
+defaults to the `VERSION` file). It builds and validates every
+package format, uploading each as a run artifact — nothing is
+published:
+
+| Job | Format | What it does |
+|---|---|---|
+| `deb` | `.deb` | fpm builds amd64 + arm64; lintian lints; `dpkg -i` smoke-install + file check |
+| `rpm` | `.rpm` | fpm builds x86_64 + aarch64 (hyphens in the version become underscores); `rpm -ivh` smoke-install + file check |
+| `pacman` | `.pkg.tar.zst` | `ci/pacman-test.sh` in an `archlinux:latest` container: makepkg against a tarball of the checked-out tree, namcap lint (errors fail), `pacman -U` + `ads-router -h` |
+| `winget` | installer + manifest | compiles the Inno Setup installer, generates the winget-pkgs manifest trio (`PeterZerlauth.AdsRouter`) and validates it against the built installer's SHA256 |
+| `macos` | `tar.gz` | darwin/arm64 + darwin/amd64 tarballs (binary + LICENSE), `plutil -lint` on the launchd plist, smoke-run of the native binary |
+
+The winget job only *generates* the manifest; publishing it is a
+manual PR to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs)
+(copy `dist/winget/manifests/p/PeterZerlauth/AdsRouter/<version>/`
+and attach the installer to a GitHub release with the exact URL the
+manifest references). Version grammars differ per format: winget
+takes digits/dots only (`0.5.0-pre-20261223` → `0.5.0`), rpm turns
+hyphens into underscores, deb keeps the raw version, and the PKGBUILD
+strips dashes in `pkgver()`.
 
 ## Configuration
 

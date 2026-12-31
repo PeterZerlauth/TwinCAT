@@ -624,3 +624,23 @@ is updated accordingly as each group lands.
       in `internal/integration/server/cpp_adstool_test.go` was removed.
     - **Impl:** `server/tierc.go` + dispatch cases in
       `server/handler_ops.go`.
+
+## Packaging test pipeline (2026-12-31)
+
+`.github/workflows/packaging.yml` — manual (workflow_dispatch,
+optional `version` input defaulting to the VERSION file) build-and-
+validate pipeline for every shipped package format; nothing is
+published. Jobs: **deb** (fpm, amd64+arm64, lintian + `dpkg -i`
+smoke), **rpm** (fpm, x86_64+aarch64, hyphen-free version, `rpm -ivh`
+smoke), **pacman** (`packaging/ci/pacman-test.sh` in an
+`archlinux:latest` container: makepkg against a `git archive`
+tarball of the checked-out tree, namcap lint failing on `E:` only,
+`pacman -U` + `-h` smoke), **winget** (Inno Setup installer build,
+winget-pkgs manifest trio generated for `PeterZerlauth.AdsRouter`
+with the installer's SHA256, validated in PowerShell; publishing
+stays a manual PR), **macos** (darwin arm64+amd64 tarballs,
+`plutil -lint` on the launchd plist, native-binary smoke run).
+Contract tests in `packaging/packaging_test.go` guard the workflow
+structure and the pacman script; the pacman path was verified
+end-to-end locally in docker before committing.
+

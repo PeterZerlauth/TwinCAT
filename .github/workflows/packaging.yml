@@ -1,0 +1,468 @@
+# Packaging test: a manual pipeline that builds every package
+# format the project ships — Debian (.deb), RPM (.rpm), Arch
+# Linux (.pkg.tar.zst), the Windows Inno Setup installer plus a
+# generated winget manifest, and macOS tarballs — validates each
+# one and uploads it as a run artifact. Nothing is published:
+# the AUR, winget-pkgs and GitHub releases stay manual.
+#
+# Usage: Actions -> Packaging test -> Run workflow. The optional
+# version input defaults to the VERSION file.
+name: Packaging test
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version (default: VERSION file)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERSION_INPUT: ${{ inputs.version }}
+
+jobs:
+  deb:
+    # fpm builds the .deb for amd64 + arm64, lintian lints it
+    # and dpkg smoke-installs the amd64 one.
+    name: Debian package (.deb)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build .deb packages
+        run: |
+          set -euo pipefail
+          VER="$VERSION_INPUT"; [ -n "$VER" ] || VER="$(tr -d '[:space:]' < VERSION)"
+          echo "VERSION=$VER" >> "$GITHUB_ENV"
+          gem install fpm --no-document
+          # fpm needs a real Debian changelog (--deb-changelog)
+          # plus an upstream one, or it renames the Debian one
+          # to changelog.gz and lintian errors out. The lintian
+          # overrides cover the two tags every Go binary trips.
+          cat > debian-changelog <<EOF
+          ads-router ($VER) unstable; urgency=medium
+
+            * Test package built from the checked-out tree.
+
+           -- Peter Zerlauth <48495545+PeterZerlauth@users.noreply.github.com>  $(date -R)
+          EOF
+          printf 'ads-router upstream changelog\n\nRelease history:\nhttps://github.com/PeterZerlauth/TwinCAT/releases\n' \
+            > upstream-changelog
+          # Real newlines: fpm splits the description on them
+          # into the short + extended description fields.
+          DESC='AMS router for the TwinCAT ADS protocol, in pure Go.
+          The AMS router is the hub of an ADS network: one router per PC,
+          clients and servers register on it, and ADS frames are routed
+          between local and remote systems.'
+          for arch in amd64 arm64; do
+            root="pkgroot-$arch"
+            mkdir -p "$root/usr/bin" "$root/etc/ads-router" \
+              "$root/usr/lib/systemd/user" "$root/usr/share/doc/ads-router" \
+              "$root/usr/share/lintian/overrides"
+            printf 'ads-router: statically-linked-binary\nads-router: unstripped-binary-or-object\n' \
+              > "$root/usr/share/lintian/overrides/ads-router"
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+              go build -o "$root/usr/bin/ads-router" ./cmd/ads-router
+            cp packaging/config.json "$root/etc/ads-router/config.json"
+            cp packaging/systemd/ads-router.service \
+              "$root/usr/lib/systemd/user/ads-router.service"
+            cp LICENSE "$root/usr/share/doc/ads-router/copyright"
+            fpm -s dir -t deb -n ads-router -v "$VER" \
+              --architecture "$arch" \
+              --url 'https://github.com/PeterZerlauth/TwinCAT' \
+              --license MIT \
+              --maintainer 'Peter Zerlauth <48495545+PeterZerlauth@users.noreply.github.com>' \
+              --description "$DESC" \
+              --config-files /etc/ads-router/config.json \
+              --deb-changelog debian-changelog \
+              --deb-upstream-changelog upstream-changelog \
+              -C "$root" .
+          done
+          ls -la ads-router_*.deb
+
+      - name: Lint and smoke-install
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lintian
+          lintian --info ads-router_*.deb > lintian.log 2>&1 || true
+          cat lintian.log
+          if grep -qE '^E:' lintian.log; then
+            echo "::error::lintian reported errors"
+            exit 1
+          fi
+          sudo dpkg -i "ads-router_${VERSION}_amd64.deb"
+          ads-router -h >/dev/null
+          files="$(dpkg -L ads-router)"
+          for f in /usr/bin/ads-router /etc/ads-router/config.json \
+                   /usr/lib/systemd/user/ads-router.service; do
+            echo "$files" | grep -qx "$f" || { echo "package missing $f" >&2; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ads-router-deb
+          path: |
+            ads-router_*.deb
+            lintian.log
+
+  rpm:
+    # fpm builds the .rpm for x86_64 + aarch64; rpm smoke-
+    # installs the x86_64 one. RPM versions forbid hyphens,
+    # so they become underscores.
+    name: RPM package (.rpm)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build .rpm packages
+        run: |
+          set -euo pipefail
+          VER="$VERSION_INPUT"; [ -n "$VER" ] || VER="$(tr -d '[:space:]' < VERSION)"
+          # RPM versions forbid hyphens; they become underscores.
+          RPM_VER="${VER//-/_}"
+          echo "VERSION=$VER" >> "$GITHUB_ENV"
+          gem install fpm --no-document
+          # Real newlines: fpm splits the description on them
+          # into summary + description.
+          DESC='AMS router for the TwinCAT ADS protocol, in pure Go.
+          The AMS router is the hub of an ADS network: one router per PC,
+          clients and servers register on it, and ADS frames are routed
+          between local and remote systems.'
+          for arch in x86_64 aarch64; do
+            case "$arch" in
+              x86_64) goarch=amd64 ;;
+              aarch64) goarch=arm64 ;;
+            esac
+            root="pkgroot-$arch"
+            mkdir -p "$root/usr/bin" "$root/etc/ads-router" \
+              "$root/usr/lib/systemd/user" "$root/usr/share/doc/ads-router"
+            CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" \
+              go build -o "$root/usr/bin/ads-router" ./cmd/ads-router
+            cp packaging/config.json "$root/etc/ads-router/config.json"
+            cp packaging/systemd/ads-router.service \
+              "$root/usr/lib/systemd/user/ads-router.service"
+            cp LICENSE "$root/usr/share/doc/ads-router/copyright"
+            fpm -s dir -t rpm -n ads-router -v "$RPM_VER" \
+              --architecture "$arch" \
+              --url 'https://github.com/PeterZerlauth/TwinCAT' \
+              --license MIT \
+              --maintainer 'Peter Zerlauth <48495545+PeterZerlauth@users.noreply.github.com>' \
+              --description "$DESC" \
+              --config-files /etc/ads-router/config.json \
+              -C "$root" .
+          done
+          ls -la ads-router-*.rpm
+
+      - name: Smoke-install
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rpm
+          sudo rpm -ivh ads-router-*.x86_64.rpm
+          ads-router -h >/dev/null
+          rpm -q ads-router
+          files="$(rpm -ql ads-router)"
+          for f in /usr/bin/ads-router /etc/ads-router/config.json \
+                   /usr/lib/systemd/user/ads-router.service; do
+            echo "$files" | grep -qx "$f" || { echo "package missing $f" >&2; exit 1; }
+          done
+          sudo rpm -e ads-router
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ads-router-rpm
+          path: ads-router-*.rpm
+
+  pacman:
+    # Builds the AUR PKGBUILD against the checked-out tree in
+    # an Arch Linux container (local tarball source), lints
+    # with namcap and smoke-installs with pacman.
+    name: Arch Linux package (pacman)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Stage source tarball and PKGBUILD
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # Local tarball instead of the AUR git remote: the
+          # test builds exactly the checked-out tree.
+          git archive --format=tar.gz --prefix=TwinCAT/ HEAD \
+            > dist/TwinCAT.tar.gz
+          cp packaging/aur/PKGBUILD dist/PKGBUILD
+          sed -i 's|^source=.*|source=("TwinCAT.tar.gz")|' dist/PKGBUILD
+
+      - name: Build, lint and smoke-install in Arch Linux
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD:/src:ro" \
+            -v "$PWD/dist:/build" \
+            archlinux:latest \
+            bash /src/packaging/ci/pacman-test.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ads-router-pacman
+          path: |
+            dist/*.pkg.tar.zst
+            dist/namcap.log
+
+  winget:
+    # Compiles the Inno Setup installer, generates the winget
+    # manifest trio (version/locale/installer, winget-pkgs
+    # layout) and validates it against the built installer.
+    name: Windows installer + winget manifest
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build router binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -o packaging/windows/ads-router.exe ./cmd/ads-router
+
+      # -h is matched before flag parsing and exits 0 on every
+      # platform, so this proves a working PE.
+      - name: Smoke-run router binary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & packaging\windows\ads-router.exe -h
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Compile Inno Setup installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          # winget versions are digits and dots only; the
+          # prerelease suffix is dropped (0.5.0-pre-20261223
+          # becomes 0.5.0).
+          $ver = $env:VERSION_INPUT
+          if (-not $ver) { $ver = (Get-Content VERSION -Raw).Trim() }
+          $parts = @(($ver -split '-')[0] -split '.') | Select-Object -First 3
+          while ($parts.Count -lt 3) { $parts += '0' }
+          $wver = $parts -join '.'
+          if ($wver -notmatch '^\d+\.\d+\.\d+$') {
+            Write-Error "version '$wver' is not winget-compatible"
+            exit 1
+          }
+          "WINGET_VERSION=$wver" >> $env:GITHUB_ENV
+          & $iscc "/DMyAppVersion=$wver" "packaging\windows\ads-router.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "packaging\windows\Output\ads-router-setup.exe")) {
+            Write-Error "Inno Setup produced no installer"
+            exit 1
+          }
+
+      - name: Generate winget manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = $env:WINGET_VERSION
+          $id = "PeterZerlauth.AdsRouter"
+          $installer = "packaging\windows\Output\ads-router-setup.exe"
+          $hash = (Get-FileHash -Algorithm SHA256 $installer).Hash
+          # The URL assumes a GitHub release tagged v<version>
+          # whose Inno installer is ads-router-setup-v<version>.exe
+          # — the release pipeline's asset naming.
+          $tag = "v$ver"
+          $url = "https://github.com/PeterZerlauth/TwinCAT/releases/download/$tag/ads-router-setup-$tag.exe"
+          $dir = "dist\winget\manifests\p\PeterZerlauth\AdsRouter\$ver"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+
+          $main = @(
+            '# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.28.0.schema.json',
+            '',
+            "PackageIdentifier: $id",
+            "PackageVersion: $ver",
+            'DefaultLocale: en-US',
+            'ManifestType: version',
+            'ManifestVersion: 1.28.0'
+          )
+          Set-Content -Path "$dir\$id.yaml" -Value $main -Encoding utf8
+
+          $locale = @(
+            '# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json',
+            '',
+            "PackageIdentifier: $id",
+            "PackageVersion: $ver",
+            'PackageLocale: en-US',
+            'Publisher: Peter Zerlauth',
+            'PublisherUrl: https://github.com/PeterZerlauth',
+            'PublisherSupportUrl: https://github.com/PeterZerlauth/TwinCAT/issues',
+            'PackageName: ADS Router',
+            'PackageUrl: https://github.com/PeterZerlauth/TwinCAT',
+            'License: MIT',
+            'LicenseUrl: https://github.com/PeterZerlauth/TwinCAT/blob/main/LICENSE',
+            'Copyright: Copyright (c) 2026 Peter Zerlauth',
+            'ShortDescription: AMS router for the TwinCAT ADS protocol, in pure Go',
+            'Description: |-',
+            '  The AMS router is the hub of an ADS network: one router',
+            '  per PC, clients and servers register on it, and ADS',
+            '  frames are routed between local and remote systems.',
+            '  Pure Go, no dependencies.',
+            'Moniker: ads-router',
+            'Tags:',
+            '- ads',
+            '- twincat',
+            '- ams',
+            '- router',
+            '- plc',
+            '- beckhoff',
+            'ManifestType: defaultLocale',
+            'ManifestVersion: 1.28.0'
+          )
+          Set-Content -Path "$dir\$id.locale.en-US.yaml" -Value $locale -Encoding utf8
+
+          $inst = @(
+            '# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json',
+            '',
+            "PackageIdentifier: $id",
+            "PackageVersion: $ver",
+            'InstallerType: inno',
+            'InstallerSwitches:',
+            '  Silent: /SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART',
+            '  SilentWithProgress: /SP- /SILENT /SUPPRESSMSGBOXES /NORESTART',
+            'UpgradeBehavior: install',
+            "ReleaseDate: $(Get-Date -Format 'yyyy-MM-dd')",
+            'ElevationRequirement: elevatesSelf',
+            'Installers:',
+            '- Architecture: x64',
+            '  Scope: machine',
+            "  InstallerUrl: $url",
+            "  InstallerSha256: $hash",
+            'ManifestType: installer',
+            'ManifestVersion: 1.28.0'
+          )
+          Set-Content -Path "$dir\$id.installer.yaml" -Value $inst -Encoding utf8
+          Get-ChildItem -Recurse $dir -File | ForEach-Object { $_.FullName }
+
+      - name: Validate manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = $env:WINGET_VERSION
+          $id = "PeterZerlauth.AdsRouter"
+          $dir = "dist\winget\manifests\p\PeterZerlauth\AdsRouter\$ver"
+          $hash = (Get-FileHash -Algorithm SHA256 `
+            "packaging\windows\Output\ads-router-setup.exe").Hash
+          $tag = "v$ver"
+          $lines = @(Get-ChildItem $dir -File | ForEach-Object {
+            (Get-Content $_.FullName) | ForEach-Object { $_.Trim() }
+          }) | Where-Object { $_ -ne '' -and -not $_.StartsWith('#') }
+          $required = @(
+            "PackageIdentifier: $id",
+            "PackageVersion: $ver",
+            'DefaultLocale: en-US',
+            'ManifestType: version',
+            'PackageLocale: en-US',
+            'ManifestType: defaultLocale',
+            'Publisher: Peter Zerlauth',
+            'PackageName: ADS Router',
+            'License: MIT',
+            'ShortDescription: AMS router for the TwinCAT ADS protocol, in pure Go',
+            'ManifestType: installer',
+            'InstallerType: inno',
+            '- Architecture: x64',
+            'Scope: machine',
+            "InstallerUrl: https://github.com/PeterZerlauth/TwinCAT/releases/download/$tag/ads-router-setup-$tag.exe",
+            "InstallerSha256: $hash"
+          )
+          $fails = 0
+          foreach ($r in $required) {
+            if ($lines -notcontains $r) { Write-Host "MISSING: $r"; $fails++ }
+          }
+          if ($fails -gt 0) {
+            Write-Error "$fails required manifest line(s) missing"
+            exit 1
+          }
+          Write-Host "manifest valid: $id $ver (sha256 $hash)"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ads-router-winget
+          path: |
+            dist/winget/
+            packaging/windows/Output/ads-router-setup.exe
+
+  macos:
+    # Builds the darwin binaries into tarballs, lints the
+    # launchd plist and smoke-runs the binary matching the
+    # runner's architecture.
+    name: macOS binaries (tar.gz)
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate launchd plist
+        run: plutil -lint packaging/launchd/com.peterzerlauth.ads-router.plist
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build and package darwin binaries
+        run: |
+          set -euo pipefail
+          VER="$VERSION_INPUT"; [ -n "$VER" ] || VER="$(tr -d '[:space:]' < VERSION)"
+          mkdir -p dist
+          for arch in arm64 amd64; do
+            CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" \
+              go build -o "dist/ads-router-$arch" ./cmd/ads-router
+            stage="dist/stage-$arch"
+            mkdir -p "$stage"
+            cp "dist/ads-router-$arch" "$stage/ads-router"
+            cp LICENSE "$stage/LICENSE"
+            tar -czf "dist/ads-router-$VER-darwin-$arch.tar.gz" \
+              -C "$stage" ads-router LICENSE
+            rm -rf "$stage"
+            list="$(tar -tzf "dist/ads-router-$VER-darwin-$arch.tar.gz")"
+            for f in ads-router LICENSE; do
+              echo "$list" | grep -qx "$f" || { echo "tarball missing $f" >&2; exit 1; }
+            done
+          done
+
+      - name: Smoke-run native binary
+        run: |
+          set -euo pipefail
+          m="$(uname -m)"
+          if [ "$m" = "x86_64" ]; then m=amd64; fi
+          "./dist/ads-router-$m" -h >/dev/null
+          echo "smoke-run ok: ads-router-darwin-$m"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ads-router-macos
+          path: dist/*.tar.gz
