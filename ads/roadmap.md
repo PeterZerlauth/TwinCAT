@@ -723,3 +723,69 @@ tolerance, transient-error predicate, non-positive timeout) and
 `internal/integration/client/reconfig_test.go` walks
 Go client → Go router → Go server: RUN → RECONFIG → CONFIG with a
 bumped restart counter, devState preserved, service continues.
+
+## Typed Tier B/C client methods (2026-12-31)
+
+Gap 3: the typed client methods covering the real-time and system
+index groups the C++ AdsLib exposes through dedicated access classes —
+`RTimeAccess`, `LicenseAccess`, `ECatAccess`/`ECatMasterAccess`,
+`MasterDcStatAccess`, `RouterAccess::PciScan`. Four new client files
+mirror the C++ class split:
+
+- `client/rtime.go` — `ReadRTimeCpuSettings` (group 1, offset 0xd,
+  exact 32 bytes: win/nonWin CPUs, affinity mask, rtCpus, type, family,
+  frequency), `ReadRTimeLatency(indexOffset, cpuID)` (atomic
+  read+write: 12-byte read, 4-byte LE cpuID write; offset 0x2 reports,
+  0xb zeroes the maximum), `SetSharedCores` (EXISTS guard exactly like
+  the C++ — `0xFFFFFFFF` with `NonWinCPUs == 0`, or
+  `sharedCores == WinCPUs` — then a 4-byte write to group 1200).
+- `client/license.go` — `LicensePlatformID`/`LicenseSystemID`/
+  `LicenseVolumeNo` (group 0x01010004, offsets 2/1/5),
+  `LicenseOnlineInfo` (count at 0x01010006/0 then `count*48` record
+  blob; a count above `(1<<31)/48` is rejected before the second read
+  so the multiplication cannot wrap), `LicenseName`/`LicenseOrderNo`
+  (groups 0x0101000C/0x0D, license ID rides as 16-byte write data,
+  answer NUL-terminated via the shared `nulString` helper).
+- `client/ecat.go` — `ListECatMasters` (count at group 0x5000/
+  `IoDevOffReadCount`, ids blob `(count+1)*u16` with element 0
+  repeating the count, then per master devType/name/netId; the relative
+  netId is made absolute against the connected target via
+  `MakeAbsolute`), `ReadECatSlaves` (count/addresses/stateMachine from
+  groups 0x6/0x7/0x9, exact-size zips).
+- `client/tierc.go` — `ReadDcStat` (group 0x2F/0, exact 96 bytes),
+  `DcStatCommand(offset)` (zero-data write; Clear/Activate/
+  Deactivate), `PciScan(pciID)` (group 5/`RouterOffSearchPciBus`,
+  atomic: 8-byte vendor/device/subVendor/subSystem write, 3844-byte
+  read; slot count clamped to `min(64, found, (len-4)/60)` so a
+  truncated answer yields the received slots).
+
+All methods build on the existing `Read`/`Write`/`ReadWrite`
+primitives (Result-checked, clamped) and enforce the exact wire sizes
+the C++ client expects — a short answer reports `ads.ErrInvalidData`.
+Presentation helpers from the C++ layer (ECat state text, license
+status text, the affinity-mask latency loop over all CPUs) are left
+out: the Go API exposes primitives, formatting stays with the caller.
+
+Deliberate deviations / known quirks:
+
+- **`SetSharedCores` writes to the connected target.** The C++
+  `RTimeAccess::SetSharedCores` opens a second connection to the
+  system-service port 10000 and writes group 1200 there; the Go client
+  is single-target by design, so the write goes to the bound device —
+  the Go server serves 1200 on its own port.
+- **`ListECatMasters` omits the per-master slave count.** C++
+  `CountECatSlaves` opens a second connection to the master's NetId at
+  port 0xFFFF; impossible for the single-target Go client, and the
+  field is diagnostic only.
+- **No multi-target connection support.** Both quirks above stem from
+  the C++ classes opening extra connections; the Go client keeps its
+  one-client-one-target invariant instead.
+
+Tests: `client/rtime_test.go`, `client/license_test.go`,
+`client/ecat_test.go`, `client/tierc_test.go` (fake-router wire-shape
+and decode coverage, including the EXISTS guards, the huge-count and
+bad-count guards, truncated PCI scans); end-to-end
+`internal/integration/client/tierbc_test.go` walks Go client → Go
+router → Go server against the synthetic services (settings, persistent
+latency reset, shared-core guards, empty license table, zero dc-diag
+table with accepted commands, empty EtherCAT lists, empty PCI scan).

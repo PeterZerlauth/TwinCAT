@@ -218,6 +218,30 @@ parameters (NUL-terminated).
 | `StartProcess(application, directory, commandline string, hidden bool) error` | Spawn a process (index group 500); the server must enable process spawning. |
 | `SetNumProc(sharedCores uint32) error` | Set the number of PLC runtime processes (group 1200). |
 
+## TwinCAT system services (rtime, license, EtherCAT, dc-diag, PCI)
+
+Typed methods for the real-time and system index groups the C++
+`AdsLib` exposes through `RTimeAccess`, `LicenseAccess`,
+`ECatAccess`/`ECatMasterAccess`, `MasterDcStatAccess`, and
+`RouterAccess::PciScan`.
+
+| Method | Description |
+|---|---|
+| `ReadRTimeCpuSettings() (RTimeCpuSettings, error)` | CPU configuration: Windows/RT core split, affinity mask, CPU type/family/frequency (group 1, offset 0xd). |
+| `ReadRTimeLatency(indexOffset uint32, cpuID uint32) (RTimeCpuLatency, error)` | One core's latency triple (current/maximum ns + limit); `RTimeOffLatencyRead` reports, `RTimeOffLatencyReset` zeroes the maximum (offset 0x2/0xb, atomic read+write). |
+| `SetSharedCores(sharedCores uint32) error` | Reconfigure the core split; reports `ads.ErrDeviceExists` when the configuration is unchanged, else writes group 1200 (like the C++ `SetSharedCores`, but against the connected target). |
+| `LicensePlatformID() (uint16, error)` / `LicenseSystemID() ([16]byte, error)` / `LicenseVolumeNo() (uint32, error)` | License platform info (group 0x01010004, offsets 2/1/5). |
+| `LicenseOnlineInfo() ([]TcLicenseOnlineInfo, error)` | The online license table: record count then 48-byte records (group 0x01010006). |
+| `LicenseName(id [16]byte) (string, error)` / `LicenseOrderNo(id [16]byte) (string, error)` | Per-license name/order number (groups 0x0101000C/0x0D, read+write of the license ID). |
+| `ListECatMasters() ([]ECatMasterInfo, error)` | EtherCAT masters: device id, type, name, absolute NetId (group 0x5000 family). |
+| `ReadECatSlaves() ([]ECatSlaveState, error)` | Slave station addresses and state-machine states (groups 0x6/0x7/0x9). |
+| `ReadDcStat() (DcStat, error)` | Distributed-clocks statistics table (group 0x2F, offset 0, 96 bytes). |
+| `DcStatCommand(offset uint32) error` | dc-diag control: `DcStatOffClear`/`Activate`/`Deactivate` (zero-data write). |
+| `PciScan(pciID uint64) ([]PciScanDevice, error)` | Router PCI bus scan for a vendor/device/subsystem quadlet (group 5, offset 0x3, read+write). |
+
+All methods enforce the exact wire sizes the C++ client expects and
+report `ads.ErrInvalidData` on short answers.
+
 ## Errors and concurrency
 
 - Device and router errors arrive as `*ads.Error` (header ErrorCode first,
