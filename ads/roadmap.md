@@ -380,7 +380,7 @@ The `ads/` stack uses a protocol logger (`logging.Logger`) gated by Go's
 
 ---
 
-## Real-PLC verification & open gaps (2026-12-31)
+## Real-PLC verification & gap closure (2026-12-31)
 
 Full chain verified end-to-end with adstool (all 16 commands) and the Go
 client: **client → local Go router (127.0.0.1:48898) → remote Beckhoff
@@ -412,26 +412,38 @@ AMS SERVERINFO (service 1) over UDP and corrected in `config.json`
   notifications (cycle + on-change), file service + find, SetNumProc /
   StartProcess, symbol + data-type upload, ReadDeviceInfo/ReadState.
 
-### Open gaps
-1. **Router: fast-fail pending dials.** A route whose address is
-   unreachable hangs until the client's sync timeout (0x0745) instead of
-   failing fast — the 967ea90 fix only covers conn-lost-with-in-flight,
-   not a dial that never completes (observed: route to 10.9.8.7.1.1 →
-   ~30 s hang). Add a dial deadline and/or surface EHOSTUNREACH/timeout
-   as 0x001B to the waiting request.
-2. **Server: system-service index groups.** The real TwinCAT serves
-   license / rtime / pciscan / ecat / registry / dc-diag; the Go server
-   answers 0x702 for all of them. Out of scope of the standing directive
-   (the AdsLib reference is client-only), but recorded as the known delta
-   vs a real machine. Per-service decision: keep the clean 0x702
-   (correct for "not implemented") or implement the service.
-3. **`amsudp` ADDROUTE tool is ephemeral.** The connected-socket AMS UDP
-   client (/tmp/opencode/amsudp.go) is currently the only way ADDROUTE /
-   SERVERINFO completes against the remote from this sandbox — adstool's
-   unconnected socket gets no UDP replies (sandbox egress drops them;
-   loopback is fine). If ADDROUTE-against-remote must stay testable,
-   vendor the tool into the repo (realtc helper or a small cmd/) with a
-   unit test.
+### Gap closure (2026-12-31)
+
+All five gaps from the verification run are closed. Items 4 and 5 are
+standing notes and policy, not defects.
+
+1. **Router: fast-fail pending dials — fixed.** `router/route.go` now
+   splits the deadline: a new `dialConnectTimeout` (4 s, under the
+   client's 5 s `ads.DefaultTimeout`) bounds the TCP/TLS connect phase,
+   while `dialTimeout` (10 s) only bounds the TLS connect-info exchange.
+   `ensureConn` waiters inherit the in-flight dial's outcome
+   (`route.dialErr` via `awaitDial`) instead of re-dialing (the old
+   ~25 s stack). Unreachable hosts now answer 0x001B
+   ErrHostUnreachable within the client's deadline; refused dials fail
+   fast with 0x000D. Regression tests: `router/route_dialfail_test.go`.
+2. **Server: system-service index groups — decision: keep the clean
+   0x702.** License/rtime/pciscan/eCat/registry/dc-diag are
+   hardware- and runtime-specific; the Go server has no hardware to
+   report, and 0x702 ErrInvalidGroup is the honest "not implemented"
+   answer (fabricated data would be worse than a clean reject). Locked
+   in by `server/invalidgroup_test.go`: the license groups
+   0x01010004/0x01010006/0x0101000C/0x0101000D answer 0x702 to
+   CmdRead/CmdWrite/CmdReadWrite.
+3. **`amsudp` ADDROUTE tool — vendored as `cmd/amsudp`.** The
+   connected-socket AMS UDP client — the only way ADDROUTE/SERVERINFO
+   completes against the remote from this sandbox, whose egress drops
+   UDP replies to unconnected sockets — is now a repo tool: its own Go
+   module per the cmd/ convention, wired into `go.work` and every CI
+   gate loop. The pure wire-format helpers (`buildRequest`,
+   `buildAddRoutePayload`, `parseTags`, `parseNetID`) carry unit tests
+   (`main_test.go`); `-remote` defaults to 127.0.0.1:48899 (the local
+   router). Left out of release.yml — a diagnostic aid, not a product
+   binary.
 4. **Remote quirks to remember when testing (not our bugs):**
    - `registry export` → .REG header + key, then ErrInternal (1) —
      registry service restricted on this virtual PLC.
