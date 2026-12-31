@@ -378,42 +378,71 @@ The `ads/` stack uses a protocol logger (`logging.Logger`) gated by Go's
 - Tests use the same levels: `slog.LevelDebug` to verify verbose output,
   `slog.LevelError` to verify silence when logging is suppressed.
 
-[Compressed conversation section]
+---
 
-Known Issues & Improvements (Review 2026-12-21)
-- [x] **Critical**: Add `MaxFrameSize` check in `DecodeFrame` to prevent OOM from malformed/malicious length headers.
-      **Resolved**: `MaxFrameSize = 4 MiB` (`frame.go`). A frame whose TCP
-      framing length exceeds `HeaderSize+MaxFrameSize` is rejected with
-      `ErrFrameTooLarge` *before* any allocation or skip — skipping a
-      multi-gigabyte "frame" on a live stream would stall the connection,
-      and allocating it could OOM. The check also removes a latent 32-bit
-      overflow in the `int(tcpLen)` conversion. Tests: oversize rejection +
-      exact-boundary acceptance.
-- [x] **Improvement**: Extract NUL-termination trimming to a helper function for consistency across `payload.go` and `symbol.go`.
-      **Resolved**: new `nulstring.go` owns both NUL-string flavours: `nulTrimmed`
-      (scan to first NUL — NUL-padded fixed fields, e.g. the device name in
-      `ParseDeviceInfoResponse`) and `parseNulString` (declared length +
-      consumed NUL — symbol entry name/type/comment). Symbol strings keep
-      embedded NULs inside the declared length, matching the C++ reference
-      (`SymbolEntry::Parse` builds `std::string(ptr, length)`).
-- [x] **Ergonomics**: Consider relaxing type constraints in `EncodeValue`/`DecodeValue` to support standard Go `int` via internal casting.
-      **Resolved**: `EncodeValue` now accepts a plain Go `int` for every
-      integer ADS type, range-checked against the wire width (out-of-range
-      values error instead of silently truncating). `DecodeValue` deliberately
-      keeps returning the native wire types (`int16`, `int32`, `uint8`, …)
-      so encode→decode round trips stay type-stable.
-- [x] **CI**: `nul.go` broke the Windows checkout — `nul` is a reserved
-      device name on Windows, so git refuses the path `ads/nul.go`
-      ("invalid path", exit 128) and the windows-latest CI job died before
-      any test ran. **Resolved 2026-12-22**: renamed to `nulstring.go`
-      (+ `nulstring_test.go`); no code change, the file name was the whole
-      problem. A repo-wide scan found no other reserved-name files.
-- [x] **Gap**: the symbol entry parser jumped straight to `EntryLength`,
-      silently dropping the flag-gated trailing sections real PLCs emit.
-      **Resolved 2026-12-28**: `parseSymbolEntry` now walks the sections
-      in C# order — type GUID (0x8, skipped), attributes (0x1000, parsed
-      into the new `SymbolEntry.Attributes []DataTypeAttribute`),
-      extended flags (0x8000, skipped); trailing refactor chain/padding
-      tolerated. The encoder writes the attribute section and sets
-      `SymFlagAttributes` automatically. See the root roadmap's
-      "PLC symbol attributes" section.
+## Real-PLC verification & open gaps (2026-12-31)
+
+Full chain verified end-to-end with adstool (all 16 commands) and the Go
+client: **client → local Go router (127.0.0.1:48898) → remote Beckhoff
+router (192.168.0.8:48898, NetId 192.168.56.1.1.1, host "dell") →
+TwinCAT runtime 192.168.56.1.1.1:851** ("Plc30 App v3.1 build 2144",
+29 symbols, 65 data types). The remote router's NetId was discovered via
+AMS SERVERINFO (service 1) over UDP and corrected in `config.json`
+(commit f70e27c — it is *not* 192.168.0.8.1.1).
+
+### Verified — no action needed
+- ADDROUTE on the remote router: correct credentials → RESULT 0; wrong
+  password → 1796 (0x0704 ErrInvalidAccess) — detection works.
+- Remote read/write through the chain: `state` → 5 (RUN); symbol read +
+  write on MAIN.byByte (0 → 42 → verified → restored 0); `plc
+  show-symbols` (7.5 KB JSON); `raw` read of 0x4040 (PLC image group).
+- TwinCAT system services on the real machine: `license` (onlineinfo:
+  TC3 ADS / TC3 PLC / TC3 IO all "Valid (Trial)"; platformid 92;
+  systemid 30FCDF01-…; volumeno), `rtime read-latency` (15 Windows +
+  1 RT core, 2611 MHz), `pciscan` (0 devices), `ecat list-masters` /
+  `list-slaves` (empty — no EtherCAT), `dc-diag print` (0x6
+  ErrTargetPortNotFound — no DC-capable EtherCAT service).
+- Local Go stack: all 16 adstool commands pass against the Go router +
+  sample server (state/--compare/RECONFIG, var, plc, raw 0xF00B/0xF004,
+  all 6 file ops, startprocess, sysserv reconfig, netid, addroute; clean
+  0x702 negatives for registry/ecat/dc-diag/license/pciscan/rtime).
+- The `realtc` suite (internal/integration/realtc/, `-tags realtc`,
+  gated on REALTC_NETID) already covers the client API surface: typed +
+  atomic read/write, handles, structs/arrays/PLC strings, RPC,
+  notifications (cycle + on-change), file service + find, SetNumProc /
+  StartProcess, symbol + data-type upload, ReadDeviceInfo/ReadState.
+
+### Open gaps
+1. **Router: fast-fail pending dials.** A route whose address is
+   unreachable hangs until the client's sync timeout (0x0745) instead of
+   failing fast — the 967ea90 fix only covers conn-lost-with-in-flight,
+   not a dial that never completes (observed: route to 10.9.8.7.1.1 →
+   ~30 s hang). Add a dial deadline and/or surface EHOSTUNREACH/timeout
+   as 0x001B to the waiting request.
+2. **Server: system-service index groups.** The real TwinCAT serves
+   license / rtime / pciscan / ecat / registry / dc-diag; the Go server
+   answers 0x702 for all of them. Out of scope of the standing directive
+   (the AdsLib reference is client-only), but recorded as the known delta
+   vs a real machine. Per-service decision: keep the clean 0x702
+   (correct for "not implemented") or implement the service.
+3. **`amsudp` ADDROUTE tool is ephemeral.** The connected-socket AMS UDP
+   client (/tmp/opencode/amsudp.go) is currently the only way ADDROUTE /
+   SERVERINFO completes against the remote from this sandbox — adstool's
+   unconnected socket gets no UDP replies (sandbox egress drops them;
+   loopback is fine). If ADDROUTE-against-remote must stay testable,
+   vendor the tool into the repo (realtc helper or a small cmd/) with a
+   unit test.
+4. **Remote quirks to remember when testing (not our bugs):**
+   - `registry export` → .REG header + key, then ErrInternal (1) —
+     registry service restricted on this virtual PLC.
+   - `file find` → 0x705 ErrInvalidSize (both `C:\` and `.` paths).
+   - `netid` / `fingerprint` take an **IP** target (direct UDP
+     GetRemoteAddress), not an AMS NetId.
+   - Vendored AdsLib `AmsConnection::GetPending` drops response frames
+     whose port is outside [30000, 30128) ("Port 0x2710 is out of
+     range") — upstream limitation, note only.
+5. **Destructive-command policy on the real machine.** RECONFIG
+   (`state 16`, `sysserv reconfig`), `startprocess`, `registry import`,
+   `file write/delete/rename`, `dc-diag activate/deactivate/clear`, and
+   `rtime set-shared-cores` were deliberately skipped on the user's real
+   PLC. Any future run needs explicit approval or a VM target.
