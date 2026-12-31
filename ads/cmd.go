@@ -101,6 +101,45 @@ const (
 	RTimeOffLatencyRead  uint32 = 0x02
 	RTimeOffLatencyReset uint32 = 0x0b
 	RTimeOffCpuSettings  uint32 = 0x0d
+
+	// DC timing stat group (MasterDcStatAccess): dc-diag
+	// commands write, print reads a 96-byte stat table.
+	IGrpMasterDcStat uint32 = 0x2f
+
+	// dc-diag command offsets within IGrpMasterDcStat.
+	DcStatOffClear      uint32 = 0
+	DcStatOffActivate   uint32 = 1
+	DcStatOffDeactivate uint32 = 2
+
+	// Router hardware access (RouterAccess): pciscan
+	// searches the PCI bus via READ_WRITE at offset 0x3.
+	IGrpRouterHardware    uint32 = 0x5
+	RouterOffSearchPciBus uint32 = 0x3
+
+	// EtherCAT device groups (ECatAccess): 0x5000 reads
+	// master counts/ids, 0x6..0x9 enumerate the slaves.
+	IGrpIoDeviceState         uint32 = 0x5000
+	IoDevOffReadIds           uint32 = 0x1
+	IoDevOffReadCount         uint32 = 0x2
+	IoDevOffReadNetId         uint32 = 0x5
+	IoDevOffReadDevType       uint32 = 0x7
+	IGrpEcatCountSlave        uint32 = 0x6
+	IGrpEcatSlaveAddresses    uint32 = 0x7
+	IGrpEcatSlaveStateMachine uint32 = 0x9
+
+	// Reserved TwinCAT index groups served as synthetic
+	// empty I/O: reads return zeros, writes are no-ops.
+	// 0xF000..0xF002 keep the symbol-table names above.
+	IGrpReserved4020 uint32 = 0x4020 // PLC memory bits (%M)
+	IGrpReserved4030 uint32 = 0x4030
+	IGrpReserved4040 uint32 = 0x4040 // PLC memory image
+	IGrpReservedF010 uint32 = 0xF010
+	IGrpReservedF020 uint32 = 0xF020 // input process image
+	IGrpReservedF021 uint32 = 0xF021
+	IGrpReservedF030 uint32 = 0xF030 // output process image
+	IGrpReservedF031 uint32 = 0xF031
+	IGrpReservedF040 uint32 = 0xF040
+	IGrpReservedF050 uint32 = 0xF050
 )
 
 // TransMode is a notification transmission mode.

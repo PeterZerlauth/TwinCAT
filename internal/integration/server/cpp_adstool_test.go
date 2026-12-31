@@ -378,58 +378,11 @@ func TestAdsToolStartProcess(t *testing.T) {
 	}
 }
 
-// TestAdsToolTwinCATOnlyServicesNegative: TwinCAT-only services
-// (ecat, dc-diag, pciscan) ride index groups the Go server does not
-// serve (Tier C). Each must fail cleanly with a non-zero exit and an
-// ErrInvalidGroup report on stderr — never hang. registry, license
-// and rtime are served now (Tier B) and covered in adstool/tierb_test.go.
-func TestAdsToolTwinCATOnlyServicesNegative(t *testing.T) {
-	bin := requireBin(t, "adstool")
-	r := startRouter(t, parseNetID(t, routerNetIDStr))
-	startGoServer(t, r, "", false)
-	gw := r.Address()
-
-	// ErrInvalidGroup 0x0702 is the server's answer to every
-	// unserved TwinCAT-only index group. AdsException messages
-	// carry it decimal (1794), service log lines hex (0x702).
-	for _, tc := range []struct {
-		name string
-		args []string
-	}{
-		{"ecat list-masters", []string{"ecat", "list-masters"}},
-		{"ecat list-slaves", []string{"ecat", "list-slaves"}},
-		{"dc-diag print", []string{"dc-diag", "print"}},
-		{"dc-diag activate", []string{"dc-diag", "activate"}},
-		{"dc-diag deactivate", []string{"dc-diag", "deactivate"}},
-		{"dc-diag clear", []string{"dc-diag", "clear"}},
-	} {
-		out, se, code, timedOut := runAdstool(t, bin, gw, nil, tc.args...)
-		if timedOut {
-			t.Errorf("%s hung (> %s)", tc.name, adstoolTimeout)
-			continue
-		}
-		if code == 0 {
-			t.Errorf("%s exited 0, want non-zero\nstdout: %s\nstderr: %s",
-				tc.name, out, se)
-			continue
-		}
-		if !strings.Contains(se, "1794") && !strings.Contains(se, "0x702") {
-			t.Errorf("%s: no ErrInvalidGroup (0x0702/1794) in output\n"+
-				"stdout: %s\nstderr: %s", tc.name, out, se)
-		}
-	}
-
-	// pciscan: the Go server answers ErrInvalidGroup too, but
-	// adstool maps PciScan's bool result onto the exit code, so
-	// a failed scan exits 0 — assert on the stderr report only.
-	out, se, _, timedOut := runAdstool(t, bin, gw, nil, "pciscan", "4660")
-	if timedOut {
-		t.Errorf("pciscan hung (> %s)", adstoolTimeout)
-	} else if !strings.Contains(se, "0x702") {
-		t.Errorf("pciscan: no ErrInvalidGroup (0x702) in output\n"+
-			"stdout: %s\nstderr: %s", out, se)
-	}
-}
+// TwinCAT-only services (ecat, dc-diag, pciscan) are
+// served by the synthetic Tier C index groups and covered
+// positively in adstool/tierc_test.go; the former negative
+// test (expecting 0x702) is obsolete. registry, license
+// and rtime are Tier B, covered in adstool/tierb_test.go.
 
 // waitForSpawned polls for path, failing after 5s.
 func waitForSpawned(t *testing.T, path string) {

@@ -584,3 +584,43 @@ is updated accordingly as each group lands.
    - **Tests:** unit coverage in `server/{license,registry,rtime}_test.go`;
      E2E in `internal/integration/adstool/tierb_test.go` (tag cxx) drives
      `license`/`registry`/`rtime` through the real tool.
+ 3. **Tier C — dc-diag/ecat/pciscan + reserved groups served (2026-12-31).**
+    The remaining TwinCAT-only index groups now answer with the approved
+    "recognized, empty I/O" semantics: reads return zero-filled bytes of
+    the requested size, writes succeed as no-ops, and the groups stop
+    answering 0x702. The wire protocol matches a real TwinCAT device
+    byte-for-byte, but the device data is synthetic — the Go server has
+    no DC/EtherCAT/PCI hardware behind it (noted in COVERAGE.md). This
+    completes the adstool command matrix; `server/invalidgroup_test.go`
+    still only locks the genuinely unserved groups.
+    - **dc-diag (IG 0x2F):** clear/activate/deactivate write at offsets
+      0/1/2 with zero-size data and succeed; any other offset is
+      `ErrDeviceInvalidParam`. `print` reads the 96-byte stat table
+      (count/neg/pos/maxDiff + 10+10 bucket arrays) — always zeros here,
+      so the deviation table prints empty and exits 0 (a real device may
+      refuse print with 0x6 until activated; the synthetic group never
+      does). Constants `IGrpMasterDcStat`/`DcStatOff*` in `ads/cmd.go`.
+    - **EtherCAT (IG 0x5000 + 0x6/0x7/0x9):** read-only. The master
+      device-count at 0x5000/0x2 reads 0, so `ecat list-masters` and
+      `list-slaves` print nothing and exit 0; the slave-address and
+      state-machine groups are served with zeros for shape parity.
+      Writes stay 0x702 (the real device exposes no write shape).
+    - **pciscan (router hardware IG 0x5, offset 0x3):** READ_WRITE
+      returns a zero `SearchPciBusResNew` (3844 bytes: leFound + 64
+      slots), so the tool reports "PCI devices found: 0" with exit 0.
+      Only that offset is served; other offsets are
+      `ErrDeviceInvalidParam`, and plain reads on the group stay 0x702.
+    - **Reserved groups:** 0x4020/0x4030/0x4040 (PLC memory bits and
+      image), 0xF010, 0xF020/0xF021/0xF030/0xF031 (input/output process
+      images), 0xF040, 0xF050, plus the previously-undispatched symbol
+      names 0xF000/0xF001/0xF002 join READ/WRITE/READ_WRITE dispatch:
+      reads zero-fill, writes no-op. Constants `IGrpReserved*` in
+      `ads/cmd.go`.
+    - **Tests:** unit coverage in `server/tierc_test.go` (96-byte
+      dc-diag print, 3844-byte PCI scan, ecat zero counts, reserved
+      group matrix); E2E in `internal/integration/adstool/tierc_test.go`
+      (tag cxx) drives `dc-diag`/`ecat`/`pciscan` through the real tool.
+      The obsolete negative test `TestAdsToolTwinCATOnlyServicesNegative`
+      in `internal/integration/server/cpp_adstool_test.go` was removed.
+    - **Impl:** `server/tierc.go` + dispatch cases in
+      `server/handler_ops.go`.

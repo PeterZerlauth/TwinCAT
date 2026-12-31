@@ -50,12 +50,12 @@ C++ client. Go-only tests are noted but do NOT count as Beckhoff proof.
 | AdsFile (Read/Write/Delete/Find/Rename) | adstool `file write/read/delete/find/rename/append` | ✅ |
 | SysServAccess::Reconfig | adstool `sysserv reconfig` | ✅ |
 | AdsNotification (OOI class, AdsNotificationOOI.h) | variable_client.cpp (ONCHA push, DINT, RAII) | ✅ |
-| RouterAccess::PciScan | cpp_adstool_test.go (negative: clean 0x702 on stderr) | ✅ (negative) |
+| RouterAccess::PciScan | adstool/tierc_test.go (synthetic: "PCI devices found: 0", exit 0) | ✅ (stub) |
 | LicenseAccess (ShowOnlineInfo/PlatformId/SystemId/VolumeNo) | adstool/tierb_test.go (zero/empty stub: exit 0, no licenses) | ✅ (stub) |
 | RegistryAccess (Enumerate/Export/Import/Verify) | adstool/tierb_test.go (in-memory store: import/export round trip) | ✅ |
 | RTimeAccess (SetSharedCores/ShowLatency) | adstool/tierb_test.go (synthetic latency + shared cores) | ✅ |
-| ECatAccess (ListECatMasters/ListSlaves/ReadSlaves) | cpp_adstool_test.go (negative: clean 0x702) | ✅ (negative) |
-| MasterDcStatAccess (Activate/Deactivate/Clear/Print) | cpp_adstool_test.go (negative: clean 0x702) | ✅ (negative) |
+| ECatAccess (ListECatMasters/ListSlaves/ReadSlaves) | adstool/tierc_test.go (synthetic: zero counts, empty lists, exit 0) | ✅ (stub) |
+| MasterDcStatAccess (Activate/Deactivate/Clear/Print) | adstool/tierc_test.go (synthetic: commands exit 0, zeroed stat table) | ✅ (stub) |
 
 ## 3. Data types via the C++ client against the Go server
 
@@ -87,7 +87,7 @@ the entire array"). Formats are compatible.
 | startprocess | 0x500 path | ✅ |
 | netid / addroute / help / version | routing | ✅ |
 | registry / license / rtime | adstool/tierb_test.go (stub/synthetic services: exit 0) | ✅ |
-| ecat / dcdiag / pciscan | TwinCAT-only services (negative: clean ErrInvalidGroup 0x0702) | ✅ (negative) |
+| ecat / dcdiag / pciscan | adstool/tierc_test.go (synthetic Tier C services: exit 0) | ✅ |
 
 ## 5. Routing / transport
 
@@ -109,10 +109,11 @@ proven by the Go sender in TestAdsRouterBinaryDiscovery.
 
 1. ~~AdsNotification OO class + AdsVariable\<T\> + GetTimeout/SetTimeout~~ —
    done 2026-12-30: variable_client.cpp + TestCppVariableClientOOThroughGoServer.
-2. ~~Negative tests: TwinCAT-only services~~ — done 2026-12-30:
-   TestAdsToolTwinCATOnlyServicesNegative (ecat/dc-diag/pciscan answer clean
-   ErrInvalidGroup 0x0702). registry/license/rtime are now positive stub/
-   synthetic services proven by adstool/tierb_test.go (2026-12-31).
+2. ~~Negative tests: TwinCAT-only services~~ — done 2026-12-30 as negative
+   tests, superseded 2026-12-31: Tier C serves ecat/dc-diag/pciscan and the
+   reserved index groups as synthetic empty I/O (zero reads, no-op writes);
+   positive E2E in adstool/tierc_test.go. registry/license/rtime are Tier B,
+   proven by adstool/tierb_test.go.
 3. ~~cmd/ads-router UDP broadcast discovery E2E~~ — done 2026-12-30:
    TestAdsRouterBinaryDiscovery (real binary from JSON config; Go unicast +
    broadcast probes + adstool netid/fingerprint). All open items closed.

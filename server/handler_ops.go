@@ -183,6 +183,16 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		return s.licenseRead(iGroup, iOffset, size)
 	case ads.IGrpRTime:
 		return s.rtimeRead(iOffset, size)
+	case ads.IGrpMasterDcStat, ads.IGrpIoDeviceState,
+		ads.IGrpEcatCountSlave, ads.IGrpEcatSlaveAddresses,
+		ads.IGrpEcatSlaveStateMachine,
+		ads.IGrpReserved4020, ads.IGrpReserved4030, ads.IGrpReserved4040,
+		ads.IGrpSymTab, ads.IGrpSymName, ads.IGrpSymVal,
+		ads.IGrpReservedF010, ads.IGrpReservedF020, ads.IGrpReservedF021,
+		ads.IGrpReservedF030, ads.IGrpReservedF031, ads.IGrpReservedF040,
+		ads.IGrpReservedF050:
+		// Tier C: synthetic services read as zeros.
+		return make([]byte, size), nil
 	default:
 		return nil, symError(ads.ErrInvalidGroup.Code,
 			fmt.Sprintf("read: index group 0x%X", iGroup))
@@ -267,6 +277,16 @@ func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 		ads.IGrpRegDeleteClassesRoot:
 		// Registry delete hives; missing keys report 1.
 		return s.registry.registryDelete(iGroup, data)
+	case ads.IGrpMasterDcStat:
+		// dc-diag commands: clear/activate/deactivate.
+		return s.dcDiagWrite(iOffset)
+	case ads.IGrpReserved4020, ads.IGrpReserved4030, ads.IGrpReserved4040,
+		ads.IGrpSymTab, ads.IGrpSymName, ads.IGrpSymVal,
+		ads.IGrpReservedF010, ads.IGrpReservedF020, ads.IGrpReservedF021,
+		ads.IGrpReservedF030, ads.IGrpReservedF031, ads.IGrpReservedF040,
+		ads.IGrpReservedF050:
+		// Reserved groups: writes are no-ops.
+		return nil
 	default:
 		return symError(ads.ErrInvalidGroup.Code,
 			fmt.Sprintf("write: index group 0x%X", iGroup))
@@ -407,6 +427,16 @@ func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
 		return s.registry.registryEnumerate(req)
 	case ads.IGrpRTime:
 		return s.rtimeReadWrite(req)
+	case ads.IGrpRouterHardware:
+		// Synthetic PCI bus scan: zero devices found.
+		return s.pciScanRead(req)
+	case ads.IGrpReserved4020, ads.IGrpReserved4030, ads.IGrpReserved4040,
+		ads.IGrpSymTab, ads.IGrpSymName, ads.IGrpSymVal,
+		ads.IGrpReservedF010, ads.IGrpReservedF020, ads.IGrpReservedF021,
+		ads.IGrpReservedF030, ads.IGrpReservedF031, ads.IGrpReservedF040,
+		ads.IGrpReservedF050:
+		// Reserved groups: reads zeros, writes no-op.
+		return make([]byte, req.ReadSize), nil
 	default:
 		return nil, symError(ads.ErrInvalidGroup.Code,
 			fmt.Sprintf("read/write: index group 0x%X", req.IGroup))
