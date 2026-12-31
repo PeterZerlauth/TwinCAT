@@ -528,3 +528,28 @@ secure/S6a, and hardware keys/S6f.
    `AdsDelRoute`→`DelLocalRoute`), inbound ADDROUTE is plain-only and
    byte-compatible, and secure routes are configured locally (never on the
    wire). Tests: `router/discovery_test.go`.
+
+---
+
+## adstool command parity (2026-12-31, continued)
+
+User directive: every adstool command must behave 100% identically
+against the Go stack, covered by tests. The three-tier plan: (A) E2E
+coverage for already-working commands, (B) license/registry/rtime
+index groups served identically, (C) dc-diag/ecat/pciscan protocol
+handlers with synthetic responses. Tier B/C supersede the earlier
+"keep the clean 0x702" decision above: real TwinCAT tooling must be
+able to drive the Go stack end-to-end, and `server/invalidgroup_test.go`
+is updated accordingly as each group lands.
+
+1. **Tier A — E2E coverage for already-working commands (0ffc62b).**
+   `internal/integration/adstool/startprocess_test.go` drives the real
+   adstool through SYSTEMSERVICE_STARTPROCESS (IG 500): the server
+   spawns the child and the test proves it by polling for a marker
+   file; a second case pins the disabled-by-default refusal (non-zero
+   adstool exit). `fingerprint_test.go` covers `adstool fingerprint`:
+   a TLS-configured router advertises its leaf-cert SHA-256 in
+   discovery tag 18 and the tool prints exactly that hex; a router
+   without TLS advertises nothing and the tool fails. Cert generation
+   is stdlib-only (crypto/x509 + ecdsa) — pkcs12 stays scoped to
+   router/.
