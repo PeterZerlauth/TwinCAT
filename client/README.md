@@ -263,7 +263,7 @@ full history in the [root README](../../README.md#version-history).
 
 ## License
 
-GPL-3.0 — see [LICENSE](../../LICENSE). The vendored C++ reference under
+MIT — see [LICENSE](../../LICENSE). The vendored C++ reference under
 `internal/third_party/ADS/` remains under its own MIT license (Beckhoff Automation
 GmbH & Co. KG).
 

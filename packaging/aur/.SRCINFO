@@ -5,7 +5,7 @@ pkgbase = ads-router
 	url = https://github.com/PeterZerlauth/TwinCAT
 	arch = x86_64
 	arch = aarch64
-	license = GPL-3.0-only
+	license = MIT
 	makedepends = git
 	makedepends = go
 	source = git+https://github.com/PeterZerlauth/TwinCAT.git#branch=main

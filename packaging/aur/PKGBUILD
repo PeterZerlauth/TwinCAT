@@ -14,7 +14,7 @@ pkgrel=1
 pkgdesc='AMS router for the TwinCAT ADS protocol, in pure Go'
 arch=('x86_64' 'aarch64')
 url='https://github.com/PeterZerlauth/TwinCAT'
-license=('GPL-3.0-only')
+license=('MIT')
 makedepends=('git' 'go')
 # VCS package: tracks the main branch; pkgver() refreshes
 # the version from the repo's VERSION file at build time.

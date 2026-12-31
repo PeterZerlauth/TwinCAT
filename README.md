@@ -1,7 +1,7 @@
 # TwinCAT / ADS in Go
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/PeterZerlauth/TwinCAT.svg)](https://pkg.go.dev/github.com/PeterZerlauth/TwinCAT)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A dependency-free Go implementation of Beckhoff's **ADS** (Automation Device
 Specification) protocol — the wire protocol TwinCAT PLCs and Beckhoff's tools
@@ -338,10 +338,9 @@ Full history: the [commit log](https://github.com/PeterZerlauth/TwinCAT/commits/
 
 ## License
 
-GPL-3.0 — see [LICENSE](LICENSE). The vendored C++ reference under
+MIT — see [LICENSE](LICENSE). The vendored C++ reference under
 `internal/third_party/ADS/` remains under its own MIT license (Beckhoff Automation
-GmbH & Co. KG); MIT code may be included in a GPL-3.0 work, and that tree
-keeps its original notice.
+GmbH & Co. KG) and keeps its original notice.
 
 ## Acknowledgments
 
