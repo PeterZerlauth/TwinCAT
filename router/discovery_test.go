@@ -150,7 +150,7 @@ func TestParseDiscoveryRejects(t *testing.T) {
 // TestBuildDiscoveryResponse: the reply carries three
 // tags in order: HOST_NAME+NUL, OS_DATA, VERSION.
 func TestBuildDiscoveryResponse(t *testing.T) {
-	resp := buildDiscoveryResponse(testNetId, 7, "host1", "osdata")
+	resp := buildDiscoveryResponse(testNetId, 7, "host1", "osdata", "")
 	count, region := parseDiscoveryReply(t, 7, resp)
 	tags := walkDiscoveryTags(t, count, region)
 	if len(tags) != 3 {
@@ -164,6 +164,44 @@ func TestBuildDiscoveryResponse(t *testing.T) {
 	}
 	if tags[2].id != udpTagVersion || !bytes.Equal(tags[2].data, routerVersionBlock[:]) {
 		t.Errorf("tag 2 = %d %v, want VERSION %v", tags[2].id, tags[2].data, routerVersionBlock)
+	}
+}
+
+// TestDiscoveryAdvertisesTLSCertFingerprint: a router
+// serving Secure ADS appends the cert fingerprint
+// (tag 18) so real tooling can pin self-signed routes.
+func TestDiscoveryAdvertisesTLSCertFingerprint(t *testing.T) {
+	certFile, keyFile := writeSelfSignedCert(t)
+	r := NewRouterWithNetId(testNetId, "127.0.0.1:0")
+	r.tlsConfig = &TlsConfig{Mode: "SelfSigned", CertFile: certFile, KeyFile: keyFile}
+	r.tlsPort = freeTestPort(t)
+	r.EnableUDP("127.0.0.1:0")
+	if err := r.Start(); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	t.Cleanup(func() { r.Stop() })
+
+	wantFP := certFingerprint(t, certFile, keyFile)
+	if r.tlsFingerprint != wantFP {
+		t.Fatalf("tlsFingerprint = %q, want %q", r.tlsFingerprint, wantFP)
+	}
+
+	c, err := net.Dial("udp", r.UDPAddress())
+	if err != nil {
+		t.Fatalf("dial udp: %v", err)
+	}
+	t.Cleanup(func() { c.Close() })
+	req := buildDiscoveryRequest(0, ads.NetId{10, 10, 10, 1, 1, 1})
+	count, region := parseDiscoveryReply(t, 0, udpExchange(t, c, req))
+	tags := walkDiscoveryTags(t, count, region)
+	if len(tags) != 4 {
+		t.Fatalf("tags = %d, want 4", len(tags))
+	}
+	if tags[3].id != udpTagFingerprint {
+		t.Fatalf("tag 3 id = %d, want %d (FINGERPRINT)", tags[3].id, udpTagFingerprint)
+	}
+	if string(tags[3].data) != wantFP {
+		t.Fatalf("fingerprint = %q, want %q", string(tags[3].data), wantFP)
 	}
 }
 

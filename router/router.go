@@ -3,7 +3,9 @@
 package router
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -47,6 +49,10 @@ type Router struct {
 	tlsPort   int          // Secure ADS TLS listener port (0 = disabled)
 	tlsConfig *TlsConfig   // Secure ADS TLS config (nil = disabled)
 	tlsLn     net.Listener // Secure ADS TLS listener (nil = disabled)
+
+	// tlsFingerprint is the SHA-256 hex of the TLS leaf
+	// cert; advertised in discovery (tag 18) when set.
+	tlsFingerprint string
 
 	udpAddr string         // UDP services listen address ("" = disabled)
 	udpLn   net.PacketConn // UDP listener: discovery + ADDROUTE (nil = off)
@@ -238,6 +244,22 @@ func (r *Router) beginNoPlainListener() (net.Listener, bool, error) {
 	return nil, true, nil
 }
 
+// cacheTLSCertFingerprint computes and stores the SHA-256
+// fingerprint (lowercase hex) of the router's TLS leaf
+// cert so discovery can advertise it (tag 18).
+func (r *Router) cacheTLSCertFingerprint() {
+	pair, err := r.tlsConfig.LoadKeyPair()
+	if err != nil {
+		r.log.Warn("tls fingerprint: load cert", "err", err.Error())
+		return
+	}
+	if len(pair.Certificate) == 0 {
+		return
+	}
+	sum := sha256.Sum256(pair.Certificate[0])
+	r.tlsFingerprint = hex.EncodeToString(sum[:])
+}
+
 // startTLSListener opens the Secure ADS TLS
 // listener when TLS is configured.
 func (r *Router) startTLSListener() error {
@@ -249,6 +271,7 @@ func (r *Router) startTLSListener() error {
 	if err != nil {
 		return fmt.Errorf("tls policy: %w", err)
 	}
+	r.cacheTLSCertFingerprint()
 
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", r.tlsPort))
 	if err != nil {

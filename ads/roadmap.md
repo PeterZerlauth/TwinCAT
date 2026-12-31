@@ -514,3 +514,17 @@ secure/S6a, and hardware keys/S6f.
      Router listening on …" whenever `!SecureOnly` and cannot yet reflect
      `DisableAdsTcpListening` (main.go is mid-refactor); the banner's
      `listen: disabled …` line covers the case meanwhile.
+
+4. **TLS cert fingerprint in discovery.** A router serving Secure ADS
+   now appends its TLS leaf-cert SHA-256 fingerprint to the UDP
+   discovery (SERVERINFO) response as tag 18 (`udpTagFingerprint`,
+   lowercase-hex 64 chars — the canonical format C++ `GetRemoteFingerprint`
+   parses and `adstool <remote> fingerprint` prints). This lets real
+   TwinCAT tooling auto-populate `--tls-fingerprint` and set up a
+   self-signed secure route to the Go router. The fingerprint is computed
+   once at `startTLSListener` (`cacheTLSCertFingerprint`) and omitted when
+   the router has no TLS identity. This closed the last wire-level route
+   interop gap: DELROUTE has no wire service (local-only, matching
+   `AdsDelRoute`→`DelLocalRoute`), inbound ADDROUTE is plain-only and
+   byte-compatible, and secure routes are configured locally (never on the
+   wire). Tests: `router/discovery_test.go`.
