@@ -885,3 +885,33 @@ changed. Tests: `TestPrintListenStatus` in
 `cmd/ads-router/banner_test.go` (five cases: plain, secure-only, TCP
 disabled, UDP disabled, secure-only-over-TCP-disabled); verified live
 with `DisableAdsTcpListening`/`DisableAdsDiscovery` configs.
+
+## ads-router -show: config viewer + slim help (2026-12-31)
+
+User request: view the current configuration on demand, and keep
+`-h` a short command overview.
+
+`ads-router -show` prints the current configuration and exits:
+
+- With `-config <file>` the named file must exist (same error
+  behavior as startup); its raw contents print under a
+  `ads-router: config <path>` header.
+- Without `-config`, resolution mirrors startup (`./config.json`,
+  then the per-user config dir) but never creates anything —
+  `showConfigPath()` in `cmd/ads-router/show.go` is the read-only
+  twin of `defaultConfigPath()`. When no file exists, `-show`
+  prints a zero-config note followed by the annotated schema.
+
+The annotated "Configuration file (JSON)" schema moved out of
+`usageText` into `configSchemaText` / `printConfigSchema`
+(`cmd/ads-router/help.go`); `-h` now carries a short "Configuration"
+pointer section instead, and `-show` reuses the schema as its
+no-file fallback. `-show` runs before service ops and before the
+side-effectful default-config creation, so it never binds ports,
+touches the service manager, or writes files.
+
+Tests: `TestPrintUsageCoversCommands` (slim usage keeps every flag
+and the port/env notes, asserts schema keys are absent),
+`TestPrintConfigSchema` (every config key documented), and
+`show_test.go` (file/missing/no-trailing-newline/directory cases
+plus two `go run` e2e tests); verified live in all three modes.

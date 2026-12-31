@@ -34,15 +34,44 @@ func TestWantHelp(t *testing.T) {
 	}
 }
 
-// TestPrintUsageCoversSchema: the help text documents
-// every flag and every config key of router.Config.
-func TestPrintUsageCoversSchema(t *testing.T) {
+// TestPrintUsageCoversCommands: the slim help covers every
+// command and flag, and points at -show for the schema; it
+// must not embed the config schema itself.
+func TestPrintUsageCoversCommands(t *testing.T) {
 	var b strings.Builder
 	printUsage(&b)
 	s := b.String()
 	for _, want := range []string{
-		"-config", "-log", "/h",
+		"-config", "-log", "-show", "/h",
 		"-install", "-uninstall", "-status", "-service",
+		"48898", "48899", "30000", "30127",
+		"AmsRouter__", "tlsv1.3",
+		"Examples", "config.json", "ads-router -show",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("usage text missing %q", want)
+		}
+	}
+	for _, not := range []string{
+		"AllowedUsers", "Fingerprint", "TCP_IP", "8016",
+		"SelfSigned", "SharedCA", "CertFile", "KeyFile",
+		"PfxFile", "CaFile", "IgnoreCn", "Hostname",
+		"Unidirectional",
+	} {
+		if strings.Contains(s, not) {
+			t.Errorf("usage text should not embed schema key %q", not)
+		}
+	}
+}
+
+// TestPrintConfigSchema: the schema text documents every
+// config key of router.Config.
+func TestPrintConfigSchema(t *testing.T) {
+	var b strings.Builder
+	printConfigSchema(&b)
+	s := b.String()
+	for _, want := range []string{
+		"Configuration file (JSON):",
 		"AmsRouter", "Name", "NetId", "TcpPort", "TlsPort", "UdpPort",
 		"AllowUnsecureAds", "Logging", "Level", "File",
 		"Tls", "Mode", "SelfSigned", "SharedCA", "Fingerprint",
@@ -50,12 +79,12 @@ func TestPrintUsageCoversSchema(t *testing.T) {
 		"IgnoreCn", "Hostname",
 		"AllowedUsers", "Username", "Password",
 		"RemoteConnections", "Address", "Type", "TCP_IP",
-		"48898", "48899", "8016", "30000", "30127",
-		"AmsRouter__", "tlsv1.3",
-		"Examples", "config.json",
+		"DisableAdsTcpListening", "DisableAdsTlsListening",
+		"DisableAdsDiscovery", "Unidirectional",
+		"48898", "48899", "8016",
 	} {
 		if !strings.Contains(s, want) {
-			t.Errorf("usage text missing %q", want)
+			t.Errorf("config schema missing %q", want)
 		}
 	}
 }

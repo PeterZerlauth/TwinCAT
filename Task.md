@@ -21,6 +21,16 @@ Add work as unchecked checkboxes under **Open**. The watcher picks the topmost o
 
 ### Open
 
+- [x] **`ads-router -show` config viewer + slim `-h`** (user, 2026-12-31)
+  - User wanted a command to view the current config.json and a short
+    `-h` that only overviews the commands.
+  - Done (2026-12-31): new `-show` flag prints the current config
+    (read-only path resolution, zero-config note + annotated schema
+    fallback); the annotated schema moved from `-h` into
+    `printConfigSchema` (`cmd/ads-router/help.go`, `show.go`);
+    unit + e2e tests in `show_test.go` and split usage/schema
+    assertions in `main_test.go`.
+
 - [x] **Router banner must reflect the listener toggles** (user, 2026-12-31)
   - `cmd/ads-router` printed "ADS Router listening on …" even with
     `DisableAdsTcpListening: true`, and the UDP discovery line even with

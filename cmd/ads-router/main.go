@@ -38,6 +38,7 @@ func main() {
 	config := &explicitString{val: configFileName}
 	level := flag.Int("log", int(slog.LevelInfo), "Set protocol log level (slog.Level int; overrides Logging.Level)")
 	flag.Var(config, "config", "Router configuration JSON")
+	show := flag.Bool("show", false, "Print the current configuration and exit")
 	svcRun := flag.Bool("service", false, "Run under the OS service manager (Windows)")
 	svcInstall := flag.Bool("install", false, "Install the OS service (Windows)")
 	svcUninstall := flag.Bool("uninstall", false, "Uninstall the OS service (Windows)")
@@ -55,6 +56,24 @@ func main() {
 			logSet = true
 		}
 	})
+
+	// -show is a read-only query: print the current
+	// configuration and exit. It creates no files and
+	// starts no router or service work.
+	if *show {
+		path := config.val
+		if config.visited {
+			if _, err := os.Stat(path); err != nil {
+				die(err)
+			}
+		} else {
+			path = showConfigPath()
+		}
+		if err := printConfigShow(os.Stdout, path); err != nil {
+			die(err)
+		}
+		return
+	}
 
 	// Service operations run before the console path;
 	// service mode auto-creates a missing config file.
