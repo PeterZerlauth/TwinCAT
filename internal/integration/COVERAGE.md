@@ -27,7 +27,7 @@ C++ client. Go-only tests are noted but do NOT count as Beckhoff proof.
 | AdsSetLocalAddress | TwinCAT router-side only | n/a |
 | AddLocalRoute / DelLocalRoute (GatewayConfig) | tls_client.cpp (TestCppSecureRouteEndToEnd) | ✅ |
 | AddRemoteRoute | adstool addroute (addroute_test.go, route-then-read) | ✅ |
-| GetRemoteAddress / GetRemoteFingerprint | adstool netid / fingerprint vs ads-router binary (routerbin_test.go; fingerprint negative: no tag → clean error) | ✅ |
+| GetRemoteAddress / GetRemoteFingerprint | adstool netid / fingerprint vs ads-router binary (routerbin_test.go; fingerprint negative: no tag → clean error); Go client mirror `LocalAddress` (client/client_test.go, Go-only) | ✅ |
 
 ## 2. C++ high-level APIs
 
@@ -52,7 +52,7 @@ C++ client. Go-only tests are noted but do NOT count as Beckhoff proof.
 | AdsNotification (OOI class, AdsNotificationOOI.h) | variable_client.cpp (ONCHA push, DINT, RAII) | ✅ |
 | RouterAccess::PciScan | adstool/tierc_test.go (synthetic: "PCI devices found: 0", exit 0); Go client mirror `PciScan` (client/tierc_test.go, integration/client/tierbc_test.go, Go-only) | ✅ (stub) |
 | LicenseAccess (ShowOnlineInfo/PlatformId/SystemId/VolumeNo) | adstool/tierb_test.go (zero/empty stub: exit 0, no licenses); Go client mirror `License*` (client/license_test.go, integration/client/tierbc_test.go, Go-only) | ✅ (stub) |
-| RegistryAccess (Enumerate/Export/Import/Verify) | adstool/tierb_test.go (in-memory store: import/export round trip) | ✅ |
+| RegistryAccess (Enumerate/Export/Import/Verify) | adstool/tierb_test.go (in-memory store: import/export round trip); Go client mirror `EnumerateRegistry`/`ExportRegistry`/`ImportRegistry`/`VerifyRegFile` (client/registry_test.go, integration/client/registry_test.go, Go-only) | ✅ |
 | RTimeAccess (SetSharedCores/ShowLatency) | adstool/tierb_test.go (synthetic latency + shared cores); Go client mirror `ReadRTimeCpuSettings`/`ReadRTimeLatency`/`SetSharedCores` (client/rtime_test.go, integration/client/tierbc_test.go, Go-only) | ✅ |
 | ECatAccess (ListECatMasters/ListSlaves/ReadSlaves) | adstool/tierc_test.go (synthetic: zero counts, empty lists, exit 0); Go client mirror `ListECatMasters`/`ReadECatSlaves` (client/ecat_test.go, integration/client/tierbc_test.go, Go-only) | ✅ (stub) |
 | MasterDcStatAccess (Activate/Deactivate/Clear/Print) | adstool/tierc_test.go (synthetic: commands exit 0, zeroed stat table); Go client mirror `ReadDcStat`/`DcStatCommand` (client/tierc_test.go, integration/client/tierbc_test.go, Go-only) | ✅ (stub) |

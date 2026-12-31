@@ -175,9 +175,9 @@ func (c *Client) Connect(netId string, port uint16) error {
 	return nil
 }
 
-// localAddr returns the client's AMS address as the
+// LocalAddress returns the client's AMS address as the
 // router sees it: NetId plus allocated port.
-func (c *Client) localAddr() ads.Address {
+func (c *Client) LocalAddress() ads.Address {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
 	return ads.Address{NetId: c.netId, Port: c.port}

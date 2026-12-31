@@ -53,6 +53,7 @@ err = c.WriteAny("MAIN.byByte", uint8(42)) // typed write
 | `Dial(gateway string) (*Client, error)` | Dial router + open AMS port up front. |
 | `DialTimeout(gateway string, d time.Duration) (*Client, error)` | `Dial` with an explicit initial per-request timeout. |
 | `Connect(netId string, port uint16) error` | Bind the target device. Re-`Connect` switches targets and drops the symbol/handle caches and live notifications. |
+| `LocalAddress() ads.Address` | The client's own AMS address as the router sees it: NetId plus allocated port (zero before the router handshake). |
 | `Close() error` | Close the connection; fails in-flight and future requests. Safe to call repeatedly. |
 | `Timeout() time.Duration` | Current per-request deadline. |
 | `SetTimeout(d time.Duration) error` | Change the deadline for later requests; must be positive. |
@@ -241,6 +242,34 @@ Typed methods for the real-time and system index groups the C++
 
 All methods enforce the exact wire sizes the C++ client expects and
 report `ads.ErrInvalidData` on short answers.
+
+## Windows registry (.REG)
+
+Mirror of the C++ `RegistryAccess`: enumerate, import, and export
+Windows registry trees over the `IGrpReg*` index groups (200–208),
+plus a device-free `.REG` file codec.
+
+| Method | Description |
+|---|---|
+| `EnumerateRegistry(key RegistryEntry, regFlag uint32, bufferSize uint32) ([]RegistryEntry, error)` | Page through values (`RegFlagEnumValueVTD`) or subkeys (`RegFlagEnumKeys`) of `key`; stops at the device's not-found terminator. |
+| `ExportRegistry(keyPath string) ([]byte, error)` | Render a key subtree as a `.REG` file (header, keys, values). |
+| `ImportRegistry(data []byte) error` | Apply a `.REG` file: value writes and `[-Key]` deletions. |
+| `VerifyRegFile(data []byte) ([]byte, error)` | Parse then re-render a `.REG` file without touching a device; byte-identical round trip on well-formed input. |
+| `ParseRegFile(data []byte) ([]RegistryEntry, error)` | Parse a `.REG` file into `RegistryEntry` records. |
+
+`RegistryEntry` carries `Hive`, `Buffer` (NUL-terminated path, or for
+values: name NUL + type LE32 + data), `KeyLen`, `Type`, and `DataLen`;
+`IsKey`/`IsForDeletion` classify entries and `Write` renders one.
+Type constants: `RegNone`, `RegSZ`, `RegExpandSz`, `RegBinary`,
+`RegDWORD`, `RegMultiSz`, `RegQWORD`.
+
+The codec mirrors the C++ `RegistryAccess` quirks verbatim so output
+is byte-identical: `dword:` values are stored little-endian but
+re-exported big-endian (`0000002a` → `2a000000`), hex lines wrap at
+76 columns with `\` + two-space continuations, and `ExportRegistry`
+reverses sibling key order like the C++ queue-front insert. Two
+stricter-than-C++ deviations: invalid hex digits and over-long
+`dword:` literals are rejected instead of silently truncated.
 
 ## Errors and concurrency
 

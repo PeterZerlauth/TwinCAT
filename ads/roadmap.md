@@ -789,3 +789,71 @@ bad-count guards, truncated PCI scans); end-to-end
 router → Go server against the synthetic services (settings, persistent
 latency reset, shared-core guards, empty license table, zero dc-diag
 table with accepted commands, empty EtherCAT lists, empty PCI scan).
+
+## Windows registry client (2026-12-31)
+
+Gap 4: the C++ `RegistryAccess` surface — enumerate, import, export,
+and verify Windows registry trees over the `IGrpReg*` index groups —
+plus the device-free `.REG` file codec. Two new client files:
+
+- `client/regfile.go` — the `.REG` codec. `RegistryEntry` (Hive,
+  NUL-terminated Buffer, KeyLen, Type, DataLen) with `IsKey`/
+  `IsForDeletion`/`Write`; `ParseRegFile` (header/BOM/CRLF checks,
+  `[hive\path]` keys, `@`/quoted value names, `hex:`/`hex(n):`/
+  `dword:` data with `\` + two-space continuations); `VerifyRegFile`
+  (parse + re-render, byte-identical on well-formed input); the
+  `Reg*` type constants and hive names mirror the C++ mappings.
+- `client/registry.go` — the device API. `EnumerateRegistry(key,
+  regFlag, bufferSize)` pages `offset = regFlag; (offset &
+  0xC0000000) == regFlag; ++offset` with the key path as write data,
+  stopping at the device's `ErrDeviceNotFound` terminator;
+  `ExportRegistry(keyPath)` renders a subtree (values at buffer
+  0x800, subkeys at 0x400); `ImportRegistry(data)` writes values
+  (path NUL + name NUL + type LE32 + data) and `[-Key]` deletions to
+  the delete hives.
+
+The codec mirrors the C++ `RegistryAccess` quirks verbatim so output
+is byte-identical — the vendored `simple.reg` round-trips byte-for-
+byte through `VerifyRegFile` (the C++ `adstool check_registry` ground
+truth):
+
+- **DWORD big-endian export.** C++ parses `dword:` into a little-
+  endian-stored u32 but assembles the last four buffer bytes
+  big-endian on export: `0000002a` in, `2a000000` out.
+- **Hex wrap.** Lines wrap at 76 columns: the first pair carries no
+  comma and no column count; thereafter every pair adds `,` + 2
+  columns, and at `>= 76` the writer emits `\\\n  ` and resets the
+  count to 2.
+- **Sibling reversal on export.** C++ captures the pending-list front
+  iterator before the child loop and front-inserts each child, so
+  name-sorted children come out reversed (SubA/SubB in, SubB/SubA
+  out).
+
+Deliberate deviations (stricter than C++, accepted):
+
+- **Strict hex parsing.** C++ feeds hex digits through a stringstream
+  that silently truncates at the first non-hex character; the Go
+  parser rejects invalid hex digits, empty `dword:` data, and
+  `dword:` literals longer than 8 digits instead.
+- **Error text.** Messages differ slightly from the C++ exception
+  strings; the parse-error table in `client/registry_test.go` pins
+  the Go wording.
+
+Tests: `client/registry_test.go` (byte-identical `simple.reg` verify,
+the DWORD quirk, default-value and escape round trips, a 23-case
+parse-error table, fake-router enumerate/export/import wire shapes
+including the not-found terminator, error propagation, and the
+tolerated invalid-key delete status); end-to-end
+`internal/integration/client/registry_test.go` (import → enumerate →
+export → delete-subtree against the Go server registry service, plus
+the vendored `simple.reg` import/verify round trip).
+
+## Client local address getter (2026-12-31)
+
+Gap 5: `Client.LocalAddress()` exposes the client's own AMS address as
+the router sees it — NetId plus the router-allocated port — previously
+private as `localAddr()`. Zero before the router handshake completes.
+The C++ counterpart (`Router::GetLocalAddress`) is router-side; the Go
+client mirror answers from the connection state instead. Tests: the
+existing `client/client_test.go` local-address tests (zero before
+`Connect`, NetId + port after), renamed to the public method.
