@@ -86,7 +86,7 @@ func NewWriter(w io.Writer, level slog.Level) *Logger {
 func newLogger(w io.Writer, level slog.Level) *Logger {
 	l := &Logger{}
 	l.lv.Set(level)
-	l.s = slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: &l.lv}))
+	l.s = slog.New(newLineHandler(w, &l.lv))
 	return l
 }
 

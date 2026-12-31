@@ -1,6 +1,7 @@
 package logging
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // captureStderr runs fn with os.Stderr redirected and
@@ -63,7 +65,7 @@ func TestLoggerPrintsFunctionName(t *testing.T) {
 		t.Fatal("SetLevel(Debug) not reflected")
 	}
 	out := captureStderr(t, func() { emitLine(l) })
-	for _, want := range []string{`msg="hello 42"`, "fn=emitLine"} {
+	for _, want := range []string{"hello 42", "fn=emitLine"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("got %q, want substring %q", out, want)
 		}
@@ -164,7 +166,7 @@ func TestNewWriterLevelGating(t *testing.T) {
 	if strings.Contains(out, "dbg") || strings.Contains(out, "trace") {
 		t.Fatalf("Info-level logger leaked Debug records: %q", out)
 	}
-	if !strings.Contains(out, "level=INFO msg=inf") {
+	if !strings.Contains(out, "INFO  inf") {
 		t.Fatalf("Info record missing: %q", out)
 	}
 }
@@ -178,8 +180,7 @@ func TestLoggerOperationalLevels(t *testing.T) {
 	l.Error("err")
 	out := b.String()
 	for _, want := range []string{
-		"level=DEBUG msg=dbg", "level=INFO msg=inf",
-		"level=WARN msg=wrn", "level=ERROR msg=err",
+		"DEBUG dbg", "INFO  inf", "WARN  wrn", "ERROR err",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in %q", want, out)
@@ -238,5 +239,76 @@ func TestLevelName(t *testing.T) {
 		if got := LevelName(c.level); got != c.want {
 			t.Errorf("LevelName(%d) = %q, want %q", int(c.level), got, c.want)
 		}
+	}
+}
+
+// TestLineHandlerFormat pins the single-line layout:
+// "<time> LEVEL message key=value ...".
+func TestLineHandlerFormat(t *testing.T) {
+	var b strings.Builder
+	l := NewWriter(&b, slog.LevelDebug)
+	l.Info("route added", "netid", "192.168.56.1.1.1", "port", 851)
+	out := b.String()
+	if !strings.HasSuffix(out, "\n") || strings.Count(out, "\n") != 1 {
+		t.Fatalf("record must be exactly one line: %q", out)
+	}
+	line := strings.TrimSuffix(out, "\n")
+	stamp := line[:len(timeLayout)]
+	if _, err := time.ParseInLocation(timeLayout, stamp, time.Local); err != nil {
+		t.Fatalf("bad stamp %q: %v", stamp, err)
+	}
+	for _, want := range []string{
+		"INFO  route added", "netid=192.168.56.1.1.1", "port=851",
+	} {
+		if !strings.Contains(line, want) {
+			t.Errorf("missing %q in %q", want, line)
+		}
+	}
+}
+
+// TestLineHandlerLevels pins the padded level tags,
+// including Trace and Critical.
+func TestLineHandlerLevels(t *testing.T) {
+	var b strings.Builder
+	var lv slog.LevelVar
+	lv.Set(LevelTrace)
+	lg := slog.New(newLineHandler(&b, &lv))
+	lg.Log(context.Background(), LevelTrace, "trace line")
+	lg.Log(context.Background(), slog.LevelError+4, "critical line")
+	out := b.String()
+	for _, want := range []string{"TRACE trace line", "CRIT  critical line"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %q", want, out)
+		}
+	}
+}
+
+// TestLineHandlerQuoting pins logfmt-style value
+// quoting: bare when safe, quoted otherwise.
+func TestLineHandlerQuoting(t *testing.T) {
+	var b strings.Builder
+	l := NewWriter(&b, slog.LevelInfo)
+	l.Info("m", "bare", "plain", "spaced", "a b", "empty", "",
+		"quoted", `x"y`)
+	out := b.String()
+	for _, want := range []string{
+		"bare=plain", `spaced="a b"`, `empty=""`, `quoted="x\"y"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %q", want, out)
+		}
+	}
+}
+
+// TestLineHandlerGroupsAndAttrs pins WithGroup and
+// WithAttrs key rendering.
+func TestLineHandlerGroupsAndAttrs(t *testing.T) {
+	var b strings.Builder
+	var lv slog.LevelVar
+	lv.Set(slog.LevelInfo)
+	lg := slog.New(newLineHandler(&b, &lv))
+	lg.With("a", 1).WithGroup("tls").Info("listening", "port", 48898)
+	if want := "listening a=1 tls.port=48898"; !strings.Contains(b.String(), want) {
+		t.Fatalf("missing %q in %q", want, b.String())
 	}
 }
