@@ -136,6 +136,8 @@ Handles are cached per connection (mirroring `AdsVariable<T>`) and dropped on
 | Method | Description |
 |---|---|
 | `ReadState() (State, error)` | `{AdsState, DevState uint16}` via CmdReadState. |
+| `WriteControl(adsState, devState uint16, data []byte) error` | CmdWriteControl; a non-zero payload Result fails. |
+| `Reconfig(timeout time.Duration) error` | Restart the device (ADS RECONFIG) and poll until it reports CONFIG with a bumped restart counter; mirrors `SysServAccess::Reconfig`. |
 | `ReadDeviceInfo() (DeviceInfo, error)` | `{Name string; Version, Revision uint8; Build uint16}`. |
 | `AddNotification(name string, mode ads.TransMode, cycleTime time.Duration) (uint32, <-chan ads.Sample, error)` | Register a device notification; returns the handle and a sample channel. |
 | `AddNotificationByIndex(indexGroup, indexOffset, size uint32, mode ads.TransMode, cycleTime time.Duration) (uint32, <-chan ads.Sample, error)` | Register a notification on a raw index group (any readable IGroup/IOffset), not just symbols. |
@@ -148,6 +150,14 @@ server-driven modes; see `ads/cmd.go` for the full list. Samples carry
 overflow drops the oldest undelivered sample. `Close` closes every live
 channel; cancelling server-side requires `DeleteNotification` before
 closing.
+
+`Reconfig` mirrors the C++ `SysServAccess::Reconfig`: it reads the
+packed sysServ state (0xF010), writes `ADSSTATE_RECONFIG` with the
+current device state, then polls until the restart counter (bits 8..11
+of the flags field) changed and the device reports CONFIG.
+Connection-level write failures are tolerated — a restarting device may
+drop them — while device errors propagate. `timeout` must be positive;
+expiry returns `ads.ErrDeviceTimeout`.
 
 ## RPC methods
 

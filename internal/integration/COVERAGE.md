@@ -48,7 +48,7 @@ C++ client. Go-only tests are noted but do NOT count as Beckhoff proof.
 | AdsVariable\<T\> (typed R/W by name & group/offset) | variable_client.cpp (DINT/BOOL by name + 0xF005 handle) | ✅ |
 | SymbolAccess (FetchSymbolEntries 0xF00B/0xF00C, Read/Write by name) | adstool `plc show-symbols/read-symbol/write-symbol` | ✅ |
 | AdsFile (Read/Write/Delete/Find/Rename) | adstool `file write/read/delete/find/rename/append` | ✅ |
-| SysServAccess::Reconfig | adstool `sysserv reconfig` | ✅ |
+| SysServAccess::Reconfig | adstool `sysserv reconfig`; Go client mirror `client.Reconfig` (integration/client/reconfig_test.go, Go-only) | ✅ |
 | AdsNotification (OOI class, AdsNotificationOOI.h) | variable_client.cpp (ONCHA push, DINT, RAII) | ✅ |
 | RouterAccess::PciScan | adstool/tierc_test.go (synthetic: "PCI devices found: 0", exit 0) | ✅ (stub) |
 | LicenseAccess (ShowOnlineInfo/PlatformId/SystemId/VolumeNo) | adstool/tierb_test.go (zero/empty stub: exit 0, no licenses) | ✅ (stub) |

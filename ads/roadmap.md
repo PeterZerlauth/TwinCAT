@@ -681,3 +681,45 @@ Deliberate deviations / known quirks:
   treats 0 as "every task cycle". Not replicated (no task-cycle concept
   server-side); documented here for fidelity tracking.
 
+
+## Client-side RECONFIG (2026-12-31)
+
+Gap 2: the typed Go client method mirroring the C++
+`SysServAccess::Reconfig` (the server side already handled the RECONFIG
+control). `client.Reconfig(timeout)` reads the packed sysServ state
+(0xF010 / `IGrpSysServState`, 16 bytes), writes `ADSSTATE_RECONFIG`
+with the current device state, then polls until the restart counter —
+bits 8..11 of the flags field, the C++ `AdsSysServState::restartCounter`
+— changed and the device reports `ADSSTATE_CONFIG`; expiry returns
+`ads.ErrDeviceTimeout` (0x0719).
+
+Supporting change: `WriteControl` now parses the 4-byte payload Result.
+The C++ `AdsSyncWriteControlReqEx` ignores the payload, but the Go
+server reports device rejections (e.g. 0x070B for devState ≥ 20) in the
+payload with a zero header ErrorCode, so a payload-blind client would
+swallow them; every other Go client method already checks the Result.
+Short/empty payloads stay a success (interop with servers without a
+Result field).
+
+Deliberate deviations / known quirks:
+
+- **Poll interval 100ms instead of 1s.** The Go server reconfigures
+  synchronously inside the control handler, so the first poll always
+  sees the restart; 1s would only add latency (and test time).
+- **`timeout <= 0` is rejected.** C++ treats timeout 0 as an immediate
+  `ADSERR_DEVICE_TIMEOUT` without a single poll — a quirk, not a
+  feature; the Go API validates the input instead.
+- **Tolerance set.** The C++ reference tolerates AdsError 1861 and
+  socket error 26 around `SetState` ("target might not answer or close
+  our connection"). The Go analog (`reconfigTransientErr`) tolerates
+  `ErrSyncTimeout`, `ErrClosed`, `ErrNotConnected`, `io.ErrShortWrite`
+  and any `net.Error`; everything else (device/router `*ads.Error`)
+  propagates.
+
+Tests: `client/reconfig_test.go` (happy path, device rejection without
+polling, initial-read failure, counter-never-changes timeout, lost-write
+tolerance, transient-error predicate, non-positive timeout) and
+`client/write_control_test.go`; end-to-end
+`internal/integration/client/reconfig_test.go` walks
+Go client → Go router → Go server: RUN → RECONFIG → CONFIG with a
+bumped restart counter, devState preserved, service continues.
