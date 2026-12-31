@@ -84,7 +84,7 @@ func TestCtrlCStopsRouter(t *testing.T) {
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("router exit = %v, want a clean exit", err)
 	}
-	if !strings.Contains(out.String(), "router stopped") {
+	if !strings.Contains(out.String(), "Router stopped") {
 		t.Fatalf("output lacks the stop report: %q", out.String())
 	}
 }

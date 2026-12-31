@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -68,21 +69,27 @@ func main() {
 	}
 	s.SetProcessSpawning(*enableProc)
 
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	// Ctrl+C and SIGTERM stop the server cleanly.
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
+	defer stop()
 
 	go func() {
-		<-sig
+		<-ctx.Done()
 		s.Stop()
 	}()
 
 	fmt.Printf("Starting server: name=%s, port=%d\n", *name, *port)
 
 	// Start registers on the router and blocks until
-	// Stop (signal) or the conn dies.
-	if err := s.Start(); err != nil {
-		signal.Stop(sig)
+	// Stop (signal) or the conn dies. A signal-initiated
+	// stop is a clean exit; only unexpected errors are fatal.
+	if err := s.Start(); err != nil && ctx.Err() == nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	fmt.Println("Server stopped")
 }

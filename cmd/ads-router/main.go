@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -102,28 +103,39 @@ func main() {
 	defer func() { _ = r.Stop() }()
 
 	// Ctrl+C and SIGTERM stop the router cleanly.
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		<-sig
-		_ = r.Stop()
-	}()
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
+	defer stop()
 
 	info := r.ConfigInfo()
 	printConfigInfo(os.Stdout, info, r.NetId().String(),
 		effectiveLevel(*level, logSet, info.LogLevel))
+
 	if r.SecureOnly() {
 		fmt.Println("ADS Router: secure-only mode (unsecure ADS disabled)")
 	} else {
 		fmt.Printf("ADS Router listening on %s\n", r.ListenAddress())
 	}
+
 	if r.UDPListenAddress() != "" {
 		fmt.Printf("ADS UDP discovery/addroute on %s\n", r.UDPListenAddress())
 	}
+
 	fmt.Println("Press Ctrl+C to stop the router")
 
-	r.Wait()
-	fmt.Println("router stopped")
+	// Wait for Ctrl+C or SIGTERM.
+	<-ctx.Done()
+
+	fmt.Println("Shutdown signal received...")
+
+	if err := r.Stop(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error stopping router: %v\n", err)
+	}
+
+	fmt.Println("Router stopped")
 }
 
 // die prints err with the usage text and exits 1.
