@@ -46,7 +46,9 @@ jobs:
           set -euo pipefail
           VER="$VERSION_INPUT"; [ -n "$VER" ] || VER="$(tr -d '[:space:]' < VERSION)"
           echo "VERSION=$VER" >> "$GITHUB_ENV"
-          gem install fpm --no-document
+          # sudo: the runner's gem dir is root-owned; a user
+          # install lands outside PATH.
+          sudo gem install fpm --no-document
           # fpm needs a real Debian changelog (--deb-changelog)
           # plus an upstream one, or it renames the Debian one
           # to changelog.gz and lintian errors out. The lintian
@@ -139,7 +141,9 @@ jobs:
           # RPM versions forbid hyphens; they become underscores.
           RPM_VER="${VER//-/_}"
           echo "VERSION=$VER" >> "$GITHUB_ENV"
-          gem install fpm --no-document
+          # sudo: the runner's gem dir is root-owned; a user
+          # install lands outside PATH.
+          sudo gem install fpm --no-document
           # Real newlines: fpm splits the description on them
           # into summary + description.
           DESC='AMS router for the TwinCAT ADS protocol, in pure Go.
@@ -267,10 +271,11 @@ jobs:
           }
           # winget versions are digits and dots only; the
           # prerelease suffix is dropped (0.5.0-pre-20261223
-          # becomes 0.5.0).
+          # becomes 0.5.0). -split takes a regex: escape the
+          # dots or every character becomes a separator.
           $ver = $env:VERSION_INPUT
           if (-not $ver) { $ver = (Get-Content VERSION -Raw).Trim() }
-          $parts = @(($ver -split '-')[0] -split '.') | Select-Object -First 3
+          $parts = @(($ver -split '-')[0] -split '\.') | Select-Object -First 3
           while ($parts.Count -lt 3) { $parts += '0' }
           $wver = $parts -join '.'
           if ($wver -notmatch '^\d+\.\d+\.\d+$') {
