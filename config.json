@@ -7,8 +7,8 @@
     "RemoteConnections": [
       {
         "Name": "plc",
-        "Address": "192.168.56.1",
-        "NetId": "192.168.56.1.1.1",
+        "Address": "192.168.0.8",
+        "NetId": "192.168.0.8.1.1",
         "Type": "TCP_IP"
       }
     ]
