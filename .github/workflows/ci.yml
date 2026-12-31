@@ -68,7 +68,7 @@ jobs:
           go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
           sc="$(go env GOPATH)/bin/staticcheck"
           "$sc" ./...
-          for tool in client ads-router server; do (cd "cmd/$tool" && "$sc" ./...); done
+          for tool in client ads-router server amsudp; do (cd "cmd/$tool" && "$sc" ./...); done
 
       - name: golangci-lint
         if: runner.os == 'Linux'
@@ -77,19 +77,19 @@ jobs:
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
           gl="$(go env GOPATH)/bin/golangci-lint"
           "$gl" run
-          for tool in client ads-router server; do (cd "cmd/$tool" && "$gl" run); done
+          for tool in client ads-router server amsudp; do (cd "cmd/$tool" && "$gl" run); done
 
       - name: go vet
         shell: bash
         run: |
           go vet ./...
-          for tool in client ads-router server; do (cd "cmd/$tool" && go vet ./...); done
+          for tool in client ads-router server amsudp; do (cd "cmd/$tool" && go vet ./...); done
 
       - name: go build
         shell: bash
         run: |
           go build ./...
-          for tool in client ads-router server; do (cd "cmd/$tool" && go build ./...); done
+          for tool in client ads-router server amsudp; do (cd "cmd/$tool" && go build ./...); done
 
       # The C++ harness tests are gated behind the `cxx` build tag (they need
       # prebuilt C++ binaries), so this plain pass covers everything that
@@ -103,7 +103,7 @@ jobs:
         run: |
           set -o pipefail
           go test -json -race -count=1 ./... | tee gotest.json
-          for tool in client ads-router server; do
+          for tool in client ads-router server amsudp; do
             (cd "cmd/$tool" && go test -json -race -count=1 ./... | tee -a "$GITHUB_WORKSPACE/gotest.json")
           done
 

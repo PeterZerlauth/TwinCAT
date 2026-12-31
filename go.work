@@ -4,5 +4,6 @@ use (
 	.
 	./cmd/client
 	./cmd/ads-router
+	./cmd/amsudp
 	./cmd/server
 )

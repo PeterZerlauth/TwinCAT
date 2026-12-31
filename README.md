@@ -317,6 +317,8 @@ working under Peter's direction — the commit history shows the split.
   `cmd/` and the root docs stay at the top level.
 - Router answers ADS broadcast search on UDP :48899 (discovery and
   ADDROUTE share one socket; `cmd/ads-router` enables it by default).
+- `cmd/amsudp`: router UDP diagnostic (SERVERINFO/ADDROUTE) over
+  connected sockets, where unconnected-reply traffic is dropped.
 - README: protocol-logging, RPC and symbol-listing guides.
 - Zero-allocation `Into` read/write family (`ReadByNameInto`,
   `ReadByHandleInto`, `ReadWriteInto`).
