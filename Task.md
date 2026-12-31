@@ -21,6 +21,16 @@ Add work as unchecked checkboxes under **Open**. The watcher picks the topmost o
 
 ### Open
 
+- [x] **Router banner must reflect the listener toggles** (user, 2026-12-31)
+  - `cmd/ads-router` printed "ADS Router listening on …" even with
+    `DisableAdsTcpListening: true`, and the UDP discovery line even with
+    `DisableAdsDiscovery: true` — contradicting the config section's
+    `listen: disabled …` line.
+  - Done (2026-12-31): extracted `printListenStatus` in
+    cmd/ads-router/banner.go; the status lines now honor SecureOnly,
+    DisableAdsTcpListening, and DisableAdsDiscovery; five unit cases in
+    banner_test.go plus a live smoke run with both toggles set.
+
 - [x] **Run the router as a system service** (user, 2026-12-29)
   - Windows: install and run `cmd/router` as a Windows Service (start on
     boot, restart on crash); Linux/macOS: optional systemd/launchd unit.

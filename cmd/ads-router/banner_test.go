@@ -119,3 +119,62 @@ func TestTlsLabelDisabled(t *testing.T) {
 		t.Errorf("tlsLabel = %q, want the disabled label", got)
 	}
 }
+
+// TestPrintListenStatus: the status lines honor the
+// listener toggles; secure-only wins over DisableTcp.
+func TestPrintListenStatus(t *testing.T) {
+	cases := []struct {
+		name       string
+		info       router.ConfigInfo
+		listenAddr string
+		udpAddr    string
+		want       string
+	}{
+		{
+			name:       "plain",
+			info:       router.ConfigInfo{},
+			listenAddr: "0.0.0.0:48898",
+			udpAddr:    ":48899",
+			want: "ADS Router listening on 0.0.0.0:48898\n" +
+				"ADS UDP discovery/addroute on :48899\n",
+		},
+		{
+			name:       "secure only",
+			info:       router.ConfigInfo{SecureOnly: true},
+			listenAddr: "0.0.0.0:48898",
+			udpAddr:    ":48899",
+			want: "ADS Router: secure-only mode (unsecure ADS disabled)\n" +
+				"ADS UDP discovery/addroute on :48899\n",
+		},
+		{
+			name:       "tcp disabled",
+			info:       router.ConfigInfo{DisableTcp: true},
+			listenAddr: "0.0.0.0:48898",
+			udpAddr:    ":48899",
+			want: "ADS Router: plain TCP listener disabled (DisableAdsTcpListening)\n" +
+				"ADS UDP discovery/addroute on :48899\n",
+		},
+		{
+			name:       "udp disabled",
+			info:       router.ConfigInfo{DisableUdp: true},
+			listenAddr: "0.0.0.0:48898",
+			udpAddr:    ":48899",
+			want:       "ADS Router listening on 0.0.0.0:48898\n",
+		},
+		{
+			name:       "secure only wins over tcp disabled",
+			info:       router.ConfigInfo{SecureOnly: true, DisableTcp: true},
+			listenAddr: "0.0.0.0:48898",
+			want:       "ADS Router: secure-only mode (unsecure ADS disabled)\n",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var b strings.Builder
+			printListenStatus(&b, c.info, c.listenAddr, c.udpAddr)
+			if got := b.String(); got != c.want {
+				t.Errorf("printListenStatus =\n%s\nwant\n%s", got, c.want)
+			}
+		})
+	}
+}

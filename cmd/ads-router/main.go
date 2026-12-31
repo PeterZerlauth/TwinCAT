@@ -114,15 +114,7 @@ func main() {
 	printConfigInfo(os.Stdout, info, r.NetId().String(),
 		effectiveLevel(*level, logSet, info.LogLevel))
 
-	if r.SecureOnly() {
-		fmt.Println("ADS Router: secure-only mode (unsecure ADS disabled)")
-	} else {
-		fmt.Printf("ADS Router listening on %s\n", r.ListenAddress())
-	}
-
-	if r.UDPListenAddress() != "" {
-		fmt.Printf("ADS UDP discovery/addroute on %s\n", r.UDPListenAddress())
-	}
+	printListenStatus(os.Stdout, info, r.ListenAddress(), r.UDPListenAddress())
 
 	fmt.Println("Press Ctrl+C to stop the router")
 

@@ -64,6 +64,22 @@ func printDisabledListeners(w io.Writer, info router.ConfigInfo) {
 	_, _ = fmt.Fprintf(w, "  listen: disabled %s\n", strings.Join(off, ", "))
 }
 
+// printListenStatus writes the post-start status lines,
+// honoring the listener-disable toggles.
+func printListenStatus(w io.Writer, info router.ConfigInfo, listenAddr, udpAddr string) {
+	switch {
+	case info.SecureOnly:
+		_, _ = fmt.Fprintln(w, "ADS Router: secure-only mode (unsecure ADS disabled)")
+	case info.DisableTcp:
+		_, _ = fmt.Fprintln(w, "ADS Router: plain TCP listener disabled (DisableAdsTcpListening)")
+	default:
+		_, _ = fmt.Fprintf(w, "ADS Router listening on %s\n", listenAddr)
+	}
+	if udpAddr != "" && !info.DisableUdp {
+		_, _ = fmt.Fprintf(w, "ADS UDP discovery/addroute on %s\n", udpAddr)
+	}
+}
+
 // logDestLabel names where log records go.
 func logDestLabel(file string) string {
 	if file == "" {

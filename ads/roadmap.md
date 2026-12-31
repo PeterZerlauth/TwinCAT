@@ -511,10 +511,9 @@ secure/S6a, and hardware keys/S6f.
      forward requests over the route socket (real TwinCAT reuses the
      route socket bidirectionally). The refusal path is therefore
      exercised by a fake peer, not by a second Go router.
-   - **cmd banner limitation.** `cmd/ads-router/main.go` prints "ADS
-     Router listening on …" whenever `!SecureOnly` and cannot yet reflect
-     `DisableAdsTcpListening` (main.go is mid-refactor); the banner's
-     `listen: disabled …` line covers the case meanwhile.
+   - **cmd banner limitation — resolved 2026-12-31.** `cmd/ads-router`
+     now honors the listener toggles in its status lines; see the
+     "cmd banner listener status" section at the end of this file.
 
 4. **TLS cert fingerprint in discovery.** A router serving Secure ADS
    now appends its TLS leaf-cert SHA-256 fingerprint to the UDP
@@ -857,3 +856,32 @@ The C++ counterpart (`Router::GetLocalAddress`) is router-side; the Go
 client mirror answers from the connection state instead. Tests: the
 existing `client/client_test.go` local-address tests (zero before
 `Connect`, NetId + port after), renamed to the public method.
+
+## cmd banner listener status (2026-12-31)
+
+The router's startup status lines claimed a listener that was not
+there: `cmd/ads-router/main.go` printed "ADS Router listening on …"
+whenever the router was not secure-only, even with
+`DisableAdsTcpListening: true` (no plain TCP listener binds), and
+printed the UDP discovery line even with `DisableAdsDiscovery: true`
+(the UDP service never starts, but `UDPListenAddress()` still reports
+the configured address). The config-section `listen: disabled …` line
+already named the toggles, so the status section contradicted it.
+
+Fix: extracted the status lines into `printListenStatus`
+(`cmd/ads-router/banner.go`), which takes the `router.ConfigInfo`
+snapshot plus the two listen addresses:
+
+- Secure-only keeps its existing line (it wins over `DisableTcp`).
+- `DisableAdsTcpListening` prints "ADS Router: plain TCP listener
+  disabled (DisableAdsTcpListening)" instead of the listening line.
+- The UDP line prints only when an address is configured and
+  `DisableAdsDiscovery` is unset; the config section's
+  `listen: disabled udp` covers the disabled case.
+
+The toggle semantics live in the router (`bind`, `startUDPService`,
+`startTLSListener`); the banner only mirrors them, so no router code
+changed. Tests: `TestPrintListenStatus` in
+`cmd/ads-router/banner_test.go` (five cases: plain, secure-only, TCP
+disabled, UDP disabled, secure-only-over-TCP-disabled); verified live
+with `DisableAdsTcpListening`/`DisableAdsDiscovery` configs.
