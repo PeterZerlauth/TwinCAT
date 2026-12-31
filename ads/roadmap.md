@@ -354,8 +354,9 @@ Estimated size: ~700–900 lines including tests. No external imports beyond
       into the new `SymbolEntry.Attributes []DataTypeAttribute`),
       extended flags (0x8000, skipped); trailing refactor chain/padding
       tolerated. The encoder writes the attribute section and sets
-      `SymFlagAttributes` automatically. See the root roadmap's
-      "PLC symbol attributes" section.
+      `SymFlagAttributes` automatically. Implemented in `symbol/`
+      (`parseSymbolEntry`, `SymbolEntry.Attributes`); the server attaches
+      attributes via `SymbolTable.SetAttributes`.
 
 ## B1. Protocol Logging with slog
 
