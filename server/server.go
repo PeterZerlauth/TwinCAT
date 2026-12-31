@@ -87,6 +87,11 @@ type Server struct {
 	connW         *connWriter              // set by Serve, guarded by notifyMu
 	pushInvokeID  atomic.Uint32            // invoke ids for pushes (never 0)
 	onchaWatchers atomic.Int32             // ONCHA count; notifyChanged fast path
+
+	// rawOnchaWatchers counts the event-driven ONCHA
+	// watches on raw index groups; notifyRawChanged
+	// uses it as its fast path.
+	rawOnchaWatchers atomic.Int32
 }
 
 // NewServer creates a server in state CONFIG.

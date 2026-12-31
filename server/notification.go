@@ -23,6 +23,10 @@ type notification struct {
 	handle       uint32        // hNotify: non-zero, unique among live notifications
 	symbolName   string        // watched symbol (for ONCHA change matching)
 	symbolHandle uint32        // symbol handle: re-reads the current value by it
+	raw          bool          // watches (iGroup, iOffset), not a symbol handle
+	iGroup       uint32        // raw watch: the watched index group
+	iOffset      uint32        // raw watch: the watched index offset
+	cbSample     uint32        // raw watch: re-read size in bytes
 	transMode    ads.TransMode // TransServerCycle or TransServerOnCha
 	cycleTime    uint32        // push interval in 100ns units (cycle mode only)
 	target       ads.Address   // push destination: the ADD request's source addr
@@ -77,19 +81,40 @@ func (s *Server) handleAddDevNote(src ads.Address, payload []byte) []byte {
 	if mode != ads.TransServerCycle && mode != ads.TransServerOnCha {
 		return s.resultPayload(ads.ErrTransModeNotSupported.Code)
 	}
-	if req.IGroup != ads.IGrpSymValByHnd {
-		return s.resultPayload(ads.ErrInvalidGroup.Code)
+
+	// The seed read validates the watch and seeds the
+	// ONCHA change guard. Symbol watches resolve by
+	// handle; raw watches read the group directly.
+	var seed []byte
+	var symName string
+	var symHandle uint32
+	raw := req.IGroup != ads.IGrpSymValByHnd
+	if raw {
+		data, err := s.readWatched(req.IGroup, req.IOffset, req.CbSample)
+		if err != nil {
+			return s.resultPayload(ads.ErrorCode(err))
+		}
+		seed = data
+	} else {
+		sym, err := s.table.GetByHandle(req.IOffset)
+		if err != nil {
+			return s.resultPayload(ads.ErrorCode(err))
+		}
+		// A watch smaller than the symbol is rejected:
+		// the client aborts the push stream otherwise.
+		if req.CbSample < uint32(len(sym.Value)) {
+			return s.resultPayload(ads.ErrInvalidWatchSize.Code)
+		}
+		seed = sym.Value
+		symName, symHandle = sym.Name, sym.Handle
 	}
-	sym, err := s.table.GetByHandle(req.IOffset)
-	if err != nil {
-		return s.resultPayload(ads.ErrorCode(err))
-	}
-	// A watch smaller than the symbol is rejected:
-	// the client aborts the push stream otherwise.
-	if req.CbSample < uint32(len(sym.Value)) {
-		return s.resultPayload(ads.ErrInvalidWatchSize.Code)
-	}
-	if mode == ads.TransServerCycle && req.CycleTime < minCycleTime {
+	// Cycle pushes need a real interval; raw ONCHA uses
+	// the cycle time as its sampling interval.
+	switch {
+	case mode == ads.TransServerCycle && req.CycleTime < minCycleTime:
+		return s.resultPayload(ads.ErrDeviceInvalidParam.Code)
+	case raw && mode == ads.TransServerOnCha &&
+		req.CycleTime != 0 && req.CycleTime < minCycleTime:
 		return s.resultPayload(ads.ErrDeviceInvalidParam.Code)
 	}
 
@@ -107,20 +132,33 @@ func (s *Server) handleAddDevNote(src ads.Address, payload []byte) []byte {
 	s.nextNotify = h
 	n := &notification{
 		handle:       h,
-		symbolName:   sym.Name,
-		symbolHandle: sym.Handle,
+		symbolName:   symName,
+		symbolHandle: symHandle,
+		raw:          raw,
+		iGroup:       req.IGroup,
+		iOffset:      req.IOffset,
+		cbSample:     req.CbSample,
 		transMode:    mode,
 		cycleTime:    req.CycleTime,
 		target:       src,
-		lastValue:    append(make([]byte, 0, len(sym.Value)), sym.Value...),
+		lastValue:    append(make([]byte, 0, len(seed)), seed...),
 	}
 	s.notifies[h] = n
-	if n.transMode == ads.TransServerOnCha {
+	if mode == ads.TransServerOnCha {
 		s.onchaWatchers.Add(1)
+		if raw && req.CycleTime == 0 {
+			// Event-driven raw watch: writes re-read it.
+			s.rawOnchaWatchers.Add(1)
+		}
 	}
-	if n.transMode == ads.TransServerCycle {
-		// Start under notifyMu so the ticker exists
-		// before DEL or teardown can see the notification.
+	// Tickers start under notifyMu so they exist before
+	// DEL or teardown can see the notification.
+	switch {
+	case mode == ads.TransServerCycle:
+		s.startCycleTicker(n)
+	case raw && req.CycleTime > 0:
+		// Raw ONCHA sampling: re-read on the ticker and
+		// push only on change (AdsDef.h semantics).
 		s.startCycleTicker(n)
 	}
 	s.notifyMu.Unlock()
@@ -143,6 +181,9 @@ func (s *Server) handleDelDevNote(payload []byte) []byte {
 		delete(s.notifies, h)
 		if n.transMode == ads.TransServerOnCha {
 			s.onchaWatchers.Add(-1)
+			if n.raw && n.cycleTime == 0 {
+				s.rawOnchaWatchers.Add(-1)
+			}
 		}
 		n.stop()
 	}
@@ -179,19 +220,76 @@ func (s *Server) startCycleTicker(n *notification) {
 	go s.runCycleNotifier(n, n.ticker)
 }
 
-// runCycleNotifier pushes the value on every tick
-// until the notification is stopped.
+// runCycleNotifier pushes on every tick until the
+// notification is stopped. ONCHA pushes only changes.
 func (s *Server) runCycleNotifier(n *notification, ticker *time.Ticker) {
 	for {
 		select {
 		case <-n.done:
 			return
 		case <-ticker.C:
-			sym, err := s.table.GetByHandle(n.symbolHandle)
+			data, err := s.watchRead(n)
 			if err != nil {
 				continue
 			}
-			s.pushSample(n.target, n.handle, sym.Value)
+			if n.transMode == ads.TransServerOnCha && !s.takeChanged(n, data) {
+				continue // unchanged since the last sample
+			}
+			s.pushSample(n.target, n.handle, data)
+		}
+	}
+}
+
+// watchRead re-reads the watched value: the symbol by
+// handle, or the raw group via the hook-aware path.
+func (s *Server) watchRead(n *notification) ([]byte, error) {
+	if n.raw {
+		return s.readWatched(n.iGroup, n.iOffset, n.cbSample)
+	}
+	sym, err := s.table.GetByHandle(n.symbolHandle)
+	if err != nil {
+		return nil, err
+	}
+	return sym.Value, nil
+}
+
+// takeChanged records data as n's last value and
+// reports whether it differs. False if n was deleted.
+func (s *Server) takeChanged(n *notification, data []byte) bool {
+	s.notifyMu.Lock()
+	defer s.notifyMu.Unlock()
+	if _, ok := s.notifies[n.handle]; !ok {
+		return false // deleted while the value was read
+	}
+	if bytes.Equal(n.lastValue, data) {
+		return false
+	}
+	n.lastValue = append(make([]byte, 0, len(data)), data...)
+	return true
+}
+
+// notifyRawChanged re-reads the event-driven ONCHA raw
+// watches and pushes the ones whose value changed. It
+// runs after every successful write.
+func (s *Server) notifyRawChanged() {
+	if s.rawOnchaWatchers.Load() == 0 {
+		return
+	}
+	var targets []*notification
+	s.notifyMu.Lock()
+	for _, n := range s.notifies {
+		if n.raw && n.transMode == ads.TransServerOnCha && n.cycleTime == 0 {
+			targets = append(targets, n)
+		}
+	}
+	s.notifyMu.Unlock()
+	for _, n := range targets {
+		data, err := s.watchRead(n)
+		if err != nil {
+			continue
+		}
+		if s.takeChanged(n, data) {
+			s.pushSample(n.target, n.handle, data)
 		}
 	}
 }
@@ -271,5 +369,6 @@ func (s *Server) stopNotifications() {
 	}
 	s.notifies = make(map[uint32]*notification)
 	s.onchaWatchers.Store(0)
+	s.rawOnchaWatchers.Store(0)
 	s.connW = nil
 }

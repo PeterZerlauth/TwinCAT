@@ -138,7 +138,11 @@ fixed char arrays (bare `string`/`[]byte` are not registerable).
 Clients register ADD/DEL notifications (SERVERCYCLE or SERVERONCHA mode)
 and receive pushes on the notification connection. SERVERONCHA baselines and
 pushes are driven by writes to the named symbol; SERVERCYCLE samples on a
-ticker. Teardown on `Stop`/serve exit.
+ticker. Notifications also work on **raw index groups** (any IGroup/IOffset
+the server can read — built-in groups or OnRead-hook-served ones); writes
+through hooks, READ_WRITE, Reconfig and SetState trigger ONCHA re-reads.
+Symbol ONCHA watches stay purely event-driven (no sampling ticker).
+Teardown on `Stop`/serve exit.
 
 ## File service and processes
 

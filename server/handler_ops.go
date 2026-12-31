@@ -46,6 +46,19 @@ func (s *Server) handleRead(payload []byte) []byte {
 	return s.readDataPayload(data)
 }
 
+// readWatched reads a raw watch through the same
+// hook-aware path that CmdRead uses.
+func (s *Server) readWatched(iGroup, iOffset, size uint32) ([]byte, error) {
+	if s.OnRead != nil {
+		data, err := s.OnRead(uint(iGroup), uint(iOffset), int(size))
+		if err != nil && ads.ErrorCode(err) != 0 {
+			return nil, err
+		}
+		return clampRead(data, size), nil
+	}
+	return s.read(iGroup, iOffset, size, nil)
+}
+
 //nolint:gocyclo,funlen // command dispatch: one case per index group
 func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error) {
 	// read resolves one read index group to its bytes.
@@ -219,11 +232,13 @@ func (s *Server) handleWrite(payload []byte) []byte {
 		if err := s.OnWrite(uint(req.IGroup), uint(req.IOffset), req.Data); err != nil && ads.ErrorCode(err) != 0 {
 			return s.resultPayload(ads.ErrorCode(err))
 		}
+		s.notifyRawChanged()
 		return s.resultPayload(0)
 	}
 	if err := s.write(req.IGroup, req.IOffset, req.Data); err != nil {
 		return s.resultPayload(ads.ErrorCode(err))
 	}
+	s.notifyRawChanged()
 	return s.resultPayload(0)
 }
 func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
@@ -317,11 +332,13 @@ func (s *Server) handleWriteControl(payload []byte) []byte {
 		if err := s.Reconfig(req.DevState); err != nil {
 			return s.resultPayload(ads.ErrorCode(err))
 		}
+		s.notifyRawChanged()
 		return s.resultPayload(0)
 	}
 	if err := s.SetState(req.AdsState, req.DevState); err != nil {
 		return s.resultPayload(ads.ErrorCode(err))
 	}
+	s.notifyRawChanged()
 	return s.resultPayload(0)
 }
 
@@ -350,12 +367,14 @@ func (s *Server) handleReadWrite(payload []byte) []byte {
 		if err != nil && ads.ErrorCode(err) != 0 {
 			return s.readErrorPayload(err)
 		}
+		s.notifyRawChanged()
 		return s.readDataPayload(clampRead(data, req.ReadSize))
 	}
 	data, err := s.readWrite(req)
 	if err != nil {
 		return s.readErrorPayload(err)
 	}
+	s.notifyRawChanged()
 	return s.readDataPayload(data)
 }
 func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {

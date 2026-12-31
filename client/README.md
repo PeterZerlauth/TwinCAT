@@ -138,6 +138,7 @@ Handles are cached per connection (mirroring `AdsVariable<T>`) and dropped on
 | `ReadState() (State, error)` | `{AdsState, DevState uint16}` via CmdReadState. |
 | `ReadDeviceInfo() (DeviceInfo, error)` | `{Name string; Version, Revision uint8; Build uint16}`. |
 | `AddNotification(name string, mode ads.TransMode, cycleTime time.Duration) (uint32, <-chan ads.Sample, error)` | Register a device notification; returns the handle and a sample channel. |
+| `AddNotificationByIndex(indexGroup, indexOffset, size uint32, mode ads.TransMode, cycleTime time.Duration) (uint32, <-chan ads.Sample, error)` | Register a notification on a raw index group (any readable IGroup/IOffset), not just symbols. |
 | `DeleteNotification(handle uint32) error` | Cancel a notification. |
 
 Transmission modes are the `ads.TransMode` enum: `ads.TransServerCycle`

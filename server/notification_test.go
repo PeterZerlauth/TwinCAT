@@ -2,9 +2,11 @@ package server
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -176,7 +178,7 @@ func TestAddDevNoteValidation(t *testing.T) {
 		{"short payload", []byte{1, 2, 3}, ads.ErrDeviceInvalidParam.Code},
 		{"trans mode 0", addReq(ads.IGrpSymValByHnd, 1, 4, 0, 0), ads.ErrTransModeNotSupported.Code},
 		{"trans mode 5", addReq(ads.IGrpSymValByHnd, 1, 4, 5, 0), ads.ErrTransModeNotSupported.Code},
-		{"group 0xF003", addReq(ads.IGrpSymHndByName, 1, 4, ads.TransServerOnCha, 0), ads.ErrInvalidGroup.Code},
+		{"name group without tail", addReq(ads.IGrpSymHndByName, 1, 4, ads.TransServerOnCha, 0), ads.ErrDeviceInvalidParam.Code},
 		{"unknown handle", addReq(ads.IGrpSymValByHnd, 99, 4, ads.TransServerOnCha, 0), ads.ErrSymbolNotFound.Code},
 		{"cbSample below symbol size", addReq(ads.IGrpSymValByHnd, 1, 3, ads.TransServerOnCha, 0), ads.ErrInvalidWatchSize.Code},
 		{"cycle without cycleTime", addReq(ads.IGrpSymValByHnd, 1, 4, ads.TransServerCycle, 0), ads.ErrDeviceInvalidParam.Code},
@@ -369,4 +371,165 @@ func TestServeTeardownStopsNotifications(t *testing.T) {
 	if len(s.notifies) != 0 {
 		t.Errorf("registry = %d notifications after teardown, want 0", len(s.notifies))
 	}
+}
+
+// hookGroup is a custom index group served by hooks in
+// the raw-notification tests below.
+const hookGroup = 0x8000
+
+// u32LE builds a 4-byte little-endian value.
+func u32LE(v uint32) []byte {
+	b := make([]byte, 4)
+	binary.LittleEndian.PutUint32(b, v)
+	return b
+}
+
+// hookCounterServer serves hookGroup as an atomic
+// 4-byte counter via read/write/readWrite hooks.
+func hookCounterServer(t *testing.T) *Server {
+	t.Helper()
+	s := testServer(t)
+	var counter atomic.Uint32
+	counter.Store(7)
+	s.OnRead = func(iGroup, iOffset uint, length int) ([]byte, error) {
+		if iGroup != hookGroup {
+			return nil, ads.ErrInvalidGroup
+		}
+		return u32LE(counter.Load()), nil
+	}
+	s.OnWrite = func(iGroup, iOffset uint, data []byte) error {
+		if iGroup != hookGroup {
+			return ads.ErrInvalidGroup
+		}
+		if len(data) >= 4 {
+			counter.Store(binary.LittleEndian.Uint32(data))
+		}
+		return nil
+	}
+	s.OnReadWrite = func(iGroup, iOffset uint, readSize int, writeData []byte) ([]byte, error) {
+		if iGroup != hookGroup {
+			return nil, ads.ErrInvalidGroup
+		}
+		if len(writeData) >= 4 {
+			counter.Store(binary.LittleEndian.Uint32(writeData))
+		}
+		return u32LE(counter.Load()), nil
+	}
+	return s
+}
+
+// TestNotifyRawCyclePush verifies SERVERCYCLE on a raw
+// index group served by hooks.
+func TestNotifyRawCyclePush(t *testing.T) {
+	s := hookCounterServer(t)
+	frames := notifConn(t, s)
+
+	const cycle = 20 * time.Millisecond
+	cycleTime := uint32(cycle / (100 * time.Nanosecond)) // 100ns units
+	_, payload := callSrc(t, s, notifSrc, ads.CmdAddDevNote,
+		addReq(hookGroup, 0, 4, ads.TransServerCycle, cycleTime))
+	if len(payload) != 8 {
+		t.Fatalf("ADD payload = %x, want 8 bytes {Result, hNotify}", payload)
+	}
+	h := u32At(payload, 4)
+	if h == 0 {
+		t.Fatal("hNotify = 0, want non-zero")
+	}
+
+	// Two ticks: both pushes carry the counter (7).
+	for i := 0; i < 2; i++ {
+		assertPushSample(t, readPush(t, frames, 2*time.Second), h, u32LE(7))
+	}
+
+	// The hook write changes the value: the next push
+	// carries the new one.
+	call(t, s, ads.CmdWrite, readPayload(hookGroup, 0, 4, 9, 0, 0, 0))
+	assertPushSample(t, readPush(t, frames, 2*time.Second), h, u32LE(9))
+
+	// DEL halts the ticker.
+	_, payload = call(t, s, ads.CmdDelDevNote, ads.DelDevNoteRequest{Handle: h}.Encode())
+	if len(payload) != 4 || u32At(payload, 0) != 0 {
+		t.Fatalf("DEL: payload = %x, want 4 zero bytes", payload)
+	}
+	time.Sleep(3 * cycle)
+	drainPush(frames)
+	expectNoPush(t, frames, 3*cycle)
+}
+
+// TestNotifyRawOnChaEvent verifies event-driven ONCHA on
+// a raw index group: writes re-read and push changes.
+func TestNotifyRawOnChaEvent(t *testing.T) {
+	s := hookCounterServer(t)
+	frames := notifConn(t, s)
+
+	_, payload := callSrc(t, s, notifSrc, ads.CmdAddDevNote,
+		addReq(hookGroup, 0, 4, ads.TransServerOnCha, 0))
+	h := u32At(payload, 4)
+
+	// Write 1: one push carrying 1.
+	call(t, s, ads.CmdWrite, readPayload(hookGroup, 0, 4, 1, 0, 0, 0))
+	assertPushSample(t, readPush(t, frames, time.Second), h, u32LE(1))
+
+	// Same value again: no push.
+	call(t, s, ads.CmdWrite, readPayload(hookGroup, 0, 4, 1, 0, 0, 0))
+	expectNoPush(t, frames, 100*time.Millisecond)
+
+	// READ_WRITE path → push with the post-write value.
+	call(t, s, ads.CmdReadWrite, rwPayload(hookGroup, 0, 4, 2, 0, 0, 0))
+	assertPushSample(t, readPush(t, frames, time.Second), h, u32LE(2))
+}
+
+// TestNotifyRawOnChaSampling verifies raw ONCHA with a
+// sampling interval: pushes carry only changed values.
+func TestNotifyRawOnChaSampling(t *testing.T) {
+	s := hookCounterServer(t)
+	frames := notifConn(t, s)
+
+	const cycle = 50 * time.Millisecond
+	cycleTime := uint32(cycle / (100 * time.Nanosecond)) // 100ns units
+	_, payload := callSrc(t, s, notifSrc, ads.CmdAddDevNote,
+		addReq(hookGroup, 0, 4, ads.TransServerOnCha, cycleTime))
+	h := u32At(payload, 4)
+
+	// A sampling watch is not event-driven: the fast-path
+	// counter stays zero.
+	s.notifyMu.Lock()
+	raw := s.rawOnchaWatchers.Load()
+	s.notifyMu.Unlock()
+	if raw != 0 {
+		t.Errorf("rawOnchaWatchers = %d, want 0 for a sampling watch", raw)
+	}
+
+	// Unchanged value: no pushes over several ticks.
+	expectNoPush(t, frames, 3*cycle)
+
+	// Write 8: the next tick pushes exactly once, then
+	// the value stops changing.
+	call(t, s, ads.CmdWrite, readPayload(hookGroup, 0, 4, 8, 0, 0, 0))
+	assertPushSample(t, readPush(t, frames, 3*cycle), h, u32LE(8))
+	expectNoPush(t, frames, 3*cycle)
+}
+
+// TestNotifyRawInvalidGroup checks that ADD on a group
+// the server cannot read fails with the read error.
+func TestNotifyRawInvalidGroup(t *testing.T) {
+	s := testServer(t)
+	frames := notifConn(t, s)
+
+	modes := []struct {
+		mode      ads.TransMode
+		cycleTime uint32
+	}{
+		{ads.TransServerCycle, 20000}, // 2ms: past the floor
+		{ads.TransServerOnCha, 0},
+	}
+	for _, m := range modes {
+		_, payload := callSrc(t, s, notifSrc, ads.CmdAddDevNote,
+			addReq(0x9999, 0, 4, m.mode, m.cycleTime))
+		if len(payload) != 4 || u32At(payload, 0) != ads.ErrInvalidGroup.Code {
+			t.Errorf("mode %d: payload = %x, want 4-byte ErrInvalidGroup",
+				m.mode, payload)
+		}
+	}
+	expectNoPush(t, frames, 50*time.Millisecond) // rejections never register
 }

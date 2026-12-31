@@ -18,7 +18,7 @@ C++ client. Go-only tests are noted but do NOT count as Beckhoff proof.
 | AdsSyncReadWriteReqEx2 (atomic RW) | server_client.cpp (0xF004/0xF005) | ✅ |
 | AdsSyncWriteReqEx | server_client.cpp | ✅ |
 | AdsSyncWriteControlReqEx (STOP/RUN) | server_client.cpp, adstool `state` | ✅ |
-| AdsSyncAddDeviceNotificationReqEx | server_client.cpp (ONCHA + SERVERCYCLE, DINT) | ✅ |
+| AdsSyncAddDeviceNotificationReqEx | server_client.cpp (ONCHA + SERVERCYCLE, DINT; raw index group 0x4040; unknown group → 0x0702) | ✅ |
 | AdsSyncDelDeviceNotificationReqEx | server_client.cpp (incl. bogus-handle error) | ✅ |
 | AdsSyncGetTimeoutEx / SetTimeout | variable_client.cpp (Get/SetTimeout round-trip) | ✅ |
 | AdsAddRoute / AdsAddRouteEx | client.cpp via router (TestCppClientThroughRouter) | ✅ |
@@ -70,6 +70,7 @@ C++ client. Go-only tests are noted but do NOT count as Beckhoff proof.
 | Notification push: DINT | server_client.cpp (ONCHA + SERVERCYCLE) | ✅ |
 | Notification push: STRING | server_client.cpp (ONCHA) | ✅ |
 | Notification push: BIGTYPE | server_client.cpp (ONCHA) | ✅ |
+| Notification: raw index group (0x4040) | server_client.cpp (cycle pushes; ONCHA silent on unchanging value) | ✅ |
 
 Wire-format note: both sides treat PLC strings as fixed-size NUL-terminated
 buffers with no length header (`ads/plcstring.go`; AdsLib

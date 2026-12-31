@@ -9,8 +9,9 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// Device notifications: AddNotification registers a
-// symbol watch (0x06); the server pushes samples via 0x08.
+// Device notifications: AddNotification and
+// AddNotificationByIndex register watches (0x06); the
+// server pushes samples via 0x08.
 
 // notifyChanBuf is the per-notification channel buffer
 // size; a full channel drops the oldest sample.
@@ -42,11 +43,34 @@ func (c *Client) AddNotification(
 		IOffset:   handle,
 		CbSample:  info.Size,
 		TransMode: uint32(mode),
+		CycleTime: uint32(cycleTime / (100 * time.Nanosecond)),
 	}
-	if mode == ads.TransServerCycle {
-		req.CycleTime = uint32(cycleTime / (100 * time.Nanosecond))
-	}
+	return c.addDevNote(req)
+}
 
+// AddNotificationByIndex registers a device notification
+// on a raw index group and returns its handle plus a
+// sample channel. size is the sample size in bytes.
+func (c *Client) AddNotificationByIndex(
+	indexGroup, indexOffset uint32, size uint32,
+	mode ads.TransMode, cycleTime time.Duration,
+) (uint32, <-chan ads.Sample, error) {
+	if cycleTime < 0 {
+		return 0, nil, fmt.Errorf("client: negative cycle time %s", cycleTime)
+	}
+	req := ads.AddDevNoteRequest{
+		IGroup:    indexGroup,
+		IOffset:   indexOffset,
+		CbSample:  size,
+		TransMode: uint32(mode),
+		CycleTime: uint32(cycleTime / (100 * time.Nanosecond)),
+	}
+	return c.addDevNote(req)
+}
+
+// addDevNote sends one ADD request and registers the
+// sample channel under the returned handle.
+func (c *Client) addDevNote(req ads.AddDevNoteRequest) (uint32, <-chan ads.Sample, error) {
 	// ADD response: {Result, hNotify} on success, the
 	// 4-byte {Result} shape on failure.
 	_, respPayload, err := c.request(ads.CmdAddDevNote, req.Encode())

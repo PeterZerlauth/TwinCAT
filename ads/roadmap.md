@@ -644,3 +644,40 @@ Contract tests in `packaging/packaging_test.go` guard the workflow
 structure and the pacman script; the pacman path was verified
 end-to-end locally in docker before committing.
 
+## Raw index group notifications (2026-12-31)
+
+Device notifications previously only worked on symbol handles
+(IGrpSymValByHnd). The real C++ client (`AdsSyncAddDeviceNotificationReqEx`,
+`AdsDevice::AddNotification`) watches **any** index group, so ADD now
+accepts raw IGroup/IOffset pairs per AdsDef.h semantics:
+
+- **SERVERCYCLE** — push every `nCycleTime` (100ns units, floor 1ms →
+  0x070B below).
+- **SERVERONCHA** — push on change; `nCycleTime` is the server-side
+  *sampling* interval (0 = purely event-driven). Raw ONCHA with an
+  interval in (0, 1ms) also fails with 0x070B.
+- `MaxDelay` stays ignored (client-side FIFO deadline, per AdsDef.h).
+
+Impl: `handleAddDevNote` branches raw vs symbol; raw watches seed via
+`readWatched` (OnRead hook or the built-in read path) and re-read on
+every push. Change detection is shared (`takeChanged`). Event-driven raw
+ONCHA watches use a `rawOnchaWatchers` fast-path counter; writes through
+the OnWrite/OnReadWrite hooks, plain writes, READ_WRITE, Reconfig and
+SetState call `notifyRawChanged`. IGroup 0xF005 always takes the symbol
+path, so raw watches can never collide with symbol handles; ADD on an
+unreadable group fails with the read error (0x0702 for unknown groups).
+
+Client: `AddNotificationByIndex(indexGroup, indexOffset, size, mode,
+cycleTime)` alongside the symbol-based `AddNotification`; both share the
+`addDevNote` ADD+channel logic and now always send CycleTime (the server
+ignores it for symbol ONCHA).
+
+Deliberate deviations / known quirks:
+
+- **Symbol ONCHA stays purely event-driven** — no sampling ticker for
+  symbol watches, matching the pre-existing behaviour and tests; only
+  raw watches honour a non-zero ONCHA cycleTime.
+- The server rejects cycle-mode `CycleTime < 1ms`, while real TwinCAT
+  treats 0 as "every task cycle". Not replicated (no task-cycle concept
+  server-side); documented here for fidelity tracking.
+

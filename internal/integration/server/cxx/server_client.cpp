@@ -152,6 +152,15 @@ bool waitForPushes(int minPushes, std::chrono::milliseconds timeout)
 				    [&] { return g_notify.pushCount >= minPushes; });
 }
 
+// Wait up to timeout; true if no push callback arrived at all.
+bool noPushesFor(std::chrono::milliseconds timeout)
+{
+	std::unique_lock<std::mutex> lock(g_notify.mu);
+	g_notify.cv.wait_for(lock, timeout,
+			     [&] { return g_notify.pushCount > 0; });
+	return g_notify.pushCount == 0;
+}
+
 void resetNotifyState()
 {
 	std::lock_guard<std::mutex> lock(g_notify.mu);
@@ -799,6 +808,86 @@ int main(int argc, char **argv)
 				port, &addr, hNotify);
 			checkEq(delRes, 0, "DEL cycle notification (0x07)");
 		}
+	}
+
+	// ---- raw index group notification (arbitrary IGroup/IOffset) --------
+	//
+	// AdsLib watches any index group, not just symbol handles: the server
+	// seeds the watch with one read, then re-reads it on every push. The
+	// harness server has no hooks, so 0x4040 (PLC memory image) serves the
+	// synthetic zero image: the cycle watch pushes zeros, and ONCHA never
+	// fires because the value never changes.
+	{
+		resetNotifyState();
+		constexpr uint32_t kIdxGrpPlcMemImage = 0x4040;
+		AdsNotificationAttrib attrib{};
+		attrib.cbLength = 4;
+		attrib.nTransMode = ADSTRANS_SERVERCYCLE;
+		attrib.nMaxDelay = 0;
+		attrib.nCycleTime = 1000000; // 100ms in 100ns units
+		uint32_t hNotify = 0;
+		const long addRes = AdsSyncAddDeviceNotificationReqEx(
+			port, &addr, kIdxGrpPlcMemImage, 0, &attrib,
+			notifyCallback, kNotifyHSentinel, &hNotify);
+		checkEq(addRes, 0, "ADD raw cycle notification on 0x4040 (0x06)");
+		check(hNotify != 0, "raw cycle ADD returned a non-zero handle");
+		if (addRes == 0 && hNotify != 0) {
+			check(waitForPushes(2, std::chrono::seconds(5)),
+			      "raw cycle pushes arrived");
+			{
+				std::lock_guard<std::mutex> lock(g_notify.mu);
+				check(g_notify.lastHNotify == hNotify,
+				      "raw cycle push carries the ADD handle");
+				check(g_notify.lastCbSampleSize == 4,
+				      "raw cycle push sample size == 4");
+				check(g_notify.lastValue == 0 &&
+				      g_notify.lastSampleLen == 4,
+				      "raw cycle push carries the zero image");
+			}
+			const long delRes = AdsSyncDelDeviceNotificationReqEx(
+				port, &addr, hNotify);
+			checkEq(delRes, 0, "DEL raw cycle notification (0x07)");
+		}
+	}
+
+	// ---- raw ONCHA watch accepted; the zeros never change ----------------
+	{
+		resetNotifyState();
+		constexpr uint32_t kIdxGrpPlcMemImage = 0x4040;
+		AdsNotificationAttrib attrib{};
+		attrib.cbLength = 4;
+		attrib.nTransMode = ADSTRANS_SERVERONCHA;
+		attrib.nMaxDelay = 0;
+		attrib.nCycleTime = 0; // purely event-driven
+		uint32_t hNotify = 0;
+		const long addRes = AdsSyncAddDeviceNotificationReqEx(
+			port, &addr, kIdxGrpPlcMemImage, 0, &attrib,
+			notifyCallback, kNotifyHSentinel, &hNotify);
+		checkEq(addRes, 0, "ADD raw ONCHA notification on 0x4040 (0x06)");
+		check(hNotify != 0, "raw ONCHA ADD returned a non-zero handle");
+		if (addRes == 0 && hNotify != 0) {
+			// Nothing writes 0x4040, so no push may arrive.
+			check(noPushesFor(std::chrono::milliseconds(300)),
+			      "raw ONCHA on an unchanging value stays silent");
+			const long delRes = AdsSyncDelDeviceNotificationReqEx(
+				port, &addr, hNotify);
+			checkEq(delRes, 0, "DEL raw ONCHA notification (0x07)");
+		}
+	}
+
+	// ---- ADD on a group the server cannot read is rejected (0x0702) ------
+	{
+		AdsNotificationAttrib attrib{};
+		attrib.cbLength = 4;
+		attrib.nTransMode = ADSTRANS_SERVERONCHA;
+		attrib.nMaxDelay = 0;
+		attrib.nCycleTime = 0;
+		uint32_t hNotify = 0;
+		const long addRes = AdsSyncAddDeviceNotificationReqEx(
+			port, &addr, 0x9999, 0, &attrib,
+			notifyCallback, kNotifyHSentinel, &hNotify);
+		checkEq(addRes, ADSERR_DEVICE_INVALIDGRP,
+			"ADD on unknown group rejected (0x0702)");
 	}
 
 	// ---- write to a read-only symbol is denied (0x0723) ------------------
