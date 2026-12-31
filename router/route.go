@@ -16,9 +16,14 @@ import (
 	"github.com/PeterZerlauth/TwinCAT/ads"
 )
 
-// dialTimeout bounds one remote dial: TCP connect,
-// TLS handshake, and connect-info exchange.
+// dialTimeout bounds the TLS connect-info exchange.
+// The TCP/TLS connect phase uses dialConnectTimeout.
 var dialTimeout = 10 * time.Second
+
+// dialConnectTimeout bounds only the TCP/TLS connect
+// phase, staying under the client's 5s default so a
+// blackhole dial fails with a precise AMS code in time.
+var dialConnectTimeout = 4 * time.Second
 
 // maxConnMisses is the consecutive pending timeouts
 // that evict a route conn; any received frame resets
@@ -37,6 +42,7 @@ type route struct {
 	refs    int
 	dialing bool
 	dialCh  chan struct{} // closed when an in-flight dial finishes
+	dialErr error         // last dial failure, shared with waiters
 	closed  bool          // set by close(): no further dials are stored
 
 	owner *Router
@@ -128,52 +134,74 @@ func (r *Router) routeFor(netId ads.NetId) (*route, error) {
 }
 
 // ensureConn returns the route's live conn,
-// dialing if needed; concurrent callers wait.
+// dialing if needed. Concurrent callers wait on the
+// in-flight dial and share its outcome rather than
+// stacking their own dials.
 func (rt *route) ensureConn() (*amsConn, error) {
-	for attempt := 0; attempt < 2; attempt++ {
-		rt.mu.Lock()
-		if rt.closed {
-			rt.mu.Unlock()
-			return nil, ads.ErrMissingRoute
-		}
-		if rt.conn != nil {
-			c := rt.conn
-			rt.mu.Unlock()
-			return c, nil
-		}
-		if rt.dialing {
-			ch := rt.dialCh
-			rt.mu.Unlock()
-			select {
-			case <-ch:
-			case <-time.After(dialTimeout + 5*time.Second):
-			}
-			continue
-		}
-		rt.dialing = true
-		rt.dialCh = make(chan struct{})
+	rt.mu.Lock()
+	if rt.closed {
 		rt.mu.Unlock()
+		return nil, ads.ErrMissingRoute
+	}
+	if rt.conn != nil {
+		c := rt.conn
+		rt.mu.Unlock()
+		return c, nil
+	}
+	if rt.dialing {
+		return rt.awaitDial()
+	}
+	rt.dialing = true
+	rt.dialCh = make(chan struct{})
+	rt.mu.Unlock()
 
-		conn, err := rt.dial()
-		rt.mu.Lock()
-		rt.dialing = false
+	conn, err := rt.dial()
+	rt.mu.Lock()
+	rt.dialing = false
+	if err == nil && rt.closed {
+		// Route closed mid-dial: drop the orphaned conn
+		// so it can't outlive the route.
 		close(rt.dialCh)
-		if err == nil {
-			if rt.closed {
-				// DeleteRoute ran during the dial: drop the
-				// orphaned conn so it can't outlive the route.
-				rt.mu.Unlock()
-				_ = conn.Close()
-				return nil, ads.ErrMissingRoute
-			}
-			rt.conn = conn
-			go rt.readLoop()
-		}
 		rt.mu.Unlock()
+		_ = conn.Close()
+		return nil, ads.ErrMissingRoute
+	}
+	if err == nil {
+		rt.conn = conn
+		rt.dialErr = nil
+		close(rt.dialCh)
+		rt.mu.Unlock()
+		go rt.readLoop()
+		return conn, nil
+	}
+	// Dial failed: record the error before waking waiters
+	// so they inherit it instead of stacking a new dial.
+	rt.dialErr = err
+	close(rt.dialCh)
+	rt.mu.Unlock()
+	return nil, err
+}
 
-		if err != nil {
-			return nil, err
-		}
+// awaitDial waits for the in-flight dial and returns
+// its outcome. Called with rt.mu held; the lock is
+// released before blocking and re-acquired after.
+func (rt *route) awaitDial() (*amsConn, error) {
+	ch := rt.dialCh
+	rt.mu.Unlock()
+	select {
+	case <-ch:
+	case <-time.After(dialTimeout + 5*time.Second):
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.closed {
+		return nil, ads.ErrMissingRoute
+	}
+	if rt.conn != nil {
+		return rt.conn, nil
+	}
+	if rt.dialErr != nil {
+		return nil, rt.dialErr
 	}
 	return nil, ads.ErrMissingRoute
 }
@@ -199,7 +227,7 @@ func (rt *route) dial() (*amsConn, error) {
 		return c, nil
 	}
 
-	c, err := net.DialTimeout("tcp", rt.gateway, dialTimeout)
+	c, err := net.DialTimeout("tcp", rt.gateway, dialConnectTimeout)
 	if err != nil {
 		return nil, &dialError{err: err}
 	}
@@ -216,7 +244,8 @@ func (rt *route) dialTLS() (*amsConn, error) {
 
 	// Dial with TLS; the peer certificate is verified
 	// during the handshake (pin or CA chain, per mode).
-	tlsConn, err := tls.DialWithDialer(&net.Dialer{Timeout: dialTimeout}, "tcp", rt.gateway, tlsCfg)
+	// The connect phase stays under the client deadline.
+	tlsConn, err := tls.DialWithDialer(&net.Dialer{Timeout: dialConnectTimeout}, "tcp", rt.gateway, tlsCfg)
 	if err != nil {
 		return nil, fmt.Errorf("tls dial: %w", err)
 	}
