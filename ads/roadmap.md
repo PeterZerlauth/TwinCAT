@@ -459,3 +459,58 @@ standing notes and policy, not defects.
    `file write/delete/rename`, `dc-diag activate/deactivate/clear`, and
    `rtime set-shared-cores` were deliberately skipped on the user's real
    PLC. Any future run needs explicit approval or a VM target.
+
+### Secure ADS router gaps (2026-12-31)
+
+Three Secure ADS gaps beyond the shipped S1–S4 (SecureOnly, TLS
+S1–S4 end-to-end at `internal/integration/router/tls_test.go`) are
+closed. Still deliberately out of scope: PSK/S5, client-direct
+secure/S6a, and hardware keys/S6f.
+
+1. **Listener-disable toggles.** `AmsRouter.DisableAdsTcpListening`,
+   `DisableAdsTlsListening`, and `DisableAdsDiscovery` (JSON bools, plus
+   `AmsRouter__DisableAds*` env overrides) switch the plain AMS, Secure
+   ADS, and UDP listeners off independently — the router analog of
+   TwinCAT's per-listener settings. `DisableAdsDiscovery` gates inside
+   `startUDPService`, so it overrides both a configured `UdpPort` and
+   cmd's `enableUDPDefault` call; library users calling `EnableUDP`
+   without the toggle are unaffected. `validate()` rejects the one
+   combo that would serve nothing (`AllowUnsecureAds=false` +
+   `DisableAdsTlsListening`); all-listeners-disabled is *not* rejected
+   (TwinCAT parity, and cmd's UDP default makes idleness undecidable in
+   the library) — instead `bind()` logs a startup Warn via the new
+   `anyListenerEnabled()` helper. `ConfigInfo` reports the toggles
+   (`DisableTcp`/`DisableTls`/`DisableUdp`) and the cmd banner shows a
+   `listen: disabled …` line. Tests:
+   `router/listener_toggles_test.go`.
+2. **Secure-connection failure event.** A failed Secure ADS connection
+   now logs a dedicated Warn — `logSecureFailure` emits "secure
+   connection failed" with `addr`/`stage`/`err`, wired into the TLS
+   handshake-fail (`stage=handshake`) and connect-info-refusal
+   (`stage=connect-info`) sites of `serveTLSConn` — mirroring the
+   dedicated event TwinCAT raises. Tests:
+   `router/secure_failure_test.go`.
+3. **Unidirectional (send-only) routes.** A `RemoteConnections` entry
+   with `"Unidirectional": true` (or `AddRouteUnidirectional`) dials a
+   route conn marked `sendOnly`: inbound ADS *requests* arriving over it
+   are refused with `ads.ErrAccessDeniedGlobal` (0x001E) while pushes,
+   responses, and control frames still flow — the router analog of a
+   TwinCAT send-only route. Re-adding the same NetId with a different
+   `Unidirectional` value is rejected ("delete the old route first").
+   Tests: `router/unidirectional_test.go`.
+
+   Two caveats worth remembering:
+   - **0x001E is this port's choice.** The exact error code TwinCAT
+     returns for a refused inbound request on a send-only route is
+     unverified against a real router; the comment in
+     `router/dispatch.go` (`refuseInbound`) records this.
+   - **Go peers never send requests over a route conn.** In this
+     implementation only responses/pushes/errors flow back over a route
+     conn, so the refusal is defense-in-depth for peers that *do*
+     forward requests over the route socket (real TwinCAT reuses the
+     route socket bidirectionally). The refusal path is therefore
+     exercised by a fake peer, not by a second Go router.
+   - **cmd banner limitation.** `cmd/ads-router/main.go` prints "ADS
+     Router listening on …" whenever `!SecureOnly` and cannot yet reflect
+     `DisableAdsTcpListening` (main.go is mid-refactor); the banner's
+     `listen: disabled …` line covers the case meanwhile.

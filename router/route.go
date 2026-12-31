@@ -33,9 +33,10 @@ const maxConnMisses = 3
 // route is one route-table entry: the path to a
 // remote router. The conn is dialed lazily.
 type route struct {
-	netId   ads.NetId  // remote NetId
-	gateway string     // host or host:port of the remote router
-	tls     *TlsConfig // nil for plain TCP, non-nil for TLS (Secure ADS)
+	netId          ads.NetId  // remote NetId
+	gateway        string     // host or host:port of the remote router
+	tls            *TlsConfig // nil for plain TCP, non-nil for TLS (Secure ADS)
+	unidirectional bool       // send-only: refuse inbound requests
 
 	mu      sync.Mutex
 	conn    *amsConn // nil until connected
@@ -57,12 +58,18 @@ func (r *Router) AddRoute(netId ads.NetId, gateway string) error {
 // AddRouteWithTLS registers a route with optional
 // TLS; dial failures are not fatal.
 func (r *Router) AddRouteWithTLS(netId ads.NetId, gateway string, tlsConfig *TlsConfig) error {
-	return r.addRoute(netId, gateway, tlsConfig)
+	return r.addRoute(netId, gateway, tlsConfig, false)
+}
+
+// AddRouteUnidirectional registers a send-only route:
+// inbound ADS requests over it are refused.
+func (r *Router) AddRouteUnidirectional(netId ads.NetId, gateway string, tlsConfig *TlsConfig) error {
+	return r.addRoute(netId, gateway, tlsConfig, true)
 }
 
 // addRoute registers a route; dial failures are
 // not fatal.
-func (r *Router) addRoute(netId ads.NetId, gateway string, tlsConfig *TlsConfig) error {
+func (r *Router) addRoute(netId ads.NetId, gateway string, tlsConfig *TlsConfig, unidirectional bool) error {
 	// Secure routes default to the TLS port (AdsLib
 	// GatewayConfig rule); plain routes to 48898.
 	defaultPort := DefaultTcpPort
@@ -74,10 +81,11 @@ func (r *Router) addRoute(netId ads.NetId, gateway string, tlsConfig *TlsConfig)
 	rt, ok := r.routes[netId]
 	if !ok {
 		rt = &route{
-			netId:   netId,
-			gateway: gw,
-			tls:     tlsConfig,
-			owner:   r,
+			netId:          netId,
+			gateway:        gw,
+			tls:            tlsConfig,
+			unidirectional: unidirectional,
+			owner:          r,
 		}
 		r.routes[netId] = rt
 		rt.refs = 1
@@ -92,6 +100,10 @@ func (r *Router) addRoute(netId ads.NetId, gateway string, tlsConfig *TlsConfig)
 		if (rt.tls == nil) != (tlsConfig == nil) {
 			r.mu.Unlock()
 			return fmt.Errorf("route to %v already exists with different TLS configuration (delete the old route first)", netId)
+		}
+		if rt.unidirectional != unidirectional {
+			r.mu.Unlock()
+			return fmt.Errorf("route to %v already exists with different Unidirectional configuration (delete the old route first)", netId)
 		}
 		rt.refs++
 	}
@@ -231,7 +243,7 @@ func (rt *route) dial() (*amsConn, error) {
 	if err != nil {
 		return nil, &dialError{err: err}
 	}
-	return &amsConn{Conn: c, isRoute: true}, nil
+	return &amsConn{Conn: c, isRoute: true, sendOnly: rt.unidirectional}, nil
 }
 
 // dialTLS dials the remote router over TLS and runs
@@ -260,7 +272,7 @@ func (rt *route) dialTLS() (*amsConn, error) {
 	// AMS traffic itself is unbounded; clear the deadline.
 	_ = tlsConn.SetDeadline(time.Time{})
 
-	return &amsConn{Conn: tlsConn, isRoute: true, isTLS: true}, nil
+	return &amsConn{Conn: tlsConn, isRoute: true, isTLS: true, sendOnly: rt.unidirectional}, nil
 }
 
 // exchangeTlsConnectInfo sends the client request and

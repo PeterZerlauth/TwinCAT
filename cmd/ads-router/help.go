@@ -72,6 +72,14 @@ Configuration file (JSON):
                                       // bound only when "Tls" is set
       "AllowUnsecureAds": true,       // false: Secure ADS only; "Tls" is
                                       // required here and on every route
+      "DisableAdsTcpListening": false, // true: skip the plain AMS/TCP
+                                      // listener (Secure ADS/UDP only)
+      "DisableAdsTlsListening": false, // true: skip the Secure ADS TLS
+                                      // listener; conflicts with
+                                      // AllowUnsecureAds=false
+      "DisableAdsDiscovery": false,   // true: skip the UDP discovery/
+                                      // ADDROUTE listener (overrides
+                                      // the UdpPort default)
       "Logging": {                    // optional: logging config
         "Level": "Information",       // Trace|Debug|Information|Warning|
                                       // Error|Critical (case-insensitive)
@@ -101,6 +109,8 @@ Configuration file (JSON):
           "Type": "TCP_IP",           // the only supported type
           "Tls": { }                  // optional: Secure ADS for this route
                                       // (same shape as AmsRouter.Tls)
+          "Unidirectional": false     // true: send-only route; inbound
+                                      // ADS requests are refused
         }
       ]
     }
@@ -119,7 +129,8 @@ Notes:
     traces. Logging.File writes slog records to a file (no
     rotation: use logrotate); empty logs to stderr.
   - Environment overrides: AmsRouter__Name, __NetId, __TcpPort,
-    __TlsPort, __UdpPort, __AllowUnsecureAds, __Logging__Level,
+    __TlsPort, __UdpPort, __AllowUnsecureAds, __DisableAdsTcpListening,
+    __DisableAdsTlsListening, __DisableAdsDiscovery, __Logging__Level,
     __Logging__File (double underscore). RemoteConnections and
     Tls settings stay file-only.
   - Secure ADS needs TLS 1.3: Go's crypto/tls dropped the

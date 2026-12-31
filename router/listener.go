@@ -20,6 +20,10 @@ type amsConn struct {
 	// isTLS: TLS conns use headerless frames (no TCP header).
 	isTLS bool
 
+	// sendOnly: unidirectional route conn; inbound
+	// ADS requests are refused (pushes/responses flow).
+	sendOnly bool
+
 	// writeBuf is the reused outbound-frame buffer for
 	// the non-TLS path; guarded by writeMu, so only one
 	// writer touches it at a time. Skips the per-frame
@@ -162,6 +166,10 @@ func (r *Router) handleFrame(src *amsConn, hdr ads.Header, payload []byte) {
 	}
 	if hdr.StateFlags == ads.StateFlagResponse {
 		r.deliverResponse(hdr, payload)
+		return
+	}
+	if src.sendOnly {
+		r.refuseInbound(src, hdr)
 		return
 	}
 	r.dispatch(src, hdr, payload)

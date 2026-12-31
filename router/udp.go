@@ -36,9 +36,10 @@ func (r *Router) UDPAddress() string {
 }
 
 // startUDPService opens the UDP listener when one was
-// configured (EnableUDP or config UdpPort).
+// configured (EnableUDP or config UdpPort); the
+// DisableAdsDiscovery config toggle overrides both.
 func (r *Router) startUDPService() error {
-	if r.udpAddr == "" {
+	if r.udpAddr == "" || r.disableDiscovery {
 		return nil
 	}
 	ln, err := net.ListenPacket("udp", r.udpAddr)

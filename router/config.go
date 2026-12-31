@@ -75,11 +75,12 @@ func (t *TlsConnConfig) ToRuntime() *TlsConfig {
 
 // RemoteConn is one entry of the router's route table.
 type RemoteConn struct {
-	Name    string         `json:"Name"`          // label
-	Address string         `json:"Address"`       // hostname (DNS) or IPv4 dotted-decimal
-	NetId   string         `json:"NetId"`         // remote AMS NetId
-	Type    string         `json:"Type"`          // "TCP_IP" (the only supported type)
-	Tls     *TlsConnConfig `json:"Tls,omitempty"` // Secure ADS: TLS for this route
+	Name           string         `json:"Name"`                     // label
+	Address        string         `json:"Address"`                  // hostname (DNS) or IPv4 dotted-decimal
+	NetId          string         `json:"NetId"`                    // remote AMS NetId
+	Type           string         `json:"Type"`                     // "TCP_IP" (the only supported type)
+	Tls            *TlsConnConfig `json:"Tls,omitempty"`            // Secure ADS: TLS for this route
+	Unidirectional bool           `json:"Unidirectional,omitempty"` // send-only: refuse inbound requests
 }
 
 // LoggingConfig is the router's log config: a level name
@@ -92,15 +93,18 @@ type LoggingConfig struct {
 // RouterConfig is the on-disk router JSON config shape.
 type RouterConfig struct {
 	AmsRouter struct {
-		Name              string         `json:"Name"`
-		NetId             string         `json:"NetId"`
-		TcpPort           int            `json:"TcpPort"`
-		TlsPort           int            `json:"TlsPort"`                    // Secure ADS inbound listener (default 8016)
-		UdpPort           int            `json:"UdpPort"`                    // UDP discovery/ADDROUTE listener (0 = off)
-		AllowUnsecureAds  *bool          `json:"AllowUnsecureAds,omitempty"` // nil = true (plain ADS allowed)
-		Logging           LoggingConfig  `json:"Logging"`                    // log level + optional file
-		Tls               *TlsConnConfig `json:"Tls,omitempty"`              // inbound listener TLS identity
-		RemoteConnections []RemoteConn   `json:"RemoteConnections"`
+		Name                   string         `json:"Name"`
+		NetId                  string         `json:"NetId"`
+		TcpPort                int            `json:"TcpPort"`
+		TlsPort                int            `json:"TlsPort"`                          // Secure ADS inbound listener (default 8016)
+		UdpPort                int            `json:"UdpPort"`                          // UDP discovery/ADDROUTE listener (0 = off)
+		AllowUnsecureAds       *bool          `json:"AllowUnsecureAds,omitempty"`       // nil = true (plain ADS allowed)
+		DisableAdsTcpListening bool           `json:"DisableAdsTcpListening,omitempty"` // no plain AMS/TCP listener
+		DisableAdsTlsListening bool           `json:"DisableAdsTlsListening,omitempty"` // no Secure ADS TLS listener
+		DisableAdsDiscovery    bool           `json:"DisableAdsDiscovery,omitempty"`    // no UDP discovery/ADDROUTE
+		Logging                LoggingConfig  `json:"Logging"`                          // log level + optional file
+		Tls                    *TlsConnConfig `json:"Tls,omitempty"`                    // inbound listener TLS identity
+		RemoteConnections      []RemoteConn   `json:"RemoteConnections"`
 	} `json:"AmsRouter"`
 }
 
@@ -150,6 +154,22 @@ func (c *RouterConfig) applyEnvOverrides() error {
 			return fmt.Errorf("router: AmsRouter__AllowUnsecureAds: %w", err)
 		}
 		a.AllowUnsecureAds = &b
+	}
+	for _, p := range []struct {
+		env string
+		dst *bool
+	}{
+		{"AmsRouter__DisableAdsTcpListening", &a.DisableAdsTcpListening},
+		{"AmsRouter__DisableAdsTlsListening", &a.DisableAdsTlsListening},
+		{"AmsRouter__DisableAdsDiscovery", &a.DisableAdsDiscovery},
+	} {
+		if v, ok := os.LookupEnv(p.env); ok {
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				return fmt.Errorf("router: %s: %w", p.env, err)
+			}
+			*p.dst = b
+		}
 	}
 	for _, p := range []struct {
 		env string
@@ -212,6 +232,11 @@ func (c *RouterConfig) validate() error {
 	// without it the router would serve nothing at all.
 	if !c.allowUnsecure() && c.AmsRouter.Tls.ToRuntime() == nil {
 		return errors.New("router: AmsRouter.Tls is required when AllowUnsecureAds is false")
+	}
+	// Disabling the TLS listener while unsecure ADS is
+	// off would leave the router serving nothing.
+	if !c.allowUnsecure() && c.AmsRouter.DisableAdsTlsListening {
+		return errors.New("router: DisableAdsTlsListening conflicts with AllowUnsecureAds=false")
 	}
 	if c.AmsRouter.Logging.Level != "" {
 		if _, ok := logging.ParseLevel(c.AmsRouter.Logging.Level); !ok {
@@ -312,7 +337,7 @@ func (c *RouterConfig) LoadRoutes(r *Router) {
 		if err != nil {
 			continue // unreachable: ParseConfig validated
 		}
-		if err := r.addRoute(netId, rc.Address, rc.Tls.ToRuntime()); err != nil {
+		if err := r.addRoute(netId, rc.Address, rc.Tls.ToRuntime(), rc.Unidirectional); err != nil {
 			r.log.Warn("route dial deferred",
 				"netid", netId.String(), "addr", rc.Address, "err", err)
 			continue

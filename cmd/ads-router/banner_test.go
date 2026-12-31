@@ -84,3 +84,38 @@ func TestEffectiveLevel(t *testing.T) {
 		})
 	}
 }
+
+// TestPrintConfigInfoDisabledListeners: listener toggles
+// show on a listen line; send-only routes are marked.
+func TestPrintConfigInfoDisabledListeners(t *testing.T) {
+	info := router.ConfigInfo{
+		Name:       "TestRouter",
+		DisableTcp: true,
+		DisableUdp: true,
+		Routes: []router.RouteInfo{
+			{Name: "plc", NetId: "192.168.56.1.1.1", Address: "192.168.0.8", Unidirectional: true},
+		},
+	}
+	var b strings.Builder
+	printConfigInfo(&b, info, "192.168.1.20.1.1", slog.LevelInfo)
+	want := "ads-router: config zero-config (no config file; host defaults)\n" +
+		"  name:   TestRouter\n" +
+		"  netid:  192.168.1.20.1.1\n" +
+		"  tls:    off (unsecure ADS allowed)\n" +
+		"  log:    Information to stderr\n" +
+		"  listen: disabled tcp, udp\n" +
+		"  routes: 1\n" +
+		"    plc: 192.168.56.1.1.1 via 192.168.0.8 send-only\n"
+	if got := b.String(); got != want {
+		t.Errorf("printConfigInfo =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestTlsLabelDisabled: the DisableTls toggle shows on
+// the tls line.
+func TestTlsLabelDisabled(t *testing.T) {
+	info := router.ConfigInfo{DisableTls: true, TlsMode: "SelfSigned"}
+	if got := tlsLabel(info); got != "disabled (DisableAdsTlsListening)" {
+		t.Errorf("tlsLabel = %q, want the disabled label", got)
+	}
+}

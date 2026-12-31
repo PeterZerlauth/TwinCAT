@@ -251,7 +251,7 @@ func TestRouteTLSDialBoundsExchange(t *testing.T) {
 	r := newTestRouter()
 	tlsCfg := &TlsConfig{Mode: "SelfSigned", Fingerprint: certFingerprint(t, certFile, keyFile)}
 	start := time.Now()
-	err = r.addRoute(remoteNetId, ln.Addr().String(), tlsCfg)
+	err = r.addRoute(remoteNetId, ln.Addr().String(), tlsCfg, false)
 	elapsed := time.Since(start)
 	if err == nil {
 		t.Fatal("addRoute to a stalling peer: want error, got nil")

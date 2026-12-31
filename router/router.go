@@ -24,6 +24,11 @@ type Router struct {
 	secureOnly bool       // AllowUnsecureAds=false: no plain TCP listener
 	info       ConfigInfo // loaded-config snapshot for startup display
 
+	// DisableAds* config toggles: switch listeners off.
+	disableTcp       bool // no plain AMS/TCP listener
+	disableTls       bool // no Secure ADS TLS listener
+	disableDiscovery bool // no UDP discovery/ADDROUTE
+
 	// log is this router's protocol logger (Info by
 	// default); assigned in newRouter, never nil.
 	log *logging.Logger
@@ -77,6 +82,9 @@ func NewRouter(configPath string) (*Router, error) {
 	// Zero NetId: bind() derives it at Start.
 	r := newRouter(cfg.AmsRouter.Name, netId, cfg.ListenAddress())
 	r.secureOnly = !cfg.allowUnsecure()
+	r.disableTcp = cfg.AmsRouter.DisableAdsTcpListening
+	r.disableTls = cfg.AmsRouter.DisableAdsTlsListening
+	r.disableDiscovery = cfg.AmsRouter.DisableAdsDiscovery
 	r.tlsPort = cfg.AmsRouter.TlsPort
 	r.tlsConfig = cfg.AmsRouter.Tls.ToRuntime()
 	if cfg.AmsRouter.UdpPort != 0 {
@@ -155,8 +163,11 @@ func (r *Router) bind() (ln net.Listener, ok bool, err error) {
 		// observe this write concurrently.
 		r.netId = id
 	}
-	if r.secureOnly {
-		return r.beginSecureOnly()
+	if !r.anyListenerEnabled() {
+		r.log.Warn("no listener will bind: ADS TCP, Secure ADS and UDP are all disabled")
+	}
+	if r.secureOnly || r.disableTcp {
+		return r.beginNoPlainListener()
 	}
 	ln, err = net.Listen("tcp", r.listenAddr)
 	if err != nil {
@@ -195,10 +206,18 @@ func (r *Router) Start() error {
 	return r.startUDPService()
 }
 
-// beginSecureOnly initialises serving without a plain
-// TCP listener (AllowUnsecureAds=false). The done
-// channel closes on Stop so Wait keeps working.
-func (r *Router) beginSecureOnly() (net.Listener, bool, error) {
+// anyListenerEnabled reports whether at least one of
+// the three listeners binds at Start.
+func (r *Router) anyListenerEnabled() bool {
+	plain := !r.secureOnly && !r.disableTcp
+	tls := r.tlsConfig != nil && r.tlsPort != 0 && !r.disableTls
+	return plain || tls || (r.udpAddr != "" && !r.disableDiscovery)
+}
+
+// beginNoPlainListener initialises serving without a
+// plain TCP listener (secure-only or DisableAdsTcpListening).
+// The done channel closes on Stop so Wait keeps working.
+func (r *Router) beginNoPlainListener() (net.Listener, bool, error) {
 	r.mu.Lock()
 	if r.done != nil {
 		r.mu.Unlock()
@@ -211,14 +230,18 @@ func (r *Router) beginSecureOnly() (net.Listener, bool, error) {
 		close(r.done)
 	}()
 	r.startReaper()
-	r.log.Info("unsecure ADS disabled; serving Secure ADS only", "tlsPort", r.tlsPort)
+	if r.secureOnly {
+		r.log.Info("unsecure ADS disabled; serving Secure ADS only", "tlsPort", r.tlsPort)
+	} else {
+		r.log.Info("plain ADS TCP listener disabled (DisableAdsTcpListening)", "tlsPort", r.tlsPort)
+	}
 	return nil, true, nil
 }
 
 // startTLSListener opens the Secure ADS TLS
 // listener when TLS is configured.
 func (r *Router) startTLSListener() error {
-	if r.tlsConfig == nil || r.tlsPort == 0 {
+	if r.tlsConfig == nil || r.tlsPort == 0 || r.disableTls {
 		return nil // TLS disabled
 	}
 
@@ -283,13 +306,13 @@ func (r *Router) serveTLSConn(conn net.Conn) {
 	}
 
 	if err := tlsConn.Handshake(); err != nil {
-		r.log.Warn("tls handshake failed", "err", err)
+		r.logSecureFailure(conn.RemoteAddr(), "handshake", err)
 		return
 	}
 
 	// TlsConnectInfo exchange
 	if err := handleTlsConnectInfoServer(tlsConn, r.netId, r.tlsConfig); err != nil {
-		r.log.Warn("tls connect info failed", "err", err)
+		r.logSecureFailure(conn.RemoteAddr(), "connect-info", err)
 		return
 	}
 
@@ -308,6 +331,13 @@ func (r *Router) serveTLSConn(conn net.Conn) {
 	r.log.Info("secure client connected", "port", p, "addr", conn.RemoteAddr())
 
 	r.readFramesSecure(ac)
+}
+
+// logSecureFailure records a failed Secure ADS
+// connection attempt (TwinCAT logs a dedicated event).
+func (r *Router) logSecureFailure(addr net.Addr, stage string, err error) {
+	r.log.Warn("secure connection failed",
+		"addr", addr.String(), "stage", stage, "err", err.Error())
 }
 
 // Run is the blocking twin of Start: it binds and

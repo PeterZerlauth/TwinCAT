@@ -3,10 +3,11 @@ package router
 // RouteInfo describes one configured remote route
 // for startup display; it carries no secrets.
 type RouteInfo struct {
-	Name    string // config label; may be empty
-	NetId   string // remote AMS NetId as configured
-	Address string // gateway host or host:port
-	Tls     bool   // Secure ADS (TLS) on this route
+	Name           string // config label; may be empty
+	NetId          string // remote AMS NetId as configured
+	Address        string // gateway host or host:port
+	Tls            bool   // Secure ADS (TLS) on this route
+	Unidirectional bool   // send-only: refuse inbound requests
 }
 
 // ConfigInfo snapshots the loaded config for the
@@ -19,6 +20,9 @@ type ConfigInfo struct {
 	TlsPort    int    // inbound TLS port; 0 = disabled
 	TlsMode    string // inbound TLS mode; "" = off
 	SecureOnly bool   // AllowUnsecureAds=false
+	DisableTcp bool   // DisableAdsTcpListening: no plain listener
+	DisableTls bool   // DisableAdsTlsListening: no Secure ADS listener
+	DisableUdp bool   // DisableAdsDiscovery: no UDP discovery
 	LogLevel   string // .NET-style name; "" = Information
 	LogFile    string // log file; "" = stderr
 	Routes     []RouteInfo
@@ -38,6 +42,9 @@ func configSnapshot(source string, cfg *RouterConfig, secureOnly bool) ConfigInf
 		UdpPort:    cfg.AmsRouter.UdpPort,
 		TlsPort:    cfg.AmsRouter.TlsPort,
 		SecureOnly: secureOnly,
+		DisableTcp: cfg.AmsRouter.DisableAdsTcpListening,
+		DisableTls: cfg.AmsRouter.DisableAdsTlsListening,
+		DisableUdp: cfg.AmsRouter.DisableAdsDiscovery,
 		LogLevel:   cfg.AmsRouter.Logging.Level,
 		LogFile:    cfg.AmsRouter.Logging.File,
 		Routes:     routeInfoList(cfg.AmsRouter.RemoteConnections),
@@ -54,10 +61,11 @@ func routeInfoList(rcs []RemoteConn) []RouteInfo {
 	out := make([]RouteInfo, 0, len(rcs))
 	for _, rc := range rcs {
 		out = append(out, RouteInfo{
-			Name:    rc.Name,
-			NetId:   rc.NetId,
-			Address: rc.Address,
-			Tls:     rc.Tls != nil,
+			Name:           rc.Name,
+			NetId:          rc.NetId,
+			Address:        rc.Address,
+			Tls:            rc.Tls != nil,
+			Unidirectional: rc.Unidirectional,
 		})
 	}
 	return out

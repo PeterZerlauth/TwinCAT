@@ -255,6 +255,15 @@ func (r *Router) sendError(src *amsConn, req ads.Header, err error) {
 	_ = writeFrame(src, resp, []byte{})
 }
 
+// refuseInbound answers a request that arrived over
+// a unidirectional (send-only) route. The 0x001E code
+// is this port's choice; TwinCAT interop unverified.
+func (r *Router) refuseInbound(src *amsConn, hdr ads.Header) {
+	r.log.Warn("refuse inbound on unidirectional route",
+		"source", hdr.SourceNetId.String(), "cmd", hdr.CmdId)
+	r.sendError(src, hdr, ads.ErrAccessDeniedGlobal)
+}
+
 // addPending records an outstanding forwarded request.
 func (r *Router) addPending(key pendingKey, pr *pendingReq) {
 	r.mu.Lock()
