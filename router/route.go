@@ -340,6 +340,13 @@ func (rt *route) readLoop() {
 	}
 	rt.mu.Unlock()
 	_ = c.Close()
+
+	// The conn died: in-flight requests can never
+	// complete, so answer them with an error.
+	if n := rt.owner.failPendingOnConn(c, ads.ErrHostUnreachable); n > 0 {
+		rt.owner.log.Warn("route conn lost with requests in flight",
+			"netid", rt.netId.String(), "requests", n)
+	}
 }
 
 // normalizeGateway appends the default port when the

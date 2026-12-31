@@ -19,11 +19,12 @@ type pendingKey struct {
 
 // pendingReq is one outstanding forwarded request.
 type pendingReq struct {
-	conn       *amsConn  // local client conn to answer
-	route      *route    // remote route it went out on (local: nil)
-	routeConn  *amsConn  // route conn it was written to (local: nil)
-	clientPort uint16    // port the client claimed on its request
-	deadline   time.Time // stale after this
+	conn       *amsConn   // local client conn to answer
+	req        ads.Header // request frame that created it
+	route      *route     // remote route it went out on (local: nil)
+	routeConn  *amsConn   // route conn it was written to (local: nil)
+	clientPort uint16     // port the client claimed on its request
+	deadline   time.Time  // stale after this
 }
 
 // dispatch routes one request frame to a local port,
@@ -166,7 +167,7 @@ func (r *Router) dispatchRemote(src *amsConn, hdr ads.Header, payload []byte, ta
 	}
 
 	r.addPending(pendingKey{port: src.port, invokeId: hdr.InvokeId},
-		&pendingReq{conn: src, route: rt, routeConn: conn,
+		&pendingReq{conn: src, req: hdr, route: rt, routeConn: conn,
 			clientPort: hdr.SourcePort, deadline: r.pendingTimeout()})
 	r.recordPushPort(src, hdr)
 
@@ -279,6 +280,27 @@ func (r *Router) dropPendingFor(conn *amsConn) {
 			delete(r.pending, key)
 		}
 	}
+}
+
+// failPendingOnConn answers every pending request
+// written to c with err; the conn is gone, so those
+// requests can never complete. It returns the count.
+func (r *Router) failPendingOnConn(c *amsConn, err error) int {
+	r.mu.Lock()
+	var lost []*pendingReq
+	for key, pr := range r.pending {
+		if pr.routeConn != c {
+			continue
+		}
+		delete(r.pending, key)
+		lost = append(lost, pr)
+	}
+	r.mu.Unlock()
+
+	for _, pr := range lost {
+		r.sendError(pr.conn, pr.req, err)
+	}
+	return len(lost)
 }
 
 // pendingTimeout returns the request deadline.
