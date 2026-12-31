@@ -115,7 +115,7 @@ func TestRouterLogFileLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "ads-router.log")
 	cfgPath := filepath.Join(dir, "config.json")
-	cfg := fmt.Sprintf(`{"AmsRouter": {"TcpPort": %d, "Logging": {"File": %q}}}`, port, logPath)
+	cfg := fmt.Sprintf(`{"AmsRouter": {"TcpPort": %d, "Logging": {"Level": "Information", "File": %q}}}`, port, logPath)
 	if err := os.WriteFile(cfgPath, []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}

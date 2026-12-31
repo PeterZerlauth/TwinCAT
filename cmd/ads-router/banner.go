@@ -111,5 +111,5 @@ func effectiveLevel(flagLevel int, flagSet bool, cfgLevel string) slog.Level {
 			return l
 		}
 	}
-	return slog.LevelInfo
+	return slog.LevelError
 }

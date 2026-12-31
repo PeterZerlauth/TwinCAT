@@ -26,7 +26,7 @@ const defaultConfigJSON = `{
     "TcpPort": 48898,
     "UdpPort": 48899,
     "Logging": {
-      "Level": "Information"
+      "Level": "Error"
     },
     "RemoteConnections": []
   }

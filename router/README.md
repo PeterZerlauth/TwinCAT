@@ -198,10 +198,11 @@ that TwinCAT itself refuses Secure ADS over loopback (127.0.0.1).
 
 ## Protocol logging
 
-Logging is slog-backed and on by default at **Information** level:
-operational records (listen addresses, routes added, client
-connect/disconnect, shutdown) go to stderr. The
-`AmsRouter.Logging` config block tunes it:
+Logging is slog-backed; the default level is **Error**, so only
+failures that stop the app reach stderr. Operational records
+(listen addresses, routes added, client connect/disconnect,
+shutdown) appear at Information. The `AmsRouter.Logging` config
+block tunes it:
 
 ```json
 "Logging": {

@@ -140,8 +140,8 @@ func TestParseLevel(t *testing.T) {
 
 func TestLoggerLevelRoundtrip(t *testing.T) {
 	l := New()
-	if got := l.Level(); got != slog.LevelInfo {
-		t.Fatalf("default level = %v, want Info", got)
+	if got := l.Level(); got != slog.LevelError {
+		t.Fatalf("default level = %v, want Error", got)
 	}
 	l.SetLevel(slog.LevelWarn)
 	if got := l.Level(); got != slog.LevelWarn {

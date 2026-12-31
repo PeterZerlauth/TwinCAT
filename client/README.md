@@ -222,7 +222,8 @@ parameters (NUL-terminated).
 ## Protocol logging
 
 `Logging(level slog.Level)` sets this client's protocol log level;
-**silent by default** — only levels below Info print, so
+**Error by default** (the client emits nothing at Error, so it is
+silent) — only levels below Info print, so
 `Logging(slog.LevelDebug)` turns frame logging on. When on, the target
 bind, the router handshake, every request/response frame, and `Close`
 print to stderr, each line prefixed with the calling function:

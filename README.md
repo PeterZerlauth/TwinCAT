@@ -156,9 +156,10 @@ The server side is just as small — `server.NewServer`, `Table().Add(...)`,
 
 ### Protocol logging
 
-All loggers are slog-backed and default to **Information**. The router
-emits operational records at Information (listen addresses, routes,
-client connect/disconnect, shutdown); `Debug` adds the AMS frame
+All loggers are slog-backed and default to **Error** — only failures
+that stop the app show. The router emits operational records at
+Information (listen addresses, routes, client connect/disconnect,
+shutdown) when the level allows; `Debug` adds the AMS frame
 traces: every inbound frame (target NetId:port, command, payload
 length, invoke id), the UDP discovery/ADDROUTE exchanges, server
 requests (`req src=… cmd=… len=…`), and client `->` requests / `<-`

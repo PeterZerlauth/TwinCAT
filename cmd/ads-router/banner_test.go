@@ -49,12 +49,12 @@ func TestPrintConfigInfoZeroConfig(t *testing.T) {
 		SecureOnly: true,
 	}
 	var b strings.Builder
-	printConfigInfo(&b, info, "10.0.0.2.1.1", slog.LevelInfo)
+	printConfigInfo(&b, info, "10.0.0.2.1.1", slog.LevelError)
 	want := "ads-router: config zero-config (no config file; host defaults)\n" +
 		"  name:   buildhost\n" +
 		"  netid:  10.0.0.2.1.1\n" +
 		"  tls:    secure-only (inbound SelfSigned)\n" +
-		"  log:    Information to stderr\n" +
+		"  log:    Error to stderr\n" +
 		"  routes: none\n"
 	if got := b.String(); got != want {
 		t.Errorf("printConfigInfo =\n%s\nwant\n%s", got, want)
@@ -62,7 +62,7 @@ func TestPrintConfigInfoZeroConfig(t *testing.T) {
 }
 
 // TestEffectiveLevel: -log wins over the config level;
-// unknown or empty config levels fall back to Information.
+// unknown or empty config levels fall back to Error.
 func TestEffectiveLevel(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -73,8 +73,8 @@ func TestEffectiveLevel(t *testing.T) {
 	}{
 		{"flag wins", int(slog.LevelWarn), true, "Debug", slog.LevelWarn},
 		{"config level", 0, false, "Warning", slog.LevelWarn},
-		{"empty config", 0, false, "", slog.LevelInfo},
-		{"unknown config", 0, false, "bogus", slog.LevelInfo},
+		{"empty config", 0, false, "", slog.LevelError},
+		{"unknown config", 0, false, "bogus", slog.LevelError},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -97,12 +97,12 @@ func TestPrintConfigInfoDisabledListeners(t *testing.T) {
 		},
 	}
 	var b strings.Builder
-	printConfigInfo(&b, info, "192.168.1.20.1.1", slog.LevelInfo)
+	printConfigInfo(&b, info, "192.168.1.20.1.1", slog.LevelError)
 	want := "ads-router: config zero-config (no config file; host defaults)\n" +
 		"  name:   TestRouter\n" +
 		"  netid:  192.168.1.20.1.1\n" +
 		"  tls:    off (unsecure ADS allowed)\n" +
-		"  log:    Information to stderr\n" +
+		"  log:    Error to stderr\n" +
 		"  listen: disabled tcp, udp\n" +
 		"  routes: 1\n" +
 		"    plc: 192.168.56.1.1.1 via 192.168.0.8 send-only\n"

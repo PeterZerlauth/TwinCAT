@@ -23,7 +23,7 @@ type ConfigInfo struct {
 	DisableTcp bool   // DisableAdsTcpListening: no plain listener
 	DisableTls bool   // DisableAdsTlsListening: no Secure ADS listener
 	DisableUdp bool   // DisableAdsDiscovery: no UDP discovery
-	LogLevel   string // .NET-style name; "" = Information
+	LogLevel   string // .NET-style name; "" = Error
 	LogFile    string // log file; "" = stderr
 	Routes     []RouteInfo
 }

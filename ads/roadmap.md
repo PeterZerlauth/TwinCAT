@@ -363,8 +363,9 @@ Estimated size: ~700–900 lines including tests. No external imports beyond
 The `ads/` stack uses a protocol logger (`logging.Logger`) gated by Go's
 `slog` levels. This replaces the former `Logging(true/false)` toggle pattern.
 
-- `logging.New()` (and the zero value) is silent: `Logf` prints only at
-  levels below `slog.LevelInfo`.
+- `logging.New()` writes to stderr at the default `slog.LevelError` —
+  only app-stopping failures show; the zero value is silent. `Logf`
+  prints protocol traces at Debug, so they need an explicit lower level.
 - `SetLevel(slog.LevelDebug)` turns protocol logging on — per-frame
   request/response details, connection lifecycle, device data pushes (the
   former `Logging(true)` mode). `slog.LevelError`, or any level ≥ Info,
@@ -374,8 +375,8 @@ The `ads/` stack uses a protocol logger (`logging.Logger`) gated by Go's
   without an API change.
 - Each of `client.Client`, `router.Router`, and `server.Server` exposes a
   `Logging(level slog.Level)` method delegating to `SetLevel`;
-  `cmd/router -log <level>` passes a slog.Level int through
-  (`-log -4` for debug frames, default 0 = silent).
+  `cmd/ads-router -log <level>` passes a slog.Level int through
+  (`-log -4` for debug frames; it applies only when passed explicitly).
 - Tests use the same levels: `slog.LevelDebug` to verify verbose output,
   `slog.LevelError` to verify silence when logging is suppressed.
 

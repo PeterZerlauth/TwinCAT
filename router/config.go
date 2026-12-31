@@ -294,7 +294,7 @@ func (c *RouterConfig) applyDefaults() error {
 // applyLogging wires AmsRouter.Logging into the router's
 // logger: level name plus an optional log file.
 func (r *Router) applyLogging(cfg LoggingConfig) error {
-	level := slog.LevelInfo
+	level := slog.LevelError
 	if cfg.Level != "" {
 		parsed, ok := logging.ParseLevel(cfg.Level)
 		if !ok {

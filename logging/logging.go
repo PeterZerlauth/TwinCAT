@@ -1,5 +1,5 @@
 // Package logging is the shared protocol logger for client,
-// server, and router. Information by default; see Logger.
+// server, and router. Error by default; see Logger.
 package logging
 
 import (
@@ -74,9 +74,10 @@ type Logger struct {
 	f  *os.File      // owned log file, closed by Close
 }
 
-// New returns a Logger at Information level writing to
-// stderr: operational messages show, traces stay off.
-func New() *Logger { return newLogger(stderrWriter{}, slog.LevelInfo) }
+// New returns a Logger at Error level writing to stderr:
+// only app-stopping failures show. Raise the level for
+// operational messages or traces.
+func New() *Logger { return newLogger(stderrWriter{}, slog.LevelError) }
 
 // NewWriter returns a Logger at level writing to w.
 func NewWriter(w io.Writer, level slog.Level) *Logger {

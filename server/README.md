@@ -151,7 +151,8 @@ ticker. Teardown on `Stop`/serve exit.
 ## Protocol logging
 
 `Logging(level slog.Level)` sets this server's protocol log level;
-**silent by default** — only levels below Info print, so
+**Error by default** (the server emits nothing at Error, so it is
+silent) — only levels below Info print, so
 `Logging(slog.LevelDebug)` turns frame logging on. When on, every
 inbound request frame prints to stderr with a `[dispatch]` prefix
 (source NetId:port, command, payload length) —

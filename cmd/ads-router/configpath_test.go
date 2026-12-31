@@ -134,8 +134,8 @@ func TestDefaultConfigJSONValid(t *testing.T) {
 		t.Errorf("ports = %d/%d, want 48898/48899",
 			cfg.AmsRouter.TcpPort, cfg.AmsRouter.UdpPort)
 	}
-	if cfg.AmsRouter.Logging.Level != "Information" {
-		t.Errorf("Logging.Level = %q, want Information", cfg.AmsRouter.Logging.Level)
+	if cfg.AmsRouter.Logging.Level != "Error" {
+		t.Errorf("Logging.Level = %q, want Error", cfg.AmsRouter.Logging.Level)
 	}
 	if len(cfg.AmsRouter.RemoteConnections) != 0 {
 		t.Errorf("routes = %d, want 0", len(cfg.AmsRouter.RemoteConnections))

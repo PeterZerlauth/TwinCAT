@@ -81,7 +81,7 @@ Configuration file (JSON):
                                       // ADDROUTE listener (overrides
                                       // the UdpPort default)
       "Logging": {                    // optional: logging config
-        "Level": "Information",       // Trace|Debug|Information|Warning|
+        "Level": "Error",             // Trace|Debug|Information|Warning|
                                       // Error|Critical (case-insensitive)
         "File": ""                    // log file path; empty = stderr
       },
@@ -125,9 +125,10 @@ Notes:
     broadcast search and ADDROUTE requests; allow UDP 48899
     inbound in firewalls.
   - Route dial failures are not fatal: routes re-dial on use.
-  - Logging defaults to Information; Debug adds AMS frame
-    traces. Logging.File writes slog records to a file (no
-    rotation: use logrotate); empty logs to stderr.
+  - Logging defaults to Error (only app-stopping failures);
+    Information adds operational records, Debug adds AMS
+    frame traces. Logging.File writes slog records to a file
+    (no rotation: use logrotate); empty logs to stderr.
   - Environment overrides: AmsRouter__Name, __NetId, __TcpPort,
     __TlsPort, __UdpPort, __AllowUnsecureAds, __DisableAdsTcpListening,
     __DisableAdsTlsListening, __DisableAdsDiscovery, __Logging__Level,
