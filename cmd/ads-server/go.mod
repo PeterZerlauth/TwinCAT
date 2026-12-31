@@ -1,4 +1,4 @@
-module github.com/PeterZerlauth/TwinCAT/cmd/server
+module github.com/PeterZerlauth/TwinCAT/cmd/ads-server
 
 go 1.27.5
 

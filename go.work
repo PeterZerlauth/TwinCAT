@@ -5,5 +5,5 @@ use (
 	./cmd/ads-client
 	./cmd/ads-router
 	./cmd/amsudp
-	./cmd/server
+	./cmd/ads-server
 )

@@ -107,7 +107,7 @@ go run ./cmd/ads-router -config config.json
 
 # 2. Server — registers on the local router and serves a small sample
 #    symbol table (MAIN.byByte, MAIN.iInt, …) on AMS port 26000.
-go run ./cmd/server -port 26000
+go run ./cmd/ads-server -port 26000
 
 # 3. Client — demo that reads and writes MAIN.byByte on that server.
 go run ./cmd/ads-client
@@ -183,7 +183,7 @@ explicitly:
 ads-router -config config.json -log -4   # debug frames
 ```
 
-`cmd/server` and `cmd/ads-client` have no log flag; use the library
+`cmd/ads-server` and `cmd/ads-client` have no log flag; use the library
 setters (`Logging(level slog.Level)`).
 
 ### RPC methods

@@ -2,7 +2,7 @@
 # (the reusable CI workflow: Go tests on Linux, macOS and Windows, gofmt,
 # vet, staticcheck, and the C++ AdsLib harnesses). Only when that gate is
 # green the pipeline builds the Windows installer (Inno Setup, on a
-# windows runner) and client, ads-router and server for
+# windows runner) and client, ads-router and ads-server for
 # linux/amd64, linux/arm64, darwin/amd64, darwin/arm64 and windows/amd64,
 # packages them with a SHA256SUMS file, and attaches everything to a
 # GitHub release.
@@ -102,7 +102,7 @@ jobs:
             goarch="${target##*/}"
             ext=""
             [ "$goos" = windows ] && ext=".exe"
-            for app in client ads-router server; do
+            for app in client ads-router ads-server; do
               GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 \
                 go build -o "dist/$app-$goos-$goarch$ext" "./cmd/$app"
             done
@@ -123,7 +123,7 @@ jobs:
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
             goos="${target%%/*}"
             goarch="${target##*/}"
-            files="client-$goos-$goarch* ads-router-$goos-$goarch* server-$goos-$goarch*"
+            files="client-$goos-$goarch* ads-router-$goos-$goarch* ads-server-$goos-$goarch*"
             if [ "$goos" = windows ]; then
               zip -q "TwinCAT-${TAG}-$goos-$goarch.zip" $files
             else

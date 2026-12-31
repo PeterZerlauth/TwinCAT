@@ -18,10 +18,10 @@ internal/build/
 # Built tool binaries (go build inside the per-tool modules).
 /cmd/ads-client/ads-client
 /cmd/ads-router/ads-router
-/cmd/server/server
+/cmd/ads-server/ads-server
 /cmd/ads-client/ads-client.exe
 /cmd/ads-router/ads-router.exe
-/cmd/server/server.exe
+/cmd/ads-server/ads-server.exe
 
 # Inno Setup installer build artifacts (packaging/windows).
 /packaging/windows/Output/

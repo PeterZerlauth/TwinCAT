@@ -89,7 +89,7 @@ logs:
 
 test:
 	go test -race -count=1 ./...
-	@for d in ../cmd/ads-client ../cmd/ads-router ../cmd/server; do \
+	@for d in ../cmd/ads-client ../cmd/ads-router ../cmd/ads-server; do \
 		echo "==> $$d"; \
 		(cd $$d && go test -race -count=1 ./...) || exit 1; \
 	done
