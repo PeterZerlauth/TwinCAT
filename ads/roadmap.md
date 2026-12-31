@@ -553,3 +553,33 @@ is updated accordingly as each group lands.
    without TLS advertises nothing and the tool fails. Cert generation
    is stdlib-only (crypto/x509 + ecdsa) — pkcs12 stays scoped to
    router/.
+2. **Tier B — license/registry/rtime served (2026-12-31).** The three
+   TwinCAT-only index groups now answer cleanly instead of 0x702, so the
+   real adstool drives them end-to-end. Each is an honest stub: the wire
+   protocol matches byte-for-byte, but the device data is synthetic or
+   empty — the Go server has no hardware, license, or registry to report
+   (noted in COVERAGE.md). This supersedes the "keep the clean 0x702"
+   gap item above, and `server/invalidgroup_test.go` was updated to match.
+   - **License: zero/empty stub (user directive).** The four license
+     groups 0x01010004/0x01010006/0x0101000C/0x0101000D stay in dispatch
+     but serve no license data: platform ID, system ID and volume number
+     read back zero, the online-list count is 0, and name/orderNo return
+     empty so the client prints N/A. `adstool license onlineinfo` thus
+     warns "no license available" on stderr and exits 0. Impl:
+     `server/license.go`.
+   - **Registry: synthetic in-memory store.** Starts empty; paths are
+     case-sensitive and enumeration sorts values by name (documented
+     simplifications vs. Windows). A value write auto-creates its parent
+     keys; the delete hives (206/207/208 → base 200/201/202) report code
+     1 for a missing key, which the import client tolerates. The REG_DWORD
+     export byte-reversal quirk (import `dword:0000002a` → export
+     `dword:2a000000`) is pinned by the E2E. Impl: `server/registry.go`.
+   - **RTime: synthetic CPU/latency view.** Seeds a 16-core dev machine
+     (15 Windows + 1 realtime core, affinity 0xffff, 2611 MHz) with
+     per-core latency {current 800+50i, maximum 1200+50i, limit 100000};
+     a reset zeroes the maximum. `set-shared-cores` writes the count to
+     the system-service AMS port 10000 (group 1200). Impl:
+     `server/rtime.go`.
+   - **Tests:** unit coverage in `server/{license,registry,rtime}_test.go`;
+     E2E in `internal/integration/adstool/tierb_test.go` (tag cxx) drives
+     `license`/`registry`/`rtime` through the real tool.

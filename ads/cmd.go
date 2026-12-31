@@ -73,6 +73,34 @@ const (
 	// They ride CmdWrite; see ads/startprocess.go.
 	IGrpSysServStartProcess uint32 = 500
 	IGrpSysServSetNumProc   uint32 = 1200
+
+	// TwinCAT license service groups (LicenseAccess).
+	IGrpLicensePlatformInfo uint32 = 0x01010004
+	IGrpLicenseList         uint32 = 0x01010006
+	IGrpLicenseName         uint32 = 0x0101000C
+	IGrpLicenseOrderNo      uint32 = 0x0101000D
+
+	// Registry hive groups (RegistryAccess.h); the
+	// delete hives remove the key they name.
+	IGrpRegHKeyLocalMachine   uint32 = 200
+	IGrpRegHKeyCurrentUser    uint32 = 201
+	IGrpRegHKeyClassesRoot    uint32 = 202
+	IGrpRegDeleteLocalMachine uint32 = 206
+	IGrpRegDeleteCurrentUser  uint32 = 207
+	IGrpRegDeleteClassesRoot  uint32 = 208
+
+	// Registry enumeration flags in the index offset:
+	// the mask selects keys (0) or values (0xC..).
+	RegFlagEnumValueMask uint32 = 0xC0000000
+	RegFlagEnumKeys      uint32 = 0x00000000
+	RegFlagEnumValueVTD  uint32 = 0xC0000000
+
+	// RTime CPU settings/latency ride index group 1
+	// (ADSSRVID_READDEVICEINFO reused as iGroup).
+	IGrpRTime            uint32 = 0x01
+	RTimeOffLatencyRead  uint32 = 0x02
+	RTimeOffLatencyReset uint32 = 0x0b
+	RTimeOffCpuSettings  uint32 = 0x0d
 )
 
 // TransMode is a notification transmission mode.

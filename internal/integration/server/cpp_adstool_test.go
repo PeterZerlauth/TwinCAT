@@ -379,9 +379,10 @@ func TestAdsToolStartProcess(t *testing.T) {
 }
 
 // TestAdsToolTwinCATOnlyServicesNegative: TwinCAT-only services
-// (registry, license, rtime, ecat, dc-diag) ride index groups the
-// Go server does not serve. Each must fail cleanly with a non-zero
-// exit and an ErrInvalidGroup report on stderr — never hang.
+// (ecat, dc-diag, pciscan) ride index groups the Go server does not
+// serve (Tier C). Each must fail cleanly with a non-zero exit and an
+// ErrInvalidGroup report on stderr — never hang. registry, license
+// and rtime are served now (Tier B) and covered in adstool/tierb_test.go.
 func TestAdsToolTwinCATOnlyServicesNegative(t *testing.T) {
 	bin := requireBin(t, "adstool")
 	r := startRouter(t, parseNetID(t, routerNetIDStr))
@@ -389,19 +390,12 @@ func TestAdsToolTwinCATOnlyServicesNegative(t *testing.T) {
 	gw := r.Address()
 
 	// ErrInvalidGroup 0x0702 is the server's answer to every
-	// TwinCAT-only index group. AdsException messages carry it
-	// decimal (1794), service log lines hex (0x702).
+	// unserved TwinCAT-only index group. AdsException messages
+	// carry it decimal (1794), service log lines hex (0x702).
 	for _, tc := range []struct {
 		name string
 		args []string
 	}{
-		{"registry export", []string{"registry", "export",
-			`HKEY_LOCAL_MACHINE\Software\Beckhoff\TwinCAT3`}},
-		{"license onlineinfo", []string{"license", "onlineinfo"}},
-		{"license platformid", []string{"license", "platformid"}},
-		{"license systemid", []string{"license", "systemid"}},
-		{"license volumeno", []string{"license", "volumeno"}},
-		{"rtime read-latency", []string{"rtime", "read-latency"}},
 		{"ecat list-masters", []string{"ecat", "list-masters"}},
 		{"ecat list-slaves", []string{"ecat", "list-slaves"}},
 		{"dc-diag print", []string{"dc-diag", "print"}},

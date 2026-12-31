@@ -79,3 +79,17 @@ func call(t *testing.T, s *Server, cmdId uint16, payload []byte) (ads.Header, []
 	}
 	return hdr, resp
 }
+
+// readData extracts the read data of a successful
+// READ/READ_WRITE response and fails on an error code.
+func readData(t *testing.T, resp []byte) []byte {
+	t.Helper()
+	if code := u32At(resp, 0); code != 0 {
+		t.Fatalf("result = 0x%X, want 0", code)
+	}
+	n := u32At(resp, 4)
+	if int(n) != len(resp)-8 {
+		t.Fatalf("ReadLength = %d, data carries %d bytes", n, len(resp)-8)
+	}
+	return resp[8:]
+}

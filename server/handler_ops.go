@@ -179,6 +179,10 @@ func (s *Server) read(iGroup, iOffset, size uint32, tail []byte) ([]byte, error)
 		b := make([]byte, 2)
 		binary.LittleEndian.PutUint16(b, v)
 		return clampRead(b, size), nil
+	case ads.IGrpLicensePlatformInfo, ads.IGrpLicenseList:
+		return s.licenseRead(iGroup, iOffset, size)
+	case ads.IGrpRTime:
+		return s.rtimeRead(iOffset, size)
 	default:
 		return nil, symError(ads.ErrInvalidGroup.Code,
 			fmt.Sprintf("read: index group 0x%X", iGroup))
@@ -255,6 +259,14 @@ func (s *Server) write(iGroup, iOffset uint32, data []byte) error {
 	case ads.IGrpSysServSetNumProc:
 		// 1200: record the shared-core count.
 		return s.setNumProc(iOffset, data)
+	case ads.IGrpRegHKeyLocalMachine, ads.IGrpRegHKeyCurrentUser,
+		ads.IGrpRegHKeyClassesRoot:
+		// Registry import: one value per write.
+		return s.registry.registryWrite(iGroup, data)
+	case ads.IGrpRegDeleteLocalMachine, ads.IGrpRegDeleteCurrentUser,
+		ads.IGrpRegDeleteClassesRoot:
+		// Registry delete hives; missing keys report 1.
+		return s.registry.registryDelete(iGroup, data)
 	default:
 		return symError(ads.ErrInvalidGroup.Code,
 			fmt.Sprintf("write: index group 0x%X", iGroup))
@@ -386,6 +398,15 @@ func (s *Server) readWrite(req ads.ReadWriteRequest) ([]byte, error) {
 		// SYSTEMSERVICE_F* file service; disabled until
 		// SetFileRoot.
 		return s.fileService(req)
+	case ads.IGrpLicenseName, ads.IGrpLicenseOrderNo:
+		return s.licenseNameRead(req.IGroup, req)
+	case ads.IGrpRegHKeyLocalMachine, ads.IGrpRegHKeyCurrentUser,
+		ads.IGrpRegHKeyClassesRoot:
+		// Registry enumeration: values (VTD flag) or
+		// child keys (zero flag) in the index offset.
+		return s.registry.registryEnumerate(req)
+	case ads.IGrpRTime:
+		return s.rtimeReadWrite(req)
 	default:
 		return nil, symError(ads.ErrInvalidGroup.Code,
 			fmt.Sprintf("read/write: index group 0x%X", req.IGroup))

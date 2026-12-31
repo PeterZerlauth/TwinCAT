@@ -47,6 +47,11 @@ type Server struct {
 	// A host-dir jail, off until SetFileRoot.
 	files *FileStore
 
+	// registry and rtime are the synthetic registry and
+	// RTime backends (see registry.go, rtime.go).
+	registry *registryStore
+	rtime    *rtimeService
+
 	// procsEnabled gates process spawning (group 500);
 	// numProcs records the last SETNUMPROC (1200) value.
 	procsEnabled bool
@@ -95,6 +100,8 @@ func NewServer(name string, port uint16) *Server {
 		state:          State{AdsState: ads.StateConfig, DevState: 0},
 		restartCounter: 1, // initial start done; the counter never reports 0
 		files:          newFileStore(),
+		registry:       newRegistryStore(),
+		rtime:          newRTimeService(),
 		notifies:       make(map[uint32]*notification),
 		rpcMethods:     make(map[rpcKey]*rpcMethod),
 	}
